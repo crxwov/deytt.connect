@@ -92,8 +92,8 @@ internal class DownloadThroughputTracker(
         if (steadyStart != null) {
             val steadyElapsed = nowMillis - steadyStart
             val steadyBytes = totalBytes - warmupBytes
-            if (steadyElapsed >= minSteadyMillis && steadyBytes > 0L) {
-                return steadyBytes * 1_000L / steadyElapsed
+            if (steadyElapsed >= minSteadyMillis) {
+                return steadyBytes.coerceAtLeast(0L) * 1_000L / steadyElapsed
             }
         }
         val totalElapsed = (nowMillis - startedAtMillis).coerceAtLeast(1L)
@@ -104,8 +104,8 @@ internal class DownloadThroughputTracker(
 /** Runs a bounded GET/HEAD check through a loopback-only proxy (sing-box HTTP or AWG SOCKS5). */
 object RouteProxyProbe {
     const val TIMEOUT_MILLIS = 5_000
-    const val QUICK_DOWNLOAD_MILLIS = 1_000
-    const val HOME_DOWNLOAD_MILLIS = 2_500
+    const val QUICK_DOWNLOAD_MILLIS = 2_000
+    const val HOME_DOWNLOAD_MILLIS = 4_000
     const val LATENCY_SAMPLE_COUNT = 2
     internal const val DOWNLOAD_WARMUP_MILLIS = 400L
     internal const val DOWNLOAD_MIN_STEADY_MILLIS = 250L
@@ -886,7 +886,7 @@ object RouteProxyProbe {
                         "Measurement interrupted"
                     }
                     val now = SystemClock.elapsedRealtime()
-                    if (remainingSystemDownloadReadTimeoutMillis(now, sampleDeadline, totalDeadline) == null) break
+                    connection.readTimeout = remainingSystemDownloadReadTimeoutMillis(now, sampleDeadline, totalDeadline) ?: break
                     val count = try {
                         input.read(buffer, 0, minOf(buffer.size.toLong(), maximumBytes - received).toInt())
                     } catch (error: SocketTimeoutException) {

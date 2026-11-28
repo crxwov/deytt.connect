@@ -8,10 +8,13 @@ import org.junit.Test
 
 class RouteProbePresentationTest {
     @Test
-    fun firstSpeedFailureRetriesPromptlyWhileSuccessfulSessionsLimitDownloadTraffic() {
-        assertEquals(5_000L, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = false, failed = true))
-        assertEquals(60_000L, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = true, failed = true))
-        assertEquals(60_000L, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = true, failed = false))
+    fun droppedSpeedResultRetriesWithoutWaitingAMinute() {
+        assertEquals(5_000L, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = false))
+    }
+
+    @Test
+    fun successfulSpeedSamplesLimitAutomaticDownloadTraffic() {
+        assertEquals(60_000L, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = true))
     }
 
     @Test

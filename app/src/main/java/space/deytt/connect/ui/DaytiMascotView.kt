@@ -2,6 +2,7 @@ package space.deytt.connect
 
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -14,6 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -39,7 +41,7 @@ import kotlin.math.min
 class DaytiMascotView(context: Context) : FrameLayout(context) {
 
     enum class Pose { IDLE, HAPPY, ANNOYED }
-    enum class State { IDLE, WALKING, JUMPING, FALLING, DRAGGING }
+    enum class State { IDLE, WALKING, JUMPING, FALLING, DRAGGING, SLEEPING }
 
     private data class Surface(
         val id: String,
@@ -49,15 +51,19 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
     )
 
     private val density = resources.displayMetrics.density
-    private val boxWidth = 75f * density
-    private val boxHeight = 88f * density
-    private val footOffset = 77f * density
-    private val spriteSize = 150f * density
-    private val spriteOffsetX = -37.5f * density
-    private val spriteOffsetY = -42f * density
-    private val gravity = 1500f * density
+    private val physicsScale = density * 75f / 96f
+    private val boxWidth = 96f * physicsScale
+    private val boxHeight = 112f * physicsScale
+    private val footOffset = 98f * physicsScale
+    private val spriteSize = 192f * physicsScale
+    private val spriteOffsetX = -48f * physicsScale
+    private val spriteOffsetY = -54f * physicsScale
+    private val gravity = 1500f * physicsScale
     private val marginPx = 8f * density
 
+    private var sleepBitmap: Bitmap? = null
+    private var sleepFrame = 0
+    private var sleepAnimation: ObjectAnimator? = null
     private var spritesBitmap: Bitmap? = null
     private var cellW = 0
     private var cellH = 0
@@ -76,6 +82,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
     private var lastStrideSwitchMs = 0L
 
     private val handler = Handler(Looper.getMainLooper())
+    private val choreographer = Choreographer.getInstance()
     private var motionEnabled = true
     private var isTicking = false
     private var lastFrameNs = 0L
@@ -114,10 +121,9 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         "если мешаю — перетащи меня"
     )
 
-    private val tickRunnable = object : Runnable {
-        override fun run() {
+    private val tickRunnable = object : Choreographer.FrameCallback {
+        override fun doFrame(nowNs: Long) {
             if (!isTicking || visibility != View.VISIBLE || dragActive) return
-            val nowNs = System.nanoTime()
             val dt = if (lastFrameNs == 0L) 1f / 60f else clamp((nowNs - lastFrameNs) / 1_000_000_000f, 0f, 1f / 30f)
             lastFrameNs = nowNs
 
@@ -130,11 +136,27 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             spriteView.invalidate()
 
             if (isTicking) {
-                handler.postDelayed(this, 16L)
+                choreographer.postFrameCallback(this)
             }
         }
     }
 
+    private val settleSleepRunnable: Runnable = Runnable {
+        if (state == State.SLEEPING) { sleepFrame = 1; spriteView.invalidate(); handler.postDelayed(finishSleepRunnable, 450L) }
+    }
+    private val finishSleepRunnable: Runnable = Runnable {
+        if (state == State.SLEEPING) {
+            sleepFrame = 2
+            spriteView.invalidate()
+            if (motionEnabled) {
+                sleepAnimation = ObjectAnimator.ofFloat(spriteView, View.SCALE_Y, .98f, 1f, .98f).apply {
+                    duration = 3000L; repeatCount = ValueAnimator.INFINITE; start()
+                }
+            }
+            handler.postDelayed(wakeSleepRunnable, 45000L + (Math.random() * 30000L).toLong())
+        }
+    }
+    private val wakeSleepRunnable = Runnable { if (state == State.SLEEPING) { stopSleeping(); startEdgeWalkOff() } }
     private val roamRunnable = Runnable { roam() }
     private val edgeWalkRunnable = Runnable { startEdgeWalkOff() }
     private val hideSpeechRunnable = Runnable { speechView.visibility = View.GONE }
@@ -155,6 +177,8 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             spritesBitmap = null
         }
 
+        sleepBitmap = runCatching { context.assets.open("dayti/sleep.png").use(BitmapFactory::decodeStream) }.getOrNull()
+
         val spritePaint = Paint().apply {
             isFilterBitmap = false
             isAntiAlias = false
@@ -164,6 +188,20 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
 
         spriteView = object : View(context) {
             override fun onDraw(canvas: Canvas) {
+                val sleeping = sleepBitmap
+                if (state == State.SLEEPING && sleeping != null) {
+                    val cell = sleeping.width / 3
+                    srcRect.set(sleepFrame * cell, 0, (sleepFrame + 1) * cell, sleeping.height)
+                    val size = 144f * physicsScale
+                    val left = (boxWidth - size) / 2f
+                    val top = footOffset - 128f * physicsScale
+                    dstRect.set(left, top, left + size, top + size)
+                    canvas.save()
+                    if (facingLeft) canvas.scale(-1f, 1f, boxWidth / 2f, footOffset)
+                    canvas.drawBitmap(sleeping, srcRect, dstRect, spritePaint)
+                    canvas.restore()
+                    return
+                }
                 val bmp = spritesBitmap ?: return
                 if (cellW <= 0 || cellH <= 0) return
 
@@ -203,7 +241,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             }
         }
 
-        spriteView.contentDescription = "дэйти: нажмите, чтобы подпрыгнуть, или перетащите"
+        spriteView.contentDescription = "deytty: нажмите, чтобы подпрыгнуть, или перетащите"
         spriteView.isFocusable = true
         spriteView.setOnClickListener { (parent as? ViewGroup)?.let(::onTap) }
         spriteView.setOnTouchListener { _, event -> handleTouch(event) }
@@ -228,7 +266,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         if (motionEnabled == enabled) return
         motionEnabled = enabled
         if (enabled) {
-            scheduleRoam(1800L)
+            scheduleRoam()
         } else {
             stopPhysics()
             impactAnim?.cancel()
@@ -253,9 +291,9 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         if (visibility == View.VISIBLE) return
         visibility = View.VISIBLE
         post {
-            if (visibility != View.VISIBLE) return@post
+            if (visibility != View.VISIBLE || state == State.SLEEPING || dragActive) return@post
             placeInitially()
-            scheduleRoam(1800L)
+            scheduleRoam()
         }
     }
 
@@ -315,7 +353,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
     }
 
     fun hopToView(target: View) {
-        if (visibility != View.VISIBLE || dragActive) return
+        if (visibility != View.VISIBLE || dragActive || !motionEnabled) return
         val parentView = parent as? ViewGroup ?: return
         if (parentView.width <= 0 || parentView.height <= 0) return
 
@@ -331,9 +369,9 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         val relRight = relLeft + target.width
 
         val targetX = if (posX + boxWidth / 2f > relLeft + target.width / 2f) {
-            relLeft + 18f * density
+            relLeft + 18f * physicsScale
         } else {
-            relRight - boxWidth - 18f * density
+            relRight - boxWidth - 18f * physicsScale
         }
         val destX = clamp(targetX, marginPx, max(marginPx, parentView.width - boxWidth - marginPx))
         val destY = max(marginPx, relTop - footOffset)
@@ -436,8 +474,8 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_MOVE -> {
                 if (!dragActive) return false
                 val dt = max(1L, event.eventTime - dragLastMs) / 1000f
-                val instVx = clamp((event.rawX - dragLastRawX) / dt, -1200f * density, 1200f * density)
-                val instVy = clamp((event.rawY - dragLastRawY) / dt, -1200f * density, 1200f * density)
+                val instVx = clamp((event.rawX - dragLastRawX) / dt, -1200f * physicsScale, 1200f * physicsScale)
+                val instVy = clamp((event.rawY - dragLastRawY) / dt, -1200f * physicsScale, 1200f * physicsScale)
                 dragVx = instVx * 0.65f + dragVx * 0.35f
                 dragVy = instVy * 0.65f + dragVy * 0.35f
                 dragLastRawX = event.rawX
@@ -455,8 +493,8 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
                 constrain(parentView)
                 state = State.DRAGGING
                 pose = Pose.HAPPY
-                spriteView.rotation = if (motionEnabled) clamp(dragVx / (100f * density), -8f, 8f) else 0f
-                if (abs(dragVx) > 10f * density) facingLeft = dragVx < 0
+                spriteView.rotation = if (motionEnabled) clamp(dragVx / (100f * physicsScale), -8f, 8f) else 0f
+                if (abs(dragVx) > 10f * physicsScale) facingLeft = dragVx < 0
                 applyPosition()
                 spriteView.invalidate()
                 return true
@@ -482,7 +520,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
                 val fresh = event.actionMasked != MotionEvent.ACTION_CANCEL && (event.eventTime - dragLastMs) < 80L
                 velX = if (fresh) dragVx else 0f
                 velY = if (fresh) dragVy else 0f
-                if (hypot(velX, velY) > 600f * density) {
+                if (hypot(velX, velY) > 600f * physicsScale) {
                     say("аккуратно, я без парашюта")
                 }
                 collectSurfaces(parentView)
@@ -504,7 +542,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             pose = Pose.ANNOYED
             say("пожалуйста, помедленнее — я не кнопка", force = true)
             spriteView.invalidate()
-            scheduleRoam(3500L)
+            scheduleRoam()
             handler.postDelayed({
                 if (pose == Pose.ANNOYED) {
                     pose = Pose.IDLE
@@ -517,8 +555,8 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         pose = Pose.HAPPY
         collectSurfaces(parentView)
         supportId = null
-        velX = (if (tapCount % 2 == 1) -1 else 1) * 75f * density
-        velY = -350f * density
+        velX = (if (tapCount % 2 == 1) -1 else 1) * 75f * physicsScale
+        velY = -350f * physicsScale
         facingLeft = velX < 0
         state = State.JUMPING
         startPhysics()
@@ -540,7 +578,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
 
     private fun roam() {
         if (visibility != View.VISIBLE || dragActive || isTicking) {
-            scheduleRoam(4500L)
+            scheduleRoam()
             return
         }
         say(idleRemarks[remarkIndex++ % idleRemarks.size])
@@ -554,7 +592,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         if (target != null && target.isShown && target.width > 0) {
             hopToView(target)
         } else {
-            scheduleRoam(4500L)
+            scheduleRoam()
         }
     }
 
@@ -569,7 +607,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             velX *= -0.25f
         }
         posX = clamp(posX, marginPx, maxX)
-        if (abs(velX) > 5f * density) {
+        if (abs(velX) > 5f * physicsScale) {
             facingLeft = velX < 0
         }
 
@@ -578,7 +616,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         if (currentSupport != null && center >= currentSupport.left && center <= currentSupport.right) {
             posY = currentSupport.top - footOffset
             velY = 0f
-            state = if (abs(velX) > 5f * density) State.WALKING else State.IDLE
+            state = if (abs(velX) > 5f * physicsScale) State.WALKING else State.IDLE
             spriteView.rotation = 0f
             applyPosition()
             return
@@ -593,7 +631,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         }
 
         state = if (velY < 0f) State.JUMPING else State.FALLING
-        spriteView.rotation = clamp(velX / (65f * density), -12f, 12f)
+        spriteView.rotation = clamp(velX / (65f * physicsScale), -12f, 12f)
 
         if (velY >= 0f) {
             val newFoot = posY + footOffset
@@ -626,18 +664,39 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         applyPosition()
         playLandingImpact(impactSpeed)
         if (surface.id == "floor") {
-            scheduleRoam(4500L + (Math.random() * 3000L).toLong())
+            scheduleRoam()
             return
         }
+        if (Math.random() < .55 && sleepBitmap != null) { startSleep(); return }
         handler.removeCallbacks(edgeWalkRunnable)
-        handler.postDelayed(edgeWalkRunnable, 650L)
+        handler.postDelayed(edgeWalkRunnable, 3200L)
+    }
+
+    private fun startSleep() {
+        stopPhysics()
+        impactAnim?.cancel()
+        spriteView.scaleX = 1f; spriteView.scaleY = 1f
+        spriteView.pivotX = boxWidth / 2f; spriteView.pivotY = footOffset
+        speechView.visibility = View.GONE
+        state = State.SLEEPING; pose = Pose.IDLE; sleepFrame = 0
+        spriteView.invalidate()
+        handler.postDelayed(settleSleepRunnable, 550L)
+    }
+
+    private fun stopSleeping() {
+        handler.removeCallbacks(settleSleepRunnable)
+        handler.removeCallbacks(finishSleepRunnable)
+        handler.removeCallbacks(wakeSleepRunnable)
+        sleepAnimation?.cancel(); sleepAnimation = null
+        spriteView.scaleX = 1f; spriteView.scaleY = 1f
+        if (state == State.SLEEPING) state = State.IDLE
     }
 
     private fun startEdgeWalkOff() {
         if (visibility != View.VISIBLE || dragActive || supportId == null || supportId == "floor") return
         val surface = cachedSurfaces.firstOrNull { it.id == supportId } ?: return
         val center = posX + boxWidth / 2f
-        velX = if (center < (surface.left + surface.right) / 2f) -115f * density else 115f * density
+        velX = if (center < (surface.left + surface.right) / 2f) -115f * physicsScale else 115f * physicsScale
         facingLeft = velX < 0
         state = State.WALKING
         startPhysics()
@@ -646,7 +705,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
     private fun playLandingImpact(impactSpeed: Float) {
         if (!motionEnabled) return
         impactAnim?.cancel()
-        val squash = clamp(impactSpeed / (2400f * density), 0.08f, 0.23f)
+        val squash = clamp(impactSpeed / (2400f * physicsScale), 0.08f, 0.23f)
         spriteView.pivotX = boxWidth / 2f
         spriteView.pivotY = footOffset
         val sx = ObjectAnimator.ofFloat(spriteView, View.SCALE_X, 1.08f, 0.98f, 1f)
@@ -691,21 +750,24 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         if (isTicking || !motionEnabled) return
         isTicking = true
         lastFrameNs = 0L
-        handler.post(tickRunnable)
+        choreographer.postFrameCallback(tickRunnable)
     }
 
     private fun stopPhysics() {
+        stopSleeping()
         isTicking = false
-        handler.removeCallbacks(tickRunnable)
+        choreographer.removeFrameCallback(tickRunnable)
+        handler.removeCallbacks(roamRunnable)
         handler.removeCallbacks(edgeWalkRunnable)
         velX = 0f
         velY = 0f
         state = State.IDLE
+        pose = Pose.IDLE
         spriteView.rotation = 0f
         spriteView.invalidate()
     }
 
-    private fun scheduleRoam(delayMs: Long) {
+    private fun scheduleRoam(delayMs: Long = 20000L + (Math.random() * 15000L).toLong()) {
         handler.removeCallbacks(roamRunnable)
         if (visibility == View.VISIBLE && !dragActive && motionEnabled) {
             handler.postDelayed(roamRunnable, delayMs)

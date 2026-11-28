@@ -18,8 +18,8 @@ internal object HomeMetricPresentation {
     private const val SPEED_REFRESH_MILLIS = 60_000L
     private const val FIRST_SPEED_RETRY_MILLIS = 5_000L
 
-    fun speedRefreshDelayMillis(hasSample: Boolean, failed: Boolean): Long =
-        if (!hasSample && failed) FIRST_SPEED_RETRY_MILLIS else SPEED_REFRESH_MILLIS
+    fun speedRefreshDelayMillis(hasSample: Boolean): Long =
+        if (hasSample) SPEED_REFRESH_MILLIS else FIRST_SPEED_RETRY_MILLIS
 
     fun speedNeedsLogin(connected: Boolean, key: HomeRouteMetricKey?): Boolean =
         connected && key != null && key.sessionToken.isNullOrBlank()

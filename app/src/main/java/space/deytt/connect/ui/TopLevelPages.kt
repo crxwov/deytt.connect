@@ -278,7 +278,7 @@ internal class PrimaryPages(
             ))
             addView(View(host).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, host.dp(1)))
             addView(preferenceSwitch(
-                copy("Дэйти на главной", "Dayti on home"), copy("Показывать маскота на главном экране", "Show mascot on home screen"),
+                copy("deytty на главной", "deytty on home"), copy("Показывать маскота на главном экране", "Show mascot on home screen"),
                 host.isDaytiEnabled(), host::setDaytiEnabled,
             ))
         })

@@ -10,6 +10,13 @@ import org.json.JSONObject
 import java.io.IOException
 
 class RouteProxyProbeTest {
+    @Test
+    fun stalledSteadyDownloadDoesNotReuseWarmupBurstAsThroughput() {
+        val tracker = DownloadThroughputTracker(1000L, warmupMillis = 400L, minSteadyMillis = 250L)
+        tracker.record(totalBytes = 1_000_000L, nowMillis = 1400L)
+        assertEquals(0L, tracker.bytesPerSecond(totalBytes = 1_000_000L, nowMillis = 3000L))
+    }
+
     private val profile = """
         {
           "inbounds": [{"type":"tun","tag":"tun-in","address":["172.19.0.1/30"]}],
@@ -63,9 +70,9 @@ class RouteProxyProbeTest {
 
     @Test
     fun boundsDownloadAfterConnectionSetup() {
-        assertEquals(1_000, RouteProxyProbe.QUICK_DOWNLOAD_MILLIS)
-        assertEquals(2_500, RouteProxyProbe.HOME_DOWNLOAD_MILLIS)
-        assertEquals(6_000L, RouteProxyProbe.systemDownloadTaskTimeoutMillis(RouteProxyProbe.QUICK_DOWNLOAD_MILLIS))
+        assertEquals(2_000, RouteProxyProbe.QUICK_DOWNLOAD_MILLIS)
+        assertEquals(4_000, RouteProxyProbe.HOME_DOWNLOAD_MILLIS)
+        assertEquals(7_000L, RouteProxyProbe.systemDownloadTaskTimeoutMillis(RouteProxyProbe.QUICK_DOWNLOAD_MILLIS))
     }
 
     @Test
