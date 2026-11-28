@@ -27,7 +27,7 @@ const checks = `
   await page.waitForFunction(() => document.querySelector('#dayti-speech').textContent.includes('замер готов'));
   await page.screenshot({path:path.join(output,'dayti.png')});
   assert.equal(await page.evaluate(() => window.hostMessages.filter(x=>x==='home-measure').length),1,'gesture never issues a second probe');
-  await page.waitForFunction(() => document.querySelector('#dayti').dataset.state==='idle');
+  await page.waitForFunction(() => ['idle','sleeping'].includes(document.querySelector('#dayti').dataset.state));
   await page.screenshot({path:path.join(output,'dayti-idle.png')});
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.locator('#dayti-button').click({force:true});

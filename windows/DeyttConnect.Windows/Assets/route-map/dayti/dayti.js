@@ -5,7 +5,7 @@ const measure = document.getElementById('home-measure');
 const toggle = document.getElementById('dayti-enabled');
 const pet = document.createElement('div');
 pet.id = 'dayti'; pet.hidden = true;
-pet.innerHTML = '<button id="dayti-button" type="button" aria-label="дэйти: перетащить и бросить, стрелки — передвинуть, пробел — прыгнуть"><span class="dayti-sprite" aria-hidden="true"></span></button><output id="dayti-speech" aria-live="polite" hidden></output>';
+pet.innerHTML = '<button id="dayti-button" type="button" aria-label="deytty: перетащить и бросить, стрелки — передвинуть, пробел — прыгнуть"><span class="dayti-sprite" aria-hidden="true"></span></button><output id="dayti-speech" aria-live="polite" hidden></output>';
 document.body.append(pet);
 const button = pet.querySelector('button'), sprite = pet.querySelector('span'), speech = pet.querySelector('output');
 button.title = 'перетащи и брось · стрелки — передвинуть · пробел — прыгнуть';
@@ -46,12 +46,12 @@ function render() {
 function stop() {
   cancelAnimationFrame(raf); raf = 0; lastFrame = 0;
   clearTimeout(timer);
-  pet.dataset.state = 'idle'; pet.dataset.pose = 'idle';
+  pet.dataset.state = 'idle'; pet.dataset.pose = 'idle'; delete pet.dataset.sleepFrame;
   pet.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
   sprite.style.rotate = '';
   body.vx = body.vy = 0;
 }
-function schedule(delay = 4500 + Math.random() * 3000) {
+function schedule(delay = 20000 + Math.random() * 15000) {
   clearTimeout(timer);
   if (!pet.hidden && !reduced() && !drag) timer = setTimeout(roam, delay);
 }
@@ -65,13 +65,26 @@ function onLanding(landing) {
   pet.dataset.state = 'idle'; pet.dataset.pose = 'idle'; sprite.style.rotate = '';
   render(); impact(landing.impact);
   if (landing.surface.id === 'floor') { schedule(); return; }
-  // A button is a temporary platform: walk to its edge, then let gravity take over.
+  if (Math.random() < 0.55) { sleepOn(landing.surface); return; }
+  timer = setTimeout(() => walkOff(landing.surface), 3200);
+}
+function walkOff(surface) {
+  if (pet.hidden || reduced() || drag) return;
+  stop();
+  body.vx = body.x + WIDTH / 2 < (surface.left + surface.right) / 2 ? -115 : 115;
+  start();
+}
+function sleepOn(surface) {
+  stop();
+  speech.hidden = true;
+  pet.dataset.state = 'sleeping'; pet.dataset.sleepFrame = '0';
   timer = setTimeout(() => {
-    if (pet.hidden || reduced() || drag) return;
-    const center = body.x + WIDTH / 2;
-    body.vx = center < (landing.surface.left + landing.surface.right) / 2 ? -115 : 115;
-    start();
-  }, 650);
+    pet.dataset.sleepFrame = '1';
+    timer = setTimeout(() => {
+      pet.dataset.sleepFrame = '2';
+      timer = setTimeout(() => walkOff(surface), 45000 + Math.random() * 30000);
+    }, 450);
+  }, 550);
 }
 function tick(now) {
   if (pet.hidden || reduced() || drag) { raf = 0; return; }
@@ -205,7 +218,7 @@ function sync() {
     if (!placed) {
       const r = measure.getBoundingClientRect(); body.x = r.right - WIDTH - 12; body.y = r.bottom + 24; placed = true;
     }
-    render(); schedule(1800);
+    render(); schedule();
   }
 }
 toggle.addEventListener('change', () => {
