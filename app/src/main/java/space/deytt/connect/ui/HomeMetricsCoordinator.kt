@@ -57,6 +57,7 @@ internal class HomeMetricsCoordinator(
     lateinit var downloadText: TextView
     lateinit var pingValueProgress: InlineMetricProgress
     lateinit var speedValueProgress: InlineMetricProgress
+    var onQualityStripUpdated: (() -> Unit)? = null
 
     fun isQualityStripInitialized(): Boolean = ::latencyText.isInitialized && ::downloadText.isInitialized
 
@@ -211,6 +212,7 @@ internal class HomeMetricsCoordinator(
         }
         if (::pingValueProgress.isInitialized) pingValueProgress.setLoading(connected && (selectedRouteLatencyInFlight || pendingRouteProbeId != null))
         if (::speedValueProgress.isInitialized) speedValueProgress.setLoading(connected && !speedNeedsLogin && (homeSpeedInFlight || (downloadText.text.toString() == "—" && homeSpeedAttemptAt == 0L && homeSpeedError == null)))
+        onQualityStripUpdated?.invoke()
     }
 
     fun currentHomeRouteMetricKey(routeId: String): HomeRouteMetricKey? {

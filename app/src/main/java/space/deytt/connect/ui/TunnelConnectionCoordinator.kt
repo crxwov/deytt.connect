@@ -55,6 +55,7 @@ internal class TunnelConnectionCoordinator(
     var homeConnectQueued = false
     var pendingRoute: SelectedRoute? = null
     var renderedPhase = VpnPhase.IDLE
+    var onPhaseChanged: ((VpnPhase, String?) -> Unit)? = null
     var currentAutoRouteKey: String? = null
     var currentAutoOutboundTag: String? = null
 
@@ -319,6 +320,7 @@ internal class TunnelConnectionCoordinator(
             rebuildRouteRow?.invoke()
         }
         if (previousPhase != currentPhase) {
+            onPhaseChanged?.invoke(currentPhase, SelectedRouteStore(host).read().title)
             cancelHomeRouteDownload?.invoke()
             clearHomeMetricSamples?.invoke()
             if (currentPhase == VpnPhase.CONNECTED) {

@@ -276,6 +276,11 @@ internal class PrimaryPages(
                 copy("Меньше движения", "Reduce motion"), copy("Остановить анимацию фона", "Pause background animation"),
                 host.isReducedMotionEnabled(), host::setReducedMotionEnabled,
             ))
+            addView(View(host).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, host.dp(1)))
+            addView(preferenceSwitch(
+                copy("Дэйти на главной", "Dayti on home"), copy("Показывать маскота на главном экране", "Show mascot on home screen"),
+                host.isDaytiEnabled(), host::setDaytiEnabled,
+            ))
         })
 
         val experimental = LinearLayout(host).apply {

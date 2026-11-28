@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var globe: RouteGlobeView
     private lateinit var globeBackdrop: FrameLayout
     private lateinit var globeStage: FrameLayout
+    private lateinit var daytiMascot: DaytiMascotView
     private lateinit var shellRoot: LinearLayout
     private lateinit var pager: ViewPager2
     private lateinit var navigationBar: LiquidGlassDock
@@ -255,6 +256,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        if (::daytiMascot.isInitialized) daytiMascot.hide()
         if (::globe.isInitialized) globe.onPause()
         homeMetricsCoordinator.homeSpeedForeground = false; homeMetricExplanationSheet.dismiss(); mapRoutePickerSheet.dismiss()
         homeMetricsCoordinator.stopMapTrafficTick(); homeMetricsCoordinator.mapTrafficWindow.reset(); homeMetricsCoordinator.setMapTrafficActive(false)
@@ -348,7 +350,7 @@ class MainActivity : Activity() {
         var currentBottomInset = 0
         val pageBaseBottomPadding = java.util.WeakHashMap<View, Int>()
         fun applyPageBottomClearance(page: View) {
-            val scroll = page as? android.widget.ScrollView
+            val scroll = (page as? android.widget.ScrollView) ?: page.findViewWithTag<android.widget.ScrollView>("home-scroll")
             val content = scroll?.getChildAt(0) ?: page
             scroll?.clipToPadding = false
             val base = pageBaseBottomPadding.getOrPut(content) { content.paddingBottom }
@@ -430,13 +432,26 @@ class MainActivity : Activity() {
             override fun onPageScrollStateChanged(state: Int) {
                 if (state == ViewPager2.SCROLL_STATE_DRAGGING) navigationBar.beginPagerGesture()
                 if (state == ViewPager2.SCROLL_STATE_IDLE) navigationBar.endPagerGesture()
-                if (state == ViewPager2.SCROLL_STATE_DRAGGING || state == ViewPager2.SCROLL_STATE_SETTLING) { if (::globeStage.isInitialized) DeyttUi.setStarfieldMotion(globeStage, active = false) }
+                if (state == ViewPager2.SCROLL_STATE_DRAGGING || state == ViewPager2.SCROLL_STATE_SETTLING) {
+                    if (::globeStage.isInitialized) DeyttUi.setStarfieldMotion(globeStage, active = false)
+                }
                 else if (state == ViewPager2.SCROLL_STATE_IDLE) {
                     confirmSelection(); syncGlobeHost(pager.currentItem); updateHomeMapAnchor(); if (::globeStage.isInitialized) updatePrimaryPageMotion()
                     pager.postOnAnimation { if (pager.scrollState == ViewPager2.SCROLL_STATE_IDLE && pager.currentItem == 0) { homeMetricsCoordinator.updateQualityStrip(); homeMetricsCoordinator.measureHomeRouteDownload() } }
                 }
             }
         })
+        daytiMascot = DaytiMascotView(this)
+        tunnelConnectionCoordinator.onPhaseChanged = { phase, city ->
+            val (label, tone) = when (phase) {
+                VpnPhase.CONNECTED -> "подключено" to "good"
+                VpnPhase.ERROR -> "ошибка подключения" to "error"
+                VpnPhase.STARTING, VpnPhase.CHECKING -> "подключаюсь" to "pending"
+                VpnPhase.STOPPING -> "отключаюсь" to "idle"
+                VpnPhase.IDLE -> "отключено" to "idle"
+            }
+            if (phase != VpnPhase.IDLE) daytiMascot.onTunnelStatusChanged(label, tone, city)
+        }
         globeStage = FrameLayout(this).apply {
             tag = "globe-stage"; background = DeyttUi.starfieldBackground(this@MainActivity)
             addView(globeBackdrop, FrameLayout.LayoutParams(-1, -1)); addView(shellRoot, FrameLayout.LayoutParams(-1, -1))
@@ -496,6 +511,19 @@ class MainActivity : Activity() {
                 homeMetricsCoordinator.cancelHomeRouteDownload()
                 homeMetricsCoordinator.homeSpeedAttemptAt = 0L
                 homeMetricsCoordinator.measureSelectedRoute(thenMeasureDownload = true)
+                if (::daytiMascot.isInitialized) daytiMascot.onMeasureStarted(this)
+            }
+        }
+        if (::daytiMascot.isInitialized) {
+            daytiMascot.registerPlatform("action", action)
+            daytiMascot.registerPlatform("measure", refreshBtn)
+            homeMetricsCoordinator.onQualityStripUpdated = {
+                if (!homeMetricsCoordinator.homeSpeedInFlight && !homeMetricsCoordinator.selectedRouteLatencyInFlight) {
+                    daytiMascot.onMeasureCompleted(
+                        homeMetricsCoordinator.downloadText.text?.toString(),
+                        homeMetricsCoordinator.latencyText.text?.toString()
+                    )
+                }
             }
         }
         root.addView(refreshBtn, LinearLayout.LayoutParams(-2, dp(DeyttUi.CONTROL_HEIGHT)).apply {
@@ -522,7 +550,16 @@ class MainActivity : Activity() {
                 setOnScrollChangeListener { _, _, _, _, _ -> updateHomeMapAnchor() }
             }
         }
-        return scroll
+        val homeContainer = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            addView(scroll, FrameLayout.LayoutParams(-1, -1))
+            if (::daytiMascot.isInitialized) {
+                (daytiMascot.parent as? android.view.ViewGroup)?.removeView(daytiMascot)
+                addView(daytiMascot, FrameLayout.LayoutParams(-2, -2))
+            }
+        }
+        return homeContainer
     }
 
     private fun updateHomeMapAnchor() {
@@ -538,6 +575,9 @@ class MainActivity : Activity() {
         globe.setBackdropStage(page != 0)
         if (!::pager.isInitialized || pager.scrollState == ViewPager2.SCROLL_STATE_IDLE) globe.setBackdropProgress(if (page == 0) 0f else 1f)
         globe.importantForAccessibility = if (page == 0) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (::daytiMascot.isInitialized) {
+            if (page == 0 && homeMetricsCoordinator.homeSpeedForeground && isDaytiEnabled()) daytiMascot.show() else daytiMascot.hide()
+        }
     }
 
     private fun showStartupAnimation() {
@@ -551,6 +591,10 @@ class MainActivity : Activity() {
         pageMotionEnabled = !reducedInApp
         val reduced = reducedInApp || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled())
         if (::globe.isInitialized) globe.setReducedMotion(reduced)
+        if (::daytiMascot.isInitialized) {
+            daytiMascot.setMotionEnabled(!reduced)
+            if (homeMetricsCoordinator.homeSpeedForeground && pager.currentItem == 0 && isDaytiEnabled()) daytiMascot.show() else daytiMascot.hide()
+        }
         if (::globeStage.isInitialized) DeyttUi.setStarfieldMotion(
             globeStage,
             active = homeMetricsCoordinator.homeSpeedForeground && !isFinishing && !homeMetricExplanationSheet.isTrafficExplanationShowing(),
@@ -599,6 +643,16 @@ class MainActivity : Activity() {
     }
 
     internal fun refreshNetworkLocation(force: Boolean = false): Unit = networkLocationCoordinator.refreshNetworkLocation(force)
+
+    internal fun isDaytiEnabled(): Boolean =
+        getSharedPreferences("profile_settings", MODE_PRIVATE).getBoolean("dayti_enabled", true)
+
+    internal fun setDaytiEnabled(enabled: Boolean) {
+        getSharedPreferences("profile_settings", MODE_PRIVATE).edit().putBoolean("dayti_enabled", enabled).apply()
+        if (::daytiMascot.isInitialized) {
+            if (enabled && homeMetricsCoordinator.homeSpeedForeground && (!::pager.isInitialized || pager.currentItem == 0)) daytiMascot.show() else daytiMascot.hide()
+        }
+    }
 
     internal fun showFloatingBanner(title: String, subtitle: String? = null, isSuccess: Boolean = true): Unit =
         floatingBannerPresenter.showFloatingBanner(title, subtitle, isSuccess)
