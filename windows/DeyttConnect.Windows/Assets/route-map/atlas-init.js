@@ -302,6 +302,7 @@
   }
 
   function applyHomePresentation(state) {
+    if (state && typeof state === "object") window.dispatchEvent(new CustomEvent("deytt:home-presentation", { detail: state }));
     if (!state || typeof state !== "object") return;
     const previous = window.deyttHomePresentation;
     if (previous && presentationLanguage === language && JSON.stringify(previous) === JSON.stringify(state)) return;

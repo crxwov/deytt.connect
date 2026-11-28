@@ -1,0 +1,14 @@
+#dayti { position: fixed; left: 0; top: 0; width: 96px; height: 112px; z-index: 90; pointer-events: none; transition: none !important; }
+#dayti-button { display: block; position: relative; width: 100%; height: 100%; padding: 0; overflow: hidden; border: 0; background: none; cursor: grab; pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; transition: none !important; }
+#dayti-button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; border-radius: 12px; }
+.dayti-sprite { position: absolute; left: -48px; top: -54px; width: 192px; height: 192px; background: url('sprites.png') 0 0 / 576px 384px no-repeat; image-rendering: pixelated; transition: none !important; pointer-events: none; }
+#dayti[data-pose="happy"] .dayti-sprite { background-position: 0 100%; }
+#dayti[data-pose="annoyed"] .dayti-sprite { background-position: 50% 100%; }
+#dayti[data-state="walking"] .dayti-sprite { animation: dayti-stride .26s step-end infinite; }
+#dayti[data-state="dragging"] #dayti-button { cursor: grabbing; }
+#dayti[data-facing="left"] #dayti-button { transform: scaleX(-1); }
+#dayti[data-state="jumping"] .dayti-sprite { background-position: 50% 0; }
+#dayti[data-state="falling"] .dayti-sprite { background-position: 100% 0; }
+@keyframes dayti-stride { 0%, 100% { background-position: 50% 0; } 50% { background-position: 100% 0; } }
+#dayti-speech { position: absolute; bottom: 108px; right: 0; width: max-content; max-width: 220px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font: 13px/1.4 system-ui; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { #dayti[data-state="walking"] .dayti-sprite { animation: none; } }

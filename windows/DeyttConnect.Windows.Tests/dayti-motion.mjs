@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const fixture = fs.readFileSync(new URL('./dino-isolation.mjs', import.meta.url), 'utf8');
+const setup = fixture.slice(0, fixture.indexOf("  await page.evaluate(() => window.deyttSwitchStage('settings'));"));
+const checks = `
+  await page.waitForFunction(() => document.querySelector('#dayti') && !document.querySelector('#dayti').hidden);
+  const pet=page.locator('#dayti');
+  await page.waitForFunction(()=>document.querySelector('#dayti').dataset.state==='jumping',{},{timeout:6000});
+  const autoStart=await pet.boundingBox();
+  await page.waitForFunction(p=>{const r=document.querySelector('#dayti').getBoundingClientRect();return Math.abs(r.x-p.x)>8 && Math.abs(r.y-p.y)>8;},autoStart);
+  const start=await pet.boundingBox();
+  await page.mouse.move(start.x+48,start.y+55);
+  await page.mouse.down();
+  await page.mouse.move(start.x-100+48,start.y-140+55,{steps:12});
+  const dragged=await pet.boundingBox();
+  assert.ok(dragged.x<start.x-70 && dragged.y<start.y-110,'pet follows pointer diagonally');
+  await page.mouse.up();
+  await page.waitForFunction((x)=>Math.abs(document.querySelector('#dayti').getBoundingClientRect().x-x)>8,dragged.x);
+  assert.equal(await page.evaluate(()=>window.hostMessages.filter(x=>/home-(connect|disconnect|measure)/.test(x)).length),0,'throw never clicks native controls');
+  const r=await page.locator('#home-measure').boundingBox();
+  const current=await pet.boundingBox();
+  await page.mouse.move(current.x+48,current.y+55); await page.mouse.down();
+  await page.mouse.move(r.x+r.width/2,r.y-98-70+55,{steps:15});
+  await page.waitForTimeout(120); // A held pointer must release without stale throw velocity.
+  await page.mouse.up();
+  await page.waitForFunction(()=>document.querySelector('#dayti').dataset.surface==='home-measure');
+  const landed=await pet.boundingBox();
+  assert.ok(Math.abs(landed.y+98-r.y)<3,'feet land on button top');
+  await page.waitForFunction(()=>document.querySelector('#dayti').dataset.state==='walking');
+  await page.waitForFunction(()=>document.querySelector('#dayti').dataset.state==='falling');
+  const connected={status:'подключено',statusTone:'good',city:'амстердам',countryCode:'NL',protocol:'vless+xhttp',action:'home-disconnect',actionLabel:'отключить',actionEnabled:true,measurementEnabled:true};
+  await page.evaluate(s=>window.deyttSetHomePresentation(s),connected);
+  await page.waitForFunction(()=>document.querySelector('#dayti-speech').textContent.includes('подключено'));
+  await page.locator('#home-measure').click();
+  await page.evaluate(s=>window.deyttSetHomePresentation({...s,measuring:false,speed:'186',latency:'42'}),connected);
+  await page.waitForFunction(()=>document.querySelector('#dayti-speech').textContent.includes('186'));
+  assert.equal(await page.evaluate(()=>window.hostMessages.filter(x=>x==='home-measure').length),1);
+  await page.screenshot({path:path.join(output,'dayti-motion.png')});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForFunction(()=>document.querySelector('#dayti').dataset.state==='idle');
+  assert.equal(await pet.evaluate(el=>el.getAnimations({subtree:true}).length),0);
+  await page.locator('#dayti-button').focus();
+  const beforeKey=await pet.boundingBox(); await page.keyboard.press(beforeKey.x<640?'ArrowRight':'ArrowLeft');
+  assert.ok(Math.abs((await pet.boundingBox()).x-beforeKey.x)>8,'keyboard movement works');
+  await page.evaluate(()=>window.deyttSwitchStage('settings'));
+  assert.equal(await pet.isVisible(),false);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: diagonal drag/throw, no native clicks, button landing/walking/falling, real connection/speed comments, reduced motion and keyboard');
+} finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
+`;
+const file=new URL('./.dayti-motion-fixture.mjs',import.meta.url);
+try {fs.writeFileSync(file,setup+checks);await import(file.href);} finally {fs.unlinkSync(file);}
