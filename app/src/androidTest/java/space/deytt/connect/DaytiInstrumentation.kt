@@ -41,7 +41,7 @@ class DaytiInstrumentation : Instrumentation() {
                 type.getMethod("setMotionEnabled", Boolean::class.javaPrimitiveType).invoke(pet, true)
                 call("hide")
                 val handler = field("handler").get(pet) as Handler
-                for (name in listOf("roamRunnable", "edgeWalkRunnable", "hideSpeechRunnable", "settleSleepRunnable", "finishSleepRunnable", "wakeSleepRunnable")) {
+                for (name in listOf("roamRunnable", "roamHopRunnable", "edgeWalkRunnable", "hideSpeechRunnable", "settleSleepRunnable", "finishSleepRunnable", "wakeSleepRunnable")) {
                     check(!handler.hasCallbacks(field(name).get(pet) as Runnable)) { "Hidden mascot retains $name" }
                 }
                 check(!ticking())

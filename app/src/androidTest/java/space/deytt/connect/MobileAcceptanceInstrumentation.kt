@@ -73,7 +73,11 @@ class MobileAcceptanceInstrumentation : Instrumentation() {
                         val sprite = field("spriteView").get(pet) as View
                         check(sprite.performClick())
                         check(field("state").get(pet).toString() != "SLEEPING") { "Touch must wake the mascot" }
-                        call("startSleep"); pet.setMotionEnabled(false)
+                        call("stopPhysics"); call("roam")
+                        check(field("pose").get(pet).toString() == "HAPPY") { "A short reaction precedes roaming" }
+                        pet.hide()
+                        check(!(field("handler").get(pet) as android.os.Handler).hasCallbacks(field("roamHopRunnable").get(pet) as Runnable))
+                        pet.show(); call("startSleep"); pet.setMotionEnabled(false)
                         check(field("sleepAnimation").get(pet) == null) { "Reduced motion cancels breathing" }
                         pet.hide()
                         val handler = field("handler").get(pet) as android.os.Handler

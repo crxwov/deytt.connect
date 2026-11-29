@@ -153,11 +153,12 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
                     duration = 3000L; repeatCount = ValueAnimator.INFINITE; start()
                 }
             }
-            handler.postDelayed(wakeSleepRunnable, 45000L + (Math.random() * 30000L).toLong())
+            handler.postDelayed(wakeSleepRunnable, 18000L + (Math.random() * 12000L).toLong())
         }
     }
     private val wakeSleepRunnable = Runnable { if (state == State.SLEEPING) { stopSleeping(); startEdgeWalkOff() } }
     private val roamRunnable = Runnable { roam() }
+    private val roamHopRunnable = Runnable { beginRoam() }
     private val edgeWalkRunnable = Runnable { startEdgeWalkOff() }
     private val hideSpeechRunnable = Runnable { speechView.visibility = View.GONE }
 
@@ -293,7 +294,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         post {
             if (visibility != View.VISIBLE || state == State.SLEEPING || dragActive) return@post
             placeInitially()
-            scheduleRoam()
+            scheduleRoam(4000L + (Math.random() * 3000L).toLong())
         }
     }
 
@@ -582,6 +583,13 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             return
         }
         say(idleRemarks[remarkIndex++ % idleRemarks.size])
+        pose = Pose.HAPPY
+        spriteView.invalidate()
+        handler.postDelayed(roamHopRunnable, 650L)
+    }
+
+    private fun beginRoam() {
+        if (visibility != View.VISIBLE || !motionEnabled || dragActive || isTicking || state == State.SLEEPING) return
         val action = registeredPlatforms["action"]
         val measure = registeredPlatforms["measure"]
         val target = if (remarkIndex % 2 == 1 && action != null && action.isShown && action.width > 0) {
@@ -667,9 +675,9 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             scheduleRoam()
             return
         }
-        if (Math.random() < .55 && sleepBitmap != null) { startSleep(); return }
+        if (Math.random() < .25 && sleepBitmap != null) { startSleep(); return }
         handler.removeCallbacks(edgeWalkRunnable)
-        handler.postDelayed(edgeWalkRunnable, 3200L)
+        handler.postDelayed(edgeWalkRunnable, 1200L)
     }
 
     private fun startSleep() {
@@ -758,6 +766,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         isTicking = false
         choreographer.removeFrameCallback(tickRunnable)
         handler.removeCallbacks(roamRunnable)
+        handler.removeCallbacks(roamHopRunnable)
         handler.removeCallbacks(edgeWalkRunnable)
         velX = 0f
         velY = 0f
@@ -767,7 +776,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         spriteView.invalidate()
     }
 
-    private fun scheduleRoam(delayMs: Long = 20000L + (Math.random() * 15000L).toLong()) {
+    private fun scheduleRoam(delayMs: Long = 8000L + (Math.random() * 6000L).toLong()) {
         handler.removeCallbacks(roamRunnable)
         if (visibility == View.VISIBLE && !dragActive && motionEnabled) {
             handler.postDelayed(roamRunnable, delayMs)

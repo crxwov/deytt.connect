@@ -51,7 +51,7 @@ function stop() {
   sprite.style.rotate = '';
   body.vx = body.vy = 0;
 }
-function schedule(delay = 20000 + Math.random() * 15000) {
+function schedule(delay = 8000 + Math.random() * 6000) {
   clearTimeout(timer);
   if (!pet.hidden && !reduced() && !drag) timer = setTimeout(roam, delay);
 }
@@ -65,8 +65,8 @@ function onLanding(landing) {
   pet.dataset.state = 'idle'; pet.dataset.pose = 'idle'; sprite.style.rotate = '';
   render(); impact(landing.impact);
   if (landing.surface.id === 'floor') { schedule(); return; }
-  if (Math.random() < 0.55) { sleepOn(landing.surface); return; }
-  timer = setTimeout(() => walkOff(landing.surface), 3200);
+  if (Math.random() < 0.25) { sleepOn(landing.surface); return; }
+  timer = setTimeout(() => walkOff(landing.surface), 1200);
 }
 function walkOff(surface) {
   if (pet.hidden || reduced() || drag) return;
@@ -82,7 +82,7 @@ function sleepOn(surface) {
     pet.dataset.sleepFrame = '1';
     timer = setTimeout(() => {
       pet.dataset.sleepFrame = '2';
-      timer = setTimeout(() => walkOff(surface), 45000 + Math.random() * 30000);
+      timer = setTimeout(() => walkOff(surface), 18000 + Math.random() * 12000);
     }, 450);
   }, 550);
 }
@@ -113,8 +113,12 @@ function hopTo(element) {
 function roam() {
   if (pet.hidden || reduced() || drag) return;
   say(idleRemarks[remark++ % idleRemarks.length]);
-  const action = document.getElementById('home-action');
-  hopTo(remark % 2 && action?.getBoundingClientRect().width ? action : measure);
+  pet.dataset.pose = 'happy';
+  timer = setTimeout(() => {
+    if (pet.hidden || reduced() || drag) return;
+    const action = document.getElementById('home-action');
+    hopTo(remark % 2 && action?.getBoundingClientRect().width ? action : measure);
+  }, 650);
 }
 function releasePointer() {
   const current = drag;
@@ -218,7 +222,7 @@ function sync() {
     if (!placed) {
       const r = measure.getBoundingClientRect(); body.x = r.right - WIDTH - 12; body.y = r.bottom + 24; placed = true;
     }
-    render(); schedule();
+    render(); schedule(4000 + Math.random() * 3000);
   }
 }
 toggle.addEventListener('change', () => {
