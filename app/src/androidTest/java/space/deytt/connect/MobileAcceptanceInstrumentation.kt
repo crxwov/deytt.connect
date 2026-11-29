@@ -28,6 +28,58 @@ class MobileAcceptanceInstrumentation : Instrumentation() {
                     } catch (error: Throwable) { failure = error }
                 }
                 failure?.let { throw it }
+            } else if (action == "walk") {
+                var failure: Throwable? = null
+                runOnMainSync {
+                    try {
+                        val pet = DaytiMascotView(targetContext)
+                        val type = pet.javaClass
+                        fun field(name: String) = type.getDeclaredField(name).apply { isAccessible = true }
+                        fun set(name: String, value: Any?) = field(name).set(pet, value)
+                        val scale = field("physicsScale").getFloat(pet)
+                        val parent = FrameLayout(targetContext)
+                        parent.layout(0, 0, (360 * scale).toInt(), (700 * scale).toInt())
+                        parent.addView(pet)
+                        pet.measure(View.MeasureSpec.makeMeasureSpec(field("boxWidth").getFloat(pet).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(field("boxHeight").getFloat(pet).toInt(), View.MeasureSpec.EXACTLY))
+                        pet.layout(0, 0, pet.measuredWidth, pet.measuredHeight)
+                        val stateType = field("state").type
+                        set("state", stateType.enumConstants.first { it.toString() == "WALKING" })
+                        val sprite = field("spriteView").get(pet) as View
+                        val eyes = (0..1).map { frame ->
+                            field("strideFrame").setInt(pet, frame)
+                            val bitmap = android.graphics.Bitmap.createBitmap(pet.width, pet.height, android.graphics.Bitmap.Config.ARGB_8888)
+                            sprite.draw(android.graphics.Canvas(bitmap))
+                            var left = pet.width
+                            for (y in (pet.height*.1f).toInt() until (pet.height*.4f).toInt()) {
+                                for (x in (pet.width*.52f).toInt() until (pet.width*.82f).toInt()) {
+                                    val color=bitmap.getPixel(x,y)
+                                    if (android.graphics.Color.alpha(color)>200 && minOf(android.graphics.Color.red(color),android.graphics.Color.green(color),android.graphics.Color.blue(color))>200) left=minOf(left,x)
+                                }
+                            }
+                            bitmap.recycle(); check(left<pet.width) { "Eye pixels missing from walking fixture" }; left
+                        }
+                        check(kotlin.math.abs(eyes[0]-eyes[1])<=1) { "Walking head jitters between frames: $eyes" }
+                        pet.setMotionEnabled(false)
+                        val surface=type.declaredClasses.first { it.simpleName=="Surface" }.declaredConstructors.first { it.parameterCount==4 }.apply { isAccessible=true }
+                        val wide=surface.newInstance("wide",20f*scale,parent.width-20f*scale,280f*scale)
+                        val floor=surface.newInstance("floor",0f,parent.width.toFloat(),600f*scale)
+                        set("cachedSurfaces",listOf(wide,floor))
+                        val step=type.getDeclaredMethod("advancePhysics",Float::class.javaPrimitiveType).apply { isAccessible=true }
+                        for (direction in listOf(-1,1)) {
+                            val margin=field("marginPx").getFloat(pet)
+                            field("posX").setFloat(pet,if(direction>0)parent.width-field("boxWidth").getFloat(pet)-margin-2*scale else margin+2*scale)
+                            field("posY").setFloat(pet,280f*scale-field("footOffset").getFloat(pet))
+                            field("velX").setFloat(pet,115f*direction*scale);field("velY").setFloat(pet,0f);set("supportId","wide")
+                            repeat(120) { if(field("supportId").get(pet)=="wide") step.invoke(pet,1f/60f) }
+                            check(field("supportId").get(pet)!="wide") { "Wide button traps the walker at a viewport wall" }
+                            repeat(180) { if(field("supportId").get(pet)!="floor") step.invoke(pet,1f/60f) }
+                            check(field("supportId").get(pet)=="floor") { "Wide-button exit must reach the floor" }
+                        }
+                        pet.hide()
+                        result.putString("result","PASS: stable walking head and wide-button exits in both directions")
+                    } catch (error: Throwable) { failure=error }
+                }
+                failure?.let { throw it }
             } else if (action == "nap") {
                 val main = startActivitySync(Intent(targetContext, MainActivity::class.java).putExtra(MainActivity.EXTRA_START_TAB, 0).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
                 var failure: Throwable? = null

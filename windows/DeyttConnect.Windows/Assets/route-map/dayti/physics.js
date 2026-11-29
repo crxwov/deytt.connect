@@ -15,13 +15,21 @@ export function jumpTo(body, target, duration = 0.95) {
 // The same ballistic step drives jumps and throws; only downward crossings land.
 export function advance(body, seconds, surfaces, width, height) {
   const dt = clamp(seconds, 0, 1 / 30);
-  const oldX = body.x, oldFoot = body.y + FOOT;
-  body.x += body.vx * dt;
-  if (body.x < 8 || body.x > width - WIDTH - 8) body.vx *= -0.25;
-  body.x = clamp(body.x, 8, width - WIDTH - 8);
+  const oldX = body.x;
+  let oldFoot = body.y + FOOT;
   const support = surfaces.find(surface => surface.id === body.support);
+  body.x += body.vx * dt;
+  const hitWall = body.x < 8 || body.x > width - WIDTH - 8;
+  const leaveButton = hitWall && support && support.id !== 'floor';
+  if (leaveButton) {
+    // Wide buttons can reach beyond the center range available inside the viewport.
+    body.y = support.top - FOOT + 1;
+    oldFoot = body.y + FOOT;
+    body.vx = body.vy = 0;
+  } else if (hitWall) body.vx *= -0.25;
+  body.x = clamp(body.x, 8, width - WIDTH - 8);
   const center = body.x + WIDTH / 2;
-  if (support && center >= support.left && center <= support.right) {
+  if (!leaveButton && support && center >= support.left && center <= support.right) {
     body.y = support.top - FOOT;
     body.vy = 0;
     return null;

@@ -216,7 +216,9 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
                 }
 
                 srcRect.set(col * cellW, row * cellH, (col + 1) * cellW, (row + 1) * cellH)
-                dstRect.set(spriteOffsetX, spriteOffsetY, spriteOffsetX + spriteSize, spriteOffsetY + spriteSize)
+                // Register the moving frames against the idle head position.
+                val frameOffset = if (row == 0) (when (col) { 1 -> 8f; 2 -> 15f; else -> 0f }) * spriteSize / cellW else 0f
+                dstRect.set(spriteOffsetX + frameOffset, spriteOffsetY, spriteOffsetX + spriteSize + frameOffset, spriteOffsetY + spriteSize)
 
                 canvas.save()
                 if (facingLeft) {
@@ -608,10 +610,19 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         val parentView = parent as? ViewGroup ?: return
         val maxX = max(marginPx, parentView.width - boxWidth - marginPx)
         val oldX = posX
-        val oldFoot = posY + footOffset
+        var oldFoot = posY + footOffset
+        val currentSupport = cachedSurfaces.firstOrNull { it.id == supportId }
 
         posX += velX * dt
-        if (posX < marginPx || posX > maxX) {
+        val hitWall = posX < marginPx || posX > maxX
+        val leaveButton = hitWall && currentSupport != null && currentSupport.id != "floor"
+        if (leaveButton) {
+            // Step below wide buttons whose edge is outside the reachable center range.
+            posY = currentSupport!!.top - footOffset + physicsScale
+            oldFoot = posY + footOffset
+            velX = 0f
+            velY = 0f
+        } else if (hitWall) {
             velX *= -0.25f
         }
         posX = clamp(posX, marginPx, maxX)
@@ -619,9 +630,8 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             facingLeft = velX < 0
         }
 
-        val currentSupport = cachedSurfaces.firstOrNull { it.id == supportId }
         val center = posX + boxWidth / 2f
-        if (currentSupport != null && center >= currentSupport.left && center <= currentSupport.right) {
+        if (!leaveButton && currentSupport != null && center >= currentSupport.left && center <= currentSupport.right) {
             posY = currentSupport.top - footOffset
             velY = 0f
             state = if (abs(velX) > 5f * physicsScale) State.WALKING else State.IDLE
@@ -645,7 +655,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             val newFoot = posY + footOffset
             val landing = cachedSurfaces
                 .filter { s ->
-                    if (oldFoot > s.top + 1f || newFoot < s.top) return@filter false
+                    if (oldFoot > s.top + .5f * physicsScale || newFoot < s.top) return@filter false
                     val fraction = clamp((s.top - oldFoot) / max(0.001f, newFoot - oldFoot), 0f, 1f)
                     val landingCenter = oldX + (posX - oldX) * fraction + boxWidth / 2f
                     landingCenter in s.left..s.right

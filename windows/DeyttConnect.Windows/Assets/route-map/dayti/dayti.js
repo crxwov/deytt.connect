@@ -91,7 +91,7 @@ function tick(now) {
   const dt = lastFrame ? (now - lastFrame) / 1000 : 1 / 60;
   lastFrame = now;
   const landing = advance(body, dt, surfaces, innerWidth, innerHeight);
-  pet.dataset.state = body.support ? 'walking' : body.vy < 0 ? 'jumping' : 'falling';
+  pet.dataset.state = body.support ? (Math.abs(body.vx) > 5 ? 'walking' : 'idle') : body.vy < 0 ? 'jumping' : 'falling';
   sprite.style.rotate = body.support ? '' : `${clamp(body.vx / 65, -12, 12)}deg`;
   render();
   if (landing) { onLanding(landing); return; }

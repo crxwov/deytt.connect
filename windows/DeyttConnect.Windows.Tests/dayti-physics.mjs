@@ -27,3 +27,17 @@ for(let i=0;i<500;i++) {
 thrown.x=-100;thrown.y=1000;constrain(thrown,800,600);
 assert.ok(thrown.x>=8 && thrown.y+HEIGHT<=592,'resize keeps pet reachable');
 console.log('PASS: diagonal trajectory, landing, edge fall, floor, upward crossing, throw bounds, resize');
+
+// Full-width phone buttons must not trap a walking body against viewport walls.
+for (const direction of [-1,1]) {
+  const width=360, height=700;
+  const wide={id:'wide',left:20,right:340,top:280};
+  const ground={id:'floor',left:8,right:352,top:height-(HEIGHT-FOOT)-8};
+  const walker={x:direction>0?width-WIDTH-10:10,y:wide.top-FOOT,vx:115*direction,vy:0,support:'wide'};
+  for (let i=0;i<120 && walker.support==='wide';i++) advance(walker,1/60,[wide,ground],width,height);
+  assert.notEqual(walker.support,'wide','walking must leave a viewport-wide button without repeated wall bounces');
+  let floorLanding;
+  for(let i=0;i<240 && !floorLanding;i++) floorLanding=advance(walker,1/60,[wide,ground],width,height);
+  assert.equal(floorLanding?.surface.id,'floor','edge exit should settle on the floor');
+}
+console.log('PASS: wide-button exits both directions without shivering');
