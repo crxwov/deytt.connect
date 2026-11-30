@@ -12,8 +12,8 @@
 ## скачать
 
 <p align="center">
-  <a href="https://deytt.space/connect/releases/deytt-connect-0.11.182.apk"><img src="assets/download-android.svg" alt="скачать apk для android 7.0 и новее" width="400" height="112"></a>
-  <a href="https://deytt.space/connect/releases/DEYTTConnect-Windows-0.11.182.msi"><img src="assets/download-windows-outline.svg" alt="скачать msi для windows 10 1809 и новее, x64" width="400" height="112"></a>
+  <a href="https://deytt.space/connect/releases/deytt-connect-0.11.182.apk"><img src="assets/download-android-compact.svg" alt="скачать apk для android 7.0 и новее" width="180" height="48"></a>
+  <a href="https://deytt.space/connect/releases/DEYTTConnect-Windows-0.11.182.msi"><img src="assets/download-windows-compact.svg" alt="скачать msi для windows 10 1809 и новее, x64" width="180" height="48"></a>
 </p>
 
 <p align="center">
