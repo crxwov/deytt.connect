@@ -16,6 +16,9 @@
   <a href="https://deytt.space/connect/releases/DEYTTConnect-Windows-0.11.182.msi"><img src="assets/download-windows-action.svg" alt="скачать msi для windows 10 1809 и новее, x64" width="270" height="72"></a>
 </p>
 
+<table width="100%" role="presentation">
+<tr><td>
+
 <p>
   релиз <a href="https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.182">0.11.182</a> · <a href="https://deytt.space/download/">новые версии</a> · <a href="https://github.com/crxwov/deytt.connect/releases/latest">github и sha-256</a></p>
 
@@ -32,7 +35,13 @@
 
 </details>
 
+</td></tr>
+</table>
+
 <h2 align="center">начать</h2>
+
+<table width="100%" role="presentation">
+<tr><td>
 
 1. оформи доступ через [@deyttbot](https://t.me/deyttbot). если аккаунт уже есть, перейди к установке.
 2. установи клиент и войди через telegram.
@@ -40,6 +49,9 @@
 4. нажми «подключиться». на android подтверди запрос системы.
 
 телефон и компьютер используют отдельные слоты. список маршрутов зависит от подписки.
+
+</td></tr>
+</table>
 
 <h2 align="center">что внутри</h2>
 
@@ -60,6 +72,9 @@
 
 <h2 align="center">протоколы и маршруты</h2>
 
+<table width="100%" role="presentation">
+<tr><td>
+
 vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
 
 <details>
@@ -79,14 +94,26 @@ vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
 
 </details>
 
+</td></tr>
+</table>
+
 <h2 align="center">открытый исходный код</h2>
 
+<table width="100%" role="presentation">
+<tr><td>
+
 клиент распространяется под лицензией [gnu gpl-3.0-or-later](LICENSE). в документации описано, как собрать приложение и предложить изменения. доступ к сервису deytt. оформляется отдельно.
+
+</td></tr>
+</table>
 
 <p align="center">
   <a href="CONTRIBUTING.md"><img src="assets/readme-source.svg" alt="участвовать в разработке" width="220" height="52"></a>
   <a href="docs/README.md"><img src="assets/readme-docs.svg" alt="документация проекта" width="220" height="52"></a>
 </p>
+
+<table width="100%" role="presentation">
+<tr><td>
 
 <details>
 <summary>структура проекта и сборка</summary>
@@ -103,12 +130,18 @@ vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
 
 </details>
 
+</td></tr>
+</table>
+
 <h2 align="center">поддержка</h2>
 
 <p align="center">
   <a href="https://t.me/deyttbot"><img src="assets/readme-telegram.svg" alt="telegram-бот — помощь с аккаунтом и подключением" width="220" height="52"></a>
   <a href="https://github.com/crxwov/deytt.connect/issues"><img src="assets/readme-issues.svg" alt="сообщить об ошибке или предложить идею" width="220" height="52"></a>
 </p>
+
+<table width="100%" role="presentation">
+<tr><td>
 
 если сообщаешь об ошибке, укажи платформу, версию клиента и что нужно сделать, чтобы её повторить.
 
@@ -117,3 +150,6 @@ vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
 об уязвимости сообщай приватно через [security advisory](https://github.com/crxwov/deytt.connect/security/advisories/new). порядок обращения — в [политике безопасности](SECURITY.md).
 
 <p><a href="https://deytt.space/info/">условия и конфиденциальность</a> · <a href="https://deytt.space/">deytt.space</a> · <a href="LICENSE">gnu gpl-3.0-or-later</a></p>
+
+</td></tr>
+</table>
