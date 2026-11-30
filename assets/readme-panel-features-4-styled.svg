@@ -4,5 +4,6 @@
 <text x="19" y="31" fill="#F5F5F5" font-size="17" font-weight="600">темы, языки и дейтти</text>
 <text x="19" y="53" fill="#C5C5C5" font-size="15">светлая и тёмная темы, русский и</text>
 <text x="19" y="75" fill="#C5C5C5" font-size="15">английский интерфейс, пиксельный динозавр.</text>
+<rect x="326" y="15" width="34" height="34" rx="8" fill="#292929"/><path transform="translate(343 32)" d="M0-8v16m-8-8h16m-13-5 10 10m0-10-10 10" stroke="#A9C6D0" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 </svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="120" viewBox="0 0 380 120">
+<rect x="1" y="1" width="378" height="118" rx="14" fill="#1C1C1C" stroke="#424242"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="59" y="31" fill="#F5F5F5" font-size="17" font-weight="600">выбери маршрут</text>
+<text x="59" y="53" fill="#C5C5C5" font-size="15">выбери страну и протокол или оставь</text>
+<text x="59" y="75" fill="#C5C5C5" font-size="15">автоподбор.</text>
+<circle cx="31" cy="30" r="14" fill="#292929"/><text x="31" y="34" text-anchor="middle" fill="#B0DDEB" font-size="12">03</text>
+</g>
+</svg>
