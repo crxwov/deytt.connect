@@ -2,5 +2,6 @@
   <title id="title">скачать</title>
   <desc id="desc">переход к разделу «скачать»</desc>
   <rect x="3" y="3" width="174" height="42" rx="15" fill="#171717" stroke="#353535"/>
-  <text x="90" y="29" text-anchor="middle" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="500">скачать</text>
+  <path d="M26 14v16m-6-6 6 6 6-6M18 34h16" fill="none" stroke="#A0A0A0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="49" y="29" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="500">скачать</text>
 </svg>

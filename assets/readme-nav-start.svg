@@ -2,5 +2,6 @@
   <title id="title">как начать</title>
   <desc id="desc">переход к разделу «как начать»</desc>
   <rect x="3" y="3" width="174" height="42" rx="15" fill="#171717" stroke="#353535"/>
-  <text x="90" y="29" text-anchor="middle" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="500">как начать</text>
+  <path d="m23 16 11 8-11 8z" fill="none" stroke="#A0A0A0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="49" y="29" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="500">как начать</text>
 </svg>

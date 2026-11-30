@@ -2,5 +2,6 @@
   <title id="title">поддержка</title>
   <desc id="desc">переход к разделу «поддержка»</desc>
   <rect x="3" y="3" width="174" height="42" rx="15" fill="#171717" stroke="#353535"/>
-  <text x="90" y="29" text-anchor="middle" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="500">поддержка</text>
+  <path d="M17 16h19v14H25l-5 5v-5h-3z" fill="none" stroke="#A0A0A0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="49" y="29" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="500">поддержка</text>
 </svg>
