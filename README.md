@@ -16,10 +16,13 @@
   <a href="https://deytt.space/connect/releases/DEYTTConnect-Windows-0.11.182.msi"><img src="assets/download-windows-action.svg" alt="скачать msi для windows 10 1809 и новее, x64" width="270" height="72"></a>
 </p>
 
-<p>
+<p align="center">
   релиз <a href="https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.182">0.11.182</a> · <a href="https://deytt.space/download/">новые версии</a> · <a href="https://github.com/crxwov/deytt.connect/releases/latest">github и sha-256</a></p>
 
-<p align="center"><img src="assets/readme-panel-release.svg" alt="android. универсальный apk. приложения нет в google play. windows. установщик msi без цифровой подписи." width="380" height="148"></p>
+<p align="center">
+  <img src="assets/readme-panel-release-1.svg" alt="android универсальный apk. приложения нет в google play." width="380" height="100">
+  <img src="assets/readme-panel-release-2.svg" alt="windows установщик msi без цифровой подписи." width="380" height="100">
+</p>
 
 <details>
 <summary>установка и требования</summary>
@@ -32,13 +35,29 @@
 
 <h2 align="center">начать</h2>
 
-<p align="center"><img src="assets/readme-panel-start.svg" alt="1. оформи доступ. открой @deyttbot или используй существующий аккаунт. 2. войди. установи клиент и войди через telegram. 3. выбери маршрут. выбери страну и протокол или оставь автоподбор. 4. подключись. на android подтверди системный запрос. телефон и компьютер используют отдельные слоты." width="380" height="312"></p>
+<p align="center">
+  <img src="assets/readme-panel-start-1.svg" alt="1. оформи доступ открой @deyttbot или используй существующий аккаунт." width="380" height="120">
+  <img src="assets/readme-panel-start-2.svg" alt="2. войди установи клиент и войди через telegram." width="380" height="120">
+</p>
+
+<p align="center">
+  <img src="assets/readme-panel-start-3.svg" alt="3. выбери маршрут выбери страну и протокол или оставь автоподбор." width="380" height="120">
+  <img src="assets/readme-panel-start-4.svg" alt="4. подключись на android подтверди системный запрос. телефон и компьютер используют отдельные слоты." width="380" height="120">
+</p>
 
 [открыть @deyttbot](https://t.me/deyttbot)
 
 <h2 align="center">что внутри</h2>
 
-<p align="center"><img src="assets/readme-panel-features.svg" alt="глобус и автоподбор. смотри маршрут на карте или доверь выбор клиенту. пинг и скорость. проверяй соединение на главном экране. раздельная маршрутизация. направляй часть трафика мимо vpn. темы, языки и дейтти. светлая и тёмная темы, русский и английский интерфейс, пиксельный динозавр." width="380" height="268"></p>
+<p align="center">
+  <img src="assets/readme-panel-features-1.svg" alt="глобус и автоподбор смотри маршрут на карте или доверь выбор клиенту." width="380" height="100">
+  <img src="assets/readme-panel-features-2.svg" alt="пинг и скорость проверяй соединение на главном экране." width="380" height="100">
+</p>
+
+<p align="center">
+  <img src="assets/readme-panel-features-3.svg" alt="раздельная маршрутизация направляй часть трафика мимо vpn." width="380" height="100">
+  <img src="assets/readme-panel-features-4.svg" alt="темы, языки и дейтти светлая и тёмная темы, русский и английский интерфейс, пиксельный динозавр." width="380" height="100">
+</p>
 
 [как работает раздельная маршрутизация](docs/split-tunneling.md)
 
@@ -94,7 +113,10 @@
   <a href="https://github.com/crxwov/deytt.connect/issues"><img src="assets/readme-issues.svg" alt="сообщить об ошибке или предложить идею" width="220" height="52"></a>
 </p>
 
-<p align="center"><img src="assets/readme-panel-support.svg" alt="сообщить об ошибке. укажи платформу, версию клиента и шаги, на которых возникает ошибка. публичные issues. не публикуй данные аккаунта, коды входа, ссылки подписки, ключи, конфигурации и ip-адреса." width="380" height="192"></p>
+<p align="center">
+  <img src="assets/readme-panel-support-1.svg" alt="сообщить об ошибке укажи платформу, версию клиента и шаги, на которых возникает ошибка." width="380" height="120">
+  <img src="assets/readme-panel-support-2.svg" alt="публичные issues не публикуй данные аккаунта, коды входа, ссылки подписки, ключи, конфигурации и ip- адреса." width="380" height="120">
+</p>
 
 об уязвимости сообщай приватно через [security advisory](https://github.com/crxwov/deytt.connect/security/advisories/new). порядок обращения — в [политике безопасности](SECURITY.md).
 
