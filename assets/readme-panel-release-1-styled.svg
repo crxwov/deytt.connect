@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="380" height="100" viewBox="0 0 380 100">
-<rect x="1" y="1" width="378" height="98" rx="14" fill="#1C1C1C" stroke="#424242"/>
-<g font-family="Segoe UI,Arial,sans-serif">
-<text x="19" y="31" fill="#F5F5F5" font-size="17" font-weight="600">android</text>
-<text x="19" y="53" fill="#C5C5C5" font-size="15">универсальный apk. приложения нет в google</text>
-<text x="19" y="75" fill="#C5C5C5" font-size="15">play.</text>
-<path d="M2 32v24" stroke="#7B939C" stroke-width="3" stroke-linecap="round"/>
-</g>
-</svg>

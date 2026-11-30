@@ -16,40 +16,26 @@
   <a href="https://deytt.space/connect/releases/DEYTTConnect-Windows-0.11.182.msi"><img src="assets/download-windows-action.svg" alt="скачать msi для windows 10 1809 и новее, x64" width="270" height="72"></a>
 </p>
 
-<p align="center">
-  <img src="assets/readme-panel-release-1-styled.svg" alt="android универсальный apk. приложения нет в google play." width="380" height="100">
-  <img src="assets/readme-panel-release-2-styled.svg" alt="windows установщик msi без цифровой подписи." width="380" height="100">
-</p>
-
 <details>
 <summary>установка, релизы и контрольные суммы</summary>
 
 [релиз 0.11.182](https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.182) · [новые версии](https://deytt.space/download/)
 
-- **android 7.0 и новее:** arm64, armv7 и x86_64 в одном apk. установи файл; если система попросит, разреши установку из выбранного источника.
-- **windows 10 1809 и новее, x64:** запусти msi и подтверди запрос прав администратора для установки vpn-службы. при необходимости установщик загрузит [webview2](https://developer.microsoft.com/microsoft-edge/webview2/).
+- **android 7.0 и новее:** arm64, armv7 и x86_64 в одном apk. приложения нет в google play. установи файл; если система попросит, разреши установку из выбранного источника.
+- **windows 10 1809 и новее, x64:** msi без цифровой подписи. запусти установщик и подтверди запрос прав администратора для установки vpn-службы. при необходимости установщик загрузит [webview2](https://developer.microsoft.com/microsoft-edge/webview2/).
 - контрольные суммы sha-256 приложены к [релизу](https://github.com/crxwov/deytt.connect/releases/latest).
 
 </details>
 
 <h2 align="center">начать</h2>
 
-<p align="center">
-  <a href="https://t.me/deyttbot"><img src="assets/readme-panel-start-1-styled.svg" alt="1. оформи доступ открой @deyttbot или используй существующий аккаунт." width="380" height="120"></a>
-  <img src="assets/readme-panel-start-2-styled.svg" alt="2. войди установи клиент и войди через telegram." width="380" height="120">
-</p>
+<p align="center"><img src="assets/readme-connection-flow.svg" width="460" height="196" alt="оформи доступ в @deyttbot, войди в клиент, выбери маршрут и подключись. на android подтверди запрос системы. у телефона и компьютера отдельные слоты."></p>
 
-<p align="center">
-  <img src="assets/readme-panel-start-3-styled.svg" alt="3. выбери маршрут выбери страну и протокол или оставь автоподбор." width="380" height="120">
-  <img src="assets/readme-panel-start-4-styled.svg" alt="4. подключись на android подтверди системный запрос. телефон и компьютер используют отдельные слоты." width="380" height="120">
-</p>
+<p align="center"><a href="https://t.me/deyttbot"><img src="assets/readme-telegram.svg" alt="открыть telegram-бот для входа" width="176" height="42"></a></p>
 
 <h2 align="center">что внутри</h2>
 
-<p align="center">
-  <img src="assets/readme-panel-features-1-styled.svg" alt="глобус и автоподбор смотри маршрут на карте или доверь выбор клиенту." width="380" height="100">
-  <img src="assets/readme-panel-features-2-styled.svg" alt="пинг и скорость проверяй соединение на главном экране." width="380" height="100">
-</p>
+<p align="center"><img src="assets/readme-atlas-feature.svg" width="460" height="128" alt="маршрут на глобусе. выбери страну или включи автоподбор. пинг и скорость видны на главном экране."></p>
 
 <p align="center">
   <a href="docs/split-tunneling.md"><img src="assets/readme-panel-features-3-styled.svg" alt="раздельная маршрутизация направляй часть трафика мимо vpn." width="380" height="100"></a>

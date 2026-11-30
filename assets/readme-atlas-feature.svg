@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="128" viewBox="0 0 460 128">
+<rect x="1" y="1" width="458" height="126" rx="16" fill="#161616" stroke="#353535"/>
+<g fill="none" stroke="#596468" stroke-width="1.2">
+  <circle cx="391" cy="64" r="39"/><ellipse cx="391" cy="64" rx="18" ry="39"/>
+  <path d="M352 64h78m-73-18h68m-68 36h68"/>
+  <path d="M361 77q20-46 60-27" stroke="#83C8DF" stroke-width="2"/>
+</g>
+<g fill="#83C8DF"><circle cx="361" cy="77" r="3"/><circle cx="421" cy="50" r="3"/></g>
+<g font-family="Segoe UI,Arial,sans-serif">
+  <text x="23" y="46" fill="#F5F5F5" font-size="20" font-weight="600">маршрут на глобусе</text>
+  <text x="23" y="73" fill="#C5C5C5" font-size="15">выбери страну или включи автоподбор.</text>
+  <text x="23" y="96" fill="#C5C5C5" font-size="15">пинг и скорость видны на главном экране.</text>
+</g>
+</svg>
