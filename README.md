@@ -1,65 +1,75 @@
-<div align="center">
-  <img src="assets/deytt-connect-banner.png" alt="deytt./connect для Android и Windows" width="100%">
-</div>
+![deytt./connect — приложение на android и windows с дейтти](assets/deytt-connect-banner-2026.png)
 
-<p align="center"><sub>Клиент для выбора маршрута и подключения на Android и Windows</sub></p>
+# deytt./connect
 
-## 📥 Скачать
+vpn-клиент deytt. для android и windows с открытым исходным кодом. выбор маршрута на глобусе, проверка отклика и скорости, подключение в один клик — и дейтти, маленький динозавр, который живёт в интерфейсе.
 
-Выберите версию для своего устройства.
+[скачать](#скачать) · [начать](#начать) · [протоколы](#протоколы-и-маршруты) · [исходный код](#открытый-исходный-код) · [поддержка](#поддержка)
 
-<table width="100%" align="center">
-  <tbody>
-    <tr>
-      <td width="50%" align="center" valign="top">
-        <h3>Android</h3>
-        <p><sub>Android 7+ &nbsp;·&nbsp; универсальный APK</sub></p>
-        <a href="https://github.com/crxwov/deytt.connect/releases/latest"><img src="assets/download-android.svg" width="240" alt="Скачать APK для Android"></a>
-        <p><sub>SHA-256 — в релизе<br>приложения нет в Google Play</sub></p>
-      </td>
-      <td width="50%" align="center" valign="top">
-        <h3>Windows</h3>
-        <p><sub>Windows 10 (1809+) &nbsp;·&nbsp; x64 &nbsp;·&nbsp; v0.8.40</sub></p>
-        <a href="https://github.com/crxwov/deytt.connect/releases/tag/v0.8.40"><img src="assets/download-windows-outline.svg" width="240" alt="Скачать Windows-клиент"></a>
-        <p><sub><a href="https://github.com/crxwov/deytt.connect/releases/download/v0.8.40/deytt-connect-0.8.40-portable.zip">ZIP без установки</a> &nbsp;·&nbsp; <a href="https://github.com/crxwov/deytt.connect/releases/tag/v0.8.40">SHA-256 и описание релиза</a><br>файлы не подписаны</sub></p>
-      </td>
-    </tr>
-  </tbody>
-</table>
+## скачать
 
-> [!NOTE]
-> Для входа используйте [Telegram-бота](https://t.me/deyttbot). Телефон и компьютер занимают разные слоты аккаунта.
+| платформа | требования | установка |
+| --- | --- | --- |
+| android | android 7.0 и новее · arm64, armv7, x86_64 | [скачать apk](https://deytt.space/connect/releases/deytt-connect-0.11.182.apk) |
+| windows | windows 10 1809 и новее · x64 | [скачать msi](https://deytt.space/connect/releases/DEYTTConnect-Windows-0.11.182.msi) |
 
-## 🚀 Подключение
+текущий релиз — [0.11.182](https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.182). новые версии — на [странице загрузки](https://deytt.space/download/) и в [релизах github](https://github.com/crxwov/deytt.connect/releases/latest). контрольные суммы sha-256 приложены к релизу.
 
-1. Установите приложение и войдите через Telegram.
-2. Выберите «Авто» или нужный маршрут.
-3. Нажмите **«Подключить»** и подтвердите запрос на подключение VPN.
+- android: установи apk; если система попросит, разреши установку из выбранного источника. приложения нет в google play.
+- windows: запусти msi и подтверди запрос прав администратора для установки vpn-службы. при необходимости установщик загрузит [webview2](https://developer.microsoft.com/microsoft-edge/webview2/). текущий msi не имеет цифровой подписи.
 
-> [!TIP]
-> Не знаете, какой маршрут выбрать? Начните с «Авто».
+## начать
 
-### 📱 Android
+1. открой [@deyttbot](https://t.me/deyttbot) и оформи доступ или используй существующий аккаунт.
+2. установи приложение и войди через telegram.
+3. оставь автоподбор или выбери доступный маршрут.
+4. нажми кнопку подключения. на android подтверди системный запрос на vpn.
 
-Скачайте [APK из последнего релиза](https://github.com/crxwov/deytt.connect/releases/latest) и установите его. Если телефон попросит разрешение, подтвердите установку.
+телефон и компьютер занимают разные слоты аккаунта. состав маршрутов определяется твоей подпиской.
 
-### 🪟 Windows
+## что внутри
 
-- **MSI:** запустите установщик. Если на компьютере нет [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), MSI может скачать его.
-- **ZIP:** распакуйте архив и откройте `deyttconnect.exe`.
-- При установке VPN-службы подтвердите запрос прав администратора Windows.
+- **глобус с маршрутами** — страны, точки выхода и направление соединения на главном экране.
+- **автоподбор** — выбор доступного маршрута без ручного перебора.
+- **отклик и скорость** — измерение соединения прямо в приложении.
+- **раздельная маршрутизация** — правила обхода vpn; подробнее в [документации](docs/split-tunneling.md).
+- **светлая и тёмная темы**, русский и английский интерфейс.
+- **дейтти** — пиксельный динозавр: гуляет по интерфейсу, реагирует на взаимодействие и засыпает.
 
-## 🧩 Протоколы
+## протоколы и маршруты
 
-`VLESS` &nbsp;·&nbsp; `Trojan` &nbsp;·&nbsp; `Hysteria 2` &nbsp;·&nbsp; `AmneziaWG 3.1`
+| протокол или режим | что поддерживается |
+| --- | --- |
+| vless | reality, xhttp, websocket и httpupgrade — в зависимости от выданного профиля |
+| trojan | маршруты из подписки |
+| hysteria 2 | прямые маршруты через quic |
+| tuic | дополнительные quic-маршруты |
+| amneziawg | профили 3.1 и 1.5 |
+| lte | отдельные маршруты для ограниченных мобильных сетей, если доступны в аккаунте |
+| openflux | дополнительный режим обхода на android, если выдан подпиской |
 
-Доступность зависит от платформы и маршрута. [Условия и конфиденциальность](https://deytt.space/info/).
+протоколы, страны и режимы доступны по составу подписки и возможностям платформы. название протокола само по себе не гарантирует работу в любой сети; при проблемах попробуй автоподбор или другой доступный маршрут.
 
-## 💬 Поддержка
+## открытый исходный код
 
-[Telegram-бот](https://t.me/deyttbot) &nbsp;·&nbsp; [сообщить об ошибке](https://github.com/crxwov/deytt.connect/issues) &nbsp;·&nbsp; [сообщить об уязвимости](https://github.com/crxwov/deytt.connect/security/advisories/new) &nbsp;·&nbsp; [политика безопасности](SECURITY.md)
+код клиента открыт под [gnu gpl-3.0-or-later](LICENSE). можно изучать устройство приложения, собирать свою версию и участвовать в разработке на условиях лицензии. доступ к сервису deytt. оформляется отдельно.
 
-> [!WARNING]
-> Сообщения об ошибках видны всем. Не публикуйте там коды входа, ссылки на подписку, VPN-ключи, конфигурации, IP-адреса или данные аккаунта.
+| каталог | содержимое |
+| --- | --- |
+| [app](app/) | приложение для android |
+| [windows](windows/) | клиент, vpn-служба и установщик для windows |
+| [awg-tunnel](awg-tunnel/) | интеграция amneziawg |
+| [openflux-tunnel](openflux-tunnel/) | интеграция openflux для android |
+| [docs](docs/) | устройство приложения, сборка, проверки и выпуск |
 
-<p align="center"><sub>📄 <a href="LICENSE">GNU GPL-3.0-or-later</a> &nbsp;·&nbsp; <a href="THIRD-PARTY-NOTICES.md">уведомления о сторонних материалах</a></sub></p>
+[участие в проекте](CONTRIBUTING.md) · [сборка и подпись](docs/release-security.md) · [лицензии компонентов](THIRD-PARTY-NOTICES.md) · [атрибуция материалов](THIRD_PARTY_NOTICES.md)
+
+## поддержка
+
+[telegram-бот](https://t.me/deyttbot) — доступ, аккаунт и подключение. [issues](https://github.com/crxwov/deytt.connect/issues) — воспроизводимые ошибки и предложения по приложению.
+
+в сообщении об ошибке укажи платформу, версию приложения и шаги воспроизведения. issues публичные: не добавляй коды входа, ссылки подписки, vpn-ключи, конфигурации, ip-адреса и данные аккаунта.
+
+об уязвимости сообщай приватно через [security advisory](https://github.com/crxwov/deytt.connect/security/advisories/new). порядок обращения — в [политике безопасности](SECURITY.md).
+
+[условия и конфиденциальность](https://deytt.space/info/) · [deytt.space](https://deytt.space/)
