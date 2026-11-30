@@ -9,16 +9,18 @@
   <a href="#поддержка"><img src="assets/readme-nav-support-compact.svg" alt="поддержка" width="135" height="45"></a>
 </p>
 
-## скачать
+### скачать
 
 <p align="center">
   <a href="https://deytt.space/connect/releases/deytt-connect-0.11.182.apk"><img src="assets/download-android-action.svg" alt="скачать apk для android 7.0 и новее" width="270" height="72"></a>
   <a href="https://deytt.space/connect/releases/DEYTTConnect-Windows-0.11.182.msi"><img src="assets/download-windows-action.svg" alt="скачать msi для windows 10 1809 и новее, x64" width="270" height="72"></a>
 </p>
 
-<p align="center">
-  <sub>релиз <a href="https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.182">0.11.182</a> · <a href="https://deytt.space/download/">новые версии</a> · <a href="https://github.com/crxwov/deytt.connect/releases/latest">github и sha-256</a><br>
-  android: универсальный apk, приложения нет в google play · windows: msi без цифровой подписи</sub>
+<p>
+  релиз <a href="https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.182">0.11.182</a> · <a href="https://deytt.space/download/">новые версии</a> · <a href="https://github.com/crxwov/deytt.connect/releases/latest">github и sha-256</a></p>
+
+<p>
+  android: универсальный apk, приложения нет в google play · windows: msi без цифровой подписи
 </p>
 
 <details>
@@ -30,18 +32,18 @@
 
 </details>
 
-## начать
+### начать
 
 <ol>
-  <li><p><strong>получи доступ</strong><br>открой <a href="https://t.me/deyttbot">@deyttbot</a> или используй существующий аккаунт.</p></li>
-  <li><p><strong>войди в приложение</strong><br>установи клиент и авторизуйся через telegram.</p></li>
-  <li><p><strong>выбери маршрут</strong><br>начни с автоподбора или выбери доступную страну и протокол.</p></li>
-  <li><p><strong>подключись</strong><br>нажми кнопку подключения. на android подтверди системный запрос на vpn.</p></li>
+  <li><p><strong>получи доступ.</strong> открой <a href="https://t.me/deyttbot">@deyttbot</a> или используй существующий аккаунт.</p></li>
+  <li><p><strong>войди в приложение.</strong> установи клиент и авторизуйся через telegram.</p></li>
+  <li><p><strong>выбери маршрут.</strong> начни с автоподбора или выбери доступную страну и протокол.</p></li>
+  <li><p><strong>подключись.</strong> нажми кнопку подключения. на android подтверди системный запрос на vpn.</p></li>
 </ol>
 
-<sub>телефон и компьютер занимают разные слоты аккаунта. маршруты зависят от подписки.</sub>
+телефон и компьютер занимают разные слоты аккаунта. маршруты зависят от подписки.
 
-## что внутри
+### что внутри
 
 <table>
   <tr>
@@ -58,9 +60,9 @@
   </tr>
 </table>
 
-## протоколы и маршруты
+### протоколы и маршруты
 
-<p align="center"><code>vless</code> · <code>trojan</code> · <code>hysteria 2</code> · <code>tuic</code><br><code>amneziawg</code> · <code>lte</code> · <code>openflux</code></p>
+vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
 
 <details>
 <summary>поддерживаемые протоколы и режимы</summary>
@@ -79,7 +81,7 @@
 
 </details>
 
-## открытый исходный код
+### открытый исходный код
 
 **изучай, собирай, участвуй.** код клиента открыт под [gnu gpl-3.0-or-later](LICENSE).
 
@@ -105,7 +107,7 @@
 
 </details>
 
-## поддержка
+### поддержка
 
 <p align="center">
   <a href="https://t.me/deyttbot"><img src="assets/readme-telegram.svg" alt="telegram-бот — помощь с аккаунтом и подключением" width="220" height="52"></a>
@@ -120,4 +122,4 @@
 
 об уязвимости сообщай приватно через [security advisory](https://github.com/crxwov/deytt.connect/security/advisories/new). порядок обращения — в [политике безопасности](SECURITY.md).
 
-<p align="center"><sub><a href="https://deytt.space/info/">условия и конфиденциальность</a> · <a href="https://deytt.space/">deytt.space</a> · <a href="LICENSE">gnu gpl-3.0-or-later</a></sub></p>
+<p><a href="https://deytt.space/info/">условия и конфиденциальность</a> · <a href="https://deytt.space/">deytt.space</a> · <a href="LICENSE">gnu gpl-3.0-or-later</a></p>
