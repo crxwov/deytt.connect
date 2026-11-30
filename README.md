@@ -16,76 +16,45 @@
   <a href="https://deytt.space/connect/releases/DEYTTConnect-Windows-0.11.182.msi"><img src="assets/download-windows-action.svg" alt="скачать msi для windows 10 1809 и новее, x64" width="270" height="72"></a>
 </p>
 
-<details>
-<summary>установка, релизы и контрольные суммы</summary>
-
-[релиз 0.11.182](https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.182) · [новые версии](https://deytt.space/download/)
-
-- **android 7.0 и новее:** arm64, armv7 и x86_64 в одном apk. приложения нет в google play. установи файл; если система попросит, разреши установку из выбранного источника.
-- **windows 10 1809 и новее, x64:** msi без цифровой подписи. запусти установщик и подтверди запрос прав администратора для установки vpn-службы. при необходимости установщик загрузит [webview2](https://developer.microsoft.com/microsoft-edge/webview2/).
-- контрольные суммы sha-256 приложены к [релизу](https://github.com/crxwov/deytt.connect/releases/latest).
-
-</details>
+<p align="center">
+  <img src="assets/readme-card-apk.svg" alt="установка на android. открой apk. если android попросит, разреши установку." width="220" height="124">
+  <img src="assets/readme-card-msi.svg" alt="установка на windows. запусти msi без подписи и подтверди права администратора." width="220" height="124">
+  <a href="https://github.com/crxwov/deytt.connect/releases/latest"><img src="assets/readme-card-releases.svg" alt="релизы и sha-256. версии и контрольные суммы установщиков." width="220" height="124"></a>
+</p>
 
 <h2 align="center">начать</h2>
 
-<p align="center"><img src="assets/readme-connection-flow.svg" width="460" height="196" alt="оформи доступ в @deyttbot, войди в клиент, выбери маршрут и подключись. на android подтверди запрос системы. у телефона и компьютера отдельные слоты."></p>
-
-<p align="center"><a href="https://t.me/deyttbot"><img src="assets/readme-telegram.svg" alt="открыть telegram-бот для входа" width="176" height="42"></a></p>
+<p align="center">
+  <a href="https://t.me/deyttbot"><img src="assets/readme-card-login.svg" alt="вход. оформи доступ в telegram и войди в клиент." width="220" height="106"></a>
+  <img src="assets/readme-card-route.svg" alt="маршрут. выбери страну или оставь автоподбор." width="220" height="106">
+  <img src="assets/readme-card-connect.svg" alt="подключение. нажми «подключиться». на android подтверди запрос системы." width="220" height="106">
+</p>
 
 <h2 align="center">что внутри</h2>
 
-<p align="center"><img src="assets/readme-atlas-feature.svg" width="460" height="128" alt="маршрут на глобусе. выбери страну или включи автоподбор. пинг и скорость видны на главном экране."></p>
-
 <p align="center">
-  <a href="docs/split-tunneling.md"><img src="assets/readme-panel-features-3-styled.svg" alt="раздельная маршрутизация направляй часть трафика мимо vpn." width="380" height="100"></a>
-  <img src="assets/readme-panel-features-4-styled.svg" alt="темы, языки и дейтти светлая и тёмная темы, русский и английский интерфейс, пиксельный динозавр." width="380" height="100">
+  <a href="docs/split-tunneling.md"><img src="assets/readme-card-split.svg" alt="раздельная маршрутизация. выбери, какой трафик пойдёт мимо vpn." width="320" height="106"></a>
+  <img src="assets/readme-card-pet.svg" alt="темы, языки и дейтти. светлая и тёмная темы, русский и английский интерфейс, пиксельный динозавр." width="320" height="106">
 </p>
 
 <h2 align="center">протоколы и маршруты</h2>
 
-<p align="center"><img src="assets/readme-panel-protocols.svg" alt="протоколы. vless, trojan, hysteria 2, tuic, amneziawg, lte и openflux. доступность зависит от подписки и платформы." width="380" height="121"></p>
-
-<details>
-<summary>поддерживаемые протоколы и режимы</summary>
-
-| протокол или режим | что поддерживается |
-| --- | --- |
-| vless | reality, xhttp, websocket и httpupgrade — в зависимости от выданного профиля |
-| trojan | маршруты из подписки |
-| hysteria 2 | прямые маршруты через quic |
-| tuic | дополнительные quic-маршруты |
-| amneziawg | профили 3.1 и 1.5 |
-| lte | отдельные маршруты для ограниченных мобильных сетей, если доступны в аккаунте |
-| openflux | дополнительный режим обхода на android, если выдан подпиской |
-
-доступные маршруты зависят от подписки и платформы. если соединение не работает, попробуй автоподбор или другой маршрут.
-
-</details>
+<p align="center">
+  <img src="assets/readme-card-protocols.svg" alt="протоколы подключения. vless, trojan, hysteria 2, tuic и amneziawg 1.5 / 3.1." width="320" height="106">
+  <img src="assets/readme-card-modes.svg" alt="дополнительные маршруты. lte для ограниченных сетей, openflux на android. доступность зависит от подписки." width="320" height="106">
+</p>
 
 <h2 align="center">открытый исходный код</h2>
-
-<p align="center"><img src="assets/readme-panel-source.svg" alt="открытый клиент. исходный код под лицензией gnu gpl-3.0-or-later. доступ к сервису оформляется отдельно." width="380" height="121"></p>
 
 <p align="center">
   <a href="CONTRIBUTING.md"><img src="assets/readme-source.svg" alt="участвовать в разработке" width="220" height="52"></a>
   <a href="docs/README.md"><img src="assets/readme-docs.svg" alt="документация проекта" width="220" height="52"></a>
 </p>
 
-<details>
-<summary>структура проекта и сборка</summary>
-
-| каталог | содержимое |
-| --- | --- |
-| [app](app/) | приложение для android |
-| [windows](windows/) | клиент, vpn-служба и установщик для windows |
-| [awg-tunnel](awg-tunnel/) | интеграция amneziawg |
-| [openflux-tunnel](openflux-tunnel/) | интеграция openflux для android |
-| [docs](docs/) | устройство приложения, сборка, проверки и выпуск |
-
-[сборка и подпись](docs/release-security.md) · [лицензии компонентов](THIRD-PARTY-NOTICES.md) · [атрибуция материалов](THIRD_PARTY_NOTICES.md)
-
-</details>
+<p align="center">
+  <a href="LICENSE"><img src="assets/readme-card-license.svg" alt="gnu gpl-3.0-or-later. исходный код клиента открыт. доступ к сервису оформляется отдельно." width="320" height="88"></a>
+  <a href="docs/release-security.md"><img src="assets/readme-card-build.svg" alt="сборка клиента. инструкции для сборки и подписи android и windows." width="320" height="88"></a>
+</p>
 
 <h2 align="center">поддержка</h2>
 
@@ -95,15 +64,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/crxwov/deytt.connect/issues"><img src="assets/readme-panel-support-1-styled.svg" alt="сообщить об ошибке укажи платформу, версию клиента и шаги, на которых возникает ошибка." width="380" height="120"></a>
-  <img src="assets/readme-panel-support-2-styled.svg" alt="публичные issues не публикуй данные аккаунта, коды входа, ссылки подписки, ключи, конфигурации и ip- адреса." width="380" height="120">
+  <a href="https://github.com/crxwov/deytt.connect/issues"><img src="assets/readme-card-public.svg" alt="сообщить об ошибке. укажи платформу, версию и шаги. не публикуй ключи и данные аккаунта." width="320" height="88"></a>
+  <a href="https://github.com/crxwov/deytt.connect/security/advisories/new"><img src="assets/readme-card-private.svg" alt="сообщить об уязвимости. отправь отчёт приватно через github." width="320" height="88"></a>
 </p>
 
-<details>
-<summary>безопасность и условия</summary>
-
-об уязвимости сообщай приватно через [security advisory](https://github.com/crxwov/deytt.connect/security/advisories/new). порядок обращения — в [политике безопасности](SECURITY.md).
-
-<p><a href="https://deytt.space/info/">условия и конфиденциальность</a> · <a href="https://deytt.space/">deytt.space</a> · <a href="LICENSE">gnu gpl-3.0-or-later</a></p>
-
-</details>
+<p align="center">
+  <a href="https://deytt.space/info/"><img src="assets/readme-card-terms.svg" alt="условия и конфиденциальность. правила использования сервиса deytt." width="320" height="88"></a>
+</p>
