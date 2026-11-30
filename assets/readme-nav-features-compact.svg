@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="180" height="48" viewBox="0 0 180 48" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="156" height="48" viewBox="0 0 156 48" role="img" aria-labelledby="title desc">
   <title id="title">возможности</title>
   <desc id="desc">переход к разделу «возможности»</desc>
-  <rect x="3" y="3" width="174" height="42" rx="15" fill="#171717" stroke="#353535"/>
+  <rect x="3" y="3" width="150" height="42" rx="15" fill="#171717" stroke="#353535"/>
   <path d="M18 16h6v6h-6zm11 0h6v6h-6zM18 27h6v6h-6zm11 0h6v6h-6z" fill="none" stroke="#A0A0A0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="49" y="29" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="500">возможности</text>
 </svg>
