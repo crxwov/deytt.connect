@@ -9,7 +9,7 @@
   <a href="#поддержка"><img src="assets/readme-nav-support-compact.svg" alt="поддержка" width="135" height="45"></a>
 </p>
 
-## скачать
+<h2 align="center">скачать</h2>
 
 <p align="center">
   <a href="https://deytt.space/connect/releases/deytt-connect-0.11.182.apk"><img src="assets/download-android-action.svg" alt="скачать apk для android 7.0 и новее" width="270" height="72"></a>
@@ -32,7 +32,7 @@
 
 </details>
 
-## начать
+<h2 align="center">начать</h2>
 
 1. оформи доступ через [@deyttbot](https://t.me/deyttbot). если аккаунт уже есть, перейди к установке.
 2. установи клиент и войди через telegram.
@@ -41,7 +41,7 @@
 
 телефон и компьютер используют отдельные слоты. список маршрутов зависит от подписки.
 
-## что внутри
+<h2 align="center">что внутри</h2>
 
 <table>
   <tr>
@@ -58,7 +58,7 @@
   </tr>
 </table>
 
-## протоколы и маршруты
+<h2 align="center">протоколы и маршруты</h2>
 
 vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
 
@@ -79,7 +79,7 @@ vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
 
 </details>
 
-## открытый исходный код
+<h2 align="center">открытый исходный код</h2>
 
 клиент распространяется под лицензией [gnu gpl-3.0-or-later](LICENSE). в документации описано, как собрать приложение и предложить изменения. доступ к сервису deytt. оформляется отдельно.
 
@@ -103,7 +103,7 @@ vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
 
 </details>
 
-## поддержка
+<h2 align="center">поддержка</h2>
 
 <p align="center">
   <a href="https://t.me/deyttbot"><img src="assets/readme-telegram.svg" alt="telegram-бот — помощь с аккаунтом и подключением" width="220" height="52"></a>
