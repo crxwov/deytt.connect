@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="52" viewBox="0 0 220 52" role="img" aria-labelledby="title desc">
+  <title id="title">telegram-бот</title>
+  <desc id="desc">telegram-бот — deytt./connect</desc>
+  <rect x="3" y="3" width="214" height="46" rx="16" fill="#171717" stroke="#353535"/>
+  <path d="m16 25 22-9-5 21-8-7-5 4v-7l14-8-10 11" fill="none" stroke="#A0A0A0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="54" y="31" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="500">telegram-бот</text>
+</svg>
