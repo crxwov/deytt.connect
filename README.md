@@ -3,11 +3,6 @@
 </p>
 
 <p align="center">
-  <strong>vpn-клиент с открытым исходным кодом</strong><br>
-  <sub>маршруты на глобусе · автоподбор · отклик и скорость · дейтти</sub>
-</p>
-
-<p align="center">
   <a href="#скачать"><img src="assets/readme-nav-download.svg" alt="скачать" width="168" height="45"></a>
   <a href="#начать"><img src="assets/readme-nav-start.svg" alt="как начать" width="168" height="45"></a>
   <a href="#что-внутри"><img src="assets/readme-nav-features.svg" alt="возможности" width="168" height="45"></a>
