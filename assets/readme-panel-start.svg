@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="312" viewBox="0 0 380 312">
+<rect x="1" y="1" width="378" height="310" rx="14" fill="#1C1C1C" stroke="#424242"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="19" y="35" fill="#F5F5F5" font-size="17" font-weight="600">1. оформи доступ</text>
+<text x="19" y="57" fill="#C5C5C5" font-size="15">открой @deyttbot или используй</text>
+<text x="19" y="79" fill="#C5C5C5" font-size="15">существующий аккаунт.</text>
+<text x="19" y="106" fill="#F5F5F5" font-size="17" font-weight="600">2. войди</text>
+<text x="19" y="128" fill="#C5C5C5" font-size="15">установи клиент и войди через telegram.</text>
+<text x="19" y="155" fill="#F5F5F5" font-size="17" font-weight="600">3. выбери маршрут</text>
+<text x="19" y="177" fill="#C5C5C5" font-size="15">выбери страну и протокол или оставь</text>
+<text x="19" y="199" fill="#C5C5C5" font-size="15">автоподбор.</text>
+<text x="19" y="226" fill="#F5F5F5" font-size="17" font-weight="600">4. подключись</text>
+<text x="19" y="248" fill="#C5C5C5" font-size="15">на android подтверди системный запрос.</text>
+<text x="19" y="270" fill="#C5C5C5" font-size="15">телефон и компьютер используют отдельные</text>
+<text x="19" y="292" fill="#C5C5C5" font-size="15">слоты.</text>
+</g>
+</svg>

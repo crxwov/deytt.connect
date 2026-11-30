@@ -16,15 +16,10 @@
   <a href="https://deytt.space/connect/releases/DEYTTConnect-Windows-0.11.182.msi"><img src="assets/download-windows-action.svg" alt="скачать msi для windows 10 1809 и новее, x64" width="270" height="72"></a>
 </p>
 
-<table width="100%" role="presentation">
-<tr><td>
-
 <p>
   релиз <a href="https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.182">0.11.182</a> · <a href="https://deytt.space/download/">новые версии</a> · <a href="https://github.com/crxwov/deytt.connect/releases/latest">github и sha-256</a></p>
 
-<p>
-  android: универсальный apk, приложения нет в google play · windows: msi без цифровой подписи
-</p>
+<p align="center"><img src="assets/readme-panel-release.svg" alt="android. универсальный apk. приложения нет в google play. windows. установщик msi без цифровой подписи." width="380" height="148"></p>
 
 <details>
 <summary>установка и требования</summary>
@@ -35,47 +30,21 @@
 
 </details>
 
-</td></tr>
-</table>
-
 <h2 align="center">начать</h2>
 
-<table width="100%" role="presentation">
-<tr><td>
+<p align="center"><img src="assets/readme-panel-start.svg" alt="1. оформи доступ. открой @deyttbot или используй существующий аккаунт. 2. войди. установи клиент и войди через telegram. 3. выбери маршрут. выбери страну и протокол или оставь автоподбор. 4. подключись. на android подтверди системный запрос. телефон и компьютер используют отдельные слоты." width="380" height="312"></p>
 
-1. оформи доступ через [@deyttbot](https://t.me/deyttbot). если аккаунт уже есть, перейди к установке.
-2. установи клиент и войди через telegram.
-3. выбери страну и протокол или оставь автоподбор.
-4. нажми «подключиться». на android подтверди запрос системы.
-
-телефон и компьютер используют отдельные слоты. список маршрутов зависит от подписки.
-
-</td></tr>
-</table>
+[открыть @deyttbot](https://t.me/deyttbot)
 
 <h2 align="center">что внутри</h2>
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><strong>глобус</strong><p>показывает страну, точку выхода и направление соединения.</p></td>
-    <td width="50%" valign="top"><strong>автоподбор</strong><p>клиент сам выбирает доступный маршрут.</p></td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>отклик и скорость</strong><p>пинг и скорость видны на главном экране.</p></td>
-    <td valign="top"><strong>раздельная маршрутизация</strong><p><a href="docs/split-tunneling.md">раздельная маршрутизация</a> позволяет направить часть трафика мимо vpn.</p></td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>темы и языки</strong><p>светлая и тёмная темы, русский и английский языки.</p></td>
-    <td valign="top"><strong>дейтти</strong><p>пиксельный динозавр гуляет по экрану и засыпает.</p></td>
-  </tr>
-</table>
+<p align="center"><img src="assets/readme-panel-features.svg" alt="глобус и автоподбор. смотри маршрут на карте или доверь выбор клиенту. пинг и скорость. проверяй соединение на главном экране. раздельная маршрутизация. направляй часть трафика мимо vpn. темы, языки и дейтти. светлая и тёмная темы, русский и английский интерфейс, пиксельный динозавр." width="380" height="268"></p>
+
+[как работает раздельная маршрутизация](docs/split-tunneling.md)
 
 <h2 align="center">протоколы и маршруты</h2>
 
-<table width="100%" role="presentation">
-<tr><td>
-
-vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
+<p align="center"><img src="assets/readme-panel-protocols.svg" alt="протоколы. vless, trojan, hysteria 2, tuic, amneziawg, lte и openflux. доступность зависит от подписки и платформы." width="380" height="121"></p>
 
 <details>
 <summary>поддерживаемые протоколы и режимы</summary>
@@ -94,26 +63,14 @@ vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
 
 </details>
 
-</td></tr>
-</table>
-
 <h2 align="center">открытый исходный код</h2>
 
-<table width="100%" role="presentation">
-<tr><td>
-
-клиент распространяется под лицензией [gnu gpl-3.0-or-later](LICENSE). в документации описано, как собрать приложение и предложить изменения. доступ к сервису deytt. оформляется отдельно.
-
-</td></tr>
-</table>
+<p align="center"><img src="assets/readme-panel-source.svg" alt="открытый клиент. исходный код под лицензией gnu gpl-3.0-or-later. доступ к сервису оформляется отдельно." width="380" height="121"></p>
 
 <p align="center">
   <a href="CONTRIBUTING.md"><img src="assets/readme-source.svg" alt="участвовать в разработке" width="220" height="52"></a>
   <a href="docs/README.md"><img src="assets/readme-docs.svg" alt="документация проекта" width="220" height="52"></a>
 </p>
-
-<table width="100%" role="presentation">
-<tr><td>
 
 <details>
 <summary>структура проекта и сборка</summary>
@@ -130,9 +87,6 @@ vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
 
 </details>
 
-</td></tr>
-</table>
-
 <h2 align="center">поддержка</h2>
 
 <p align="center">
@@ -140,16 +94,8 @@ vless · trojan · hysteria 2 · tuic · amneziawg · lte · openflux
   <a href="https://github.com/crxwov/deytt.connect/issues"><img src="assets/readme-issues.svg" alt="сообщить об ошибке или предложить идею" width="220" height="52"></a>
 </p>
 
-<table width="100%" role="presentation">
-<tr><td>
-
-если сообщаешь об ошибке, укажи платформу, версию клиента и что нужно сделать, чтобы её повторить.
-
-**issues видны всем.** не добавляй коды входа, ссылки подписки, vpn-ключи, конфигурации, ip-адреса и данные аккаунта.
+<p align="center"><img src="assets/readme-panel-support.svg" alt="сообщить об ошибке. укажи платформу, версию клиента и шаги, на которых возникает ошибка. публичные issues. не публикуй данные аккаунта, коды входа, ссылки подписки, ключи, конфигурации и ip-адреса." width="380" height="192"></p>
 
 об уязвимости сообщай приватно через [security advisory](https://github.com/crxwov/deytt.connect/security/advisories/new). порядок обращения — в [политике безопасности](SECURITY.md).
 
 <p><a href="https://deytt.space/info/">условия и конфиденциальность</a> · <a href="https://deytt.space/">deytt.space</a> · <a href="LICENSE">gnu gpl-3.0-or-later</a></p>
-
-</td></tr>
-</table>

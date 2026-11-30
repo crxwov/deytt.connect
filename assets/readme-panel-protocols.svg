@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="121" viewBox="0 0 380 121">
+<rect x="1" y="1" width="378" height="119" rx="14" fill="#1C1C1C" stroke="#424242"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="19" y="35" fill="#F5F5F5" font-size="17" font-weight="600">протоколы</text>
+<text x="19" y="57" fill="#C5C5C5" font-size="15">vless, trojan, hysteria 2, tuic,</text>
+<text x="19" y="79" fill="#C5C5C5" font-size="15">amneziawg, lte и openflux. доступность</text>
+<text x="19" y="101" fill="#C5C5C5" font-size="15">зависит от подписки и платформы.</text>
+</g>
+</svg>
