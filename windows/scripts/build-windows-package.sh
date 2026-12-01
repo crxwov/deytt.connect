@@ -63,8 +63,8 @@ the vpn engine source archive and its license are in source/. see
 third-party-notices.md for component and attribution details.
 EOF
 
-if [[ -f "$repo_root/LICENSE" ]]; then
-  cp "$repo_root/LICENSE" "$stage_dir/DEYTT-LICENSE.txt"
+if [[ -f "$repo_root/licenses/LICENSE" ]]; then
+  cp "$repo_root/licenses/LICENSE" "$stage_dir/DEYTT-LICENSE.txt"
 fi
 if [[ -f "$repo_root/windows/THIRD-PARTY-NOTICES.md" ]]; then
   cp "$repo_root/windows/THIRD-PARTY-NOTICES.md" "$stage_dir/THIRD-PARTY-NOTICES.md"

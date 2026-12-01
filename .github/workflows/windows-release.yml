@@ -414,8 +414,8 @@ jobs:
 
       - name: build unsigned release apks
         run: |
-          ./gradlew --no-daemon --max-workers=2 :app:testReleaseUnitTest
-          ./gradlew --no-daemon --max-workers=2 :app:assembleRelease
+          ./android/gradlew -p android --no-daemon --max-workers=2 :app:testReleaseUnitTest
+          ./android/gradlew -p android --no-daemon --max-workers=2 :app:assembleRelease
 
       - name: prepare signing credentials
         env:

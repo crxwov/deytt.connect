@@ -4,9 +4,9 @@ plugins {
 }
 
 val libXrayAndroidAar = listOf(
-    rootProject.file(".toolchain/libxray-v26.10.21/android/libxray-android/libXray.aar"),
     rootProject.file("../.toolchain/libxray-v26.10.21/android/libxray-android/libXray.aar"),
-).firstOrNull { it.isFile } ?: rootProject.file(".toolchain/libxray-v26.10.21/android/libxray-android/libXray.aar")
+    rootProject.file("../../.toolchain/libxray-v26.10.21/android/libxray-android/libXray.aar"),
+).firstOrNull { it.isFile } ?: rootProject.file("../.toolchain/libxray-v26.10.21/android/libxray-android/libXray.aar")
 if (!libXrayAndroidAar.isFile) {
     throw GradleException("Pinned libXray AAR is missing. Run scripts/fetch-libxray.sh android first.")
 }

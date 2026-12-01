@@ -125,7 +125,7 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $sourcePath 'DeyttVpnEngine.exe') -Destination (Join-Path $stagePath 'vpn')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'windows\THIRD-PARTY-NOTICES.md') -Destination (Join-Path $stagePath 'docs')
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $stagePath 'docs\DEYTT-LICENSE.txt')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'licenses\LICENSE') -Destination (Join-Path $stagePath 'docs\DEYTT-LICENSE.txt')
 
     $launcherMetadata = @"
 using System.Reflection;

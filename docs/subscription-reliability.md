@@ -15,13 +15,13 @@ The onboarding path loads the account, downloads the required sing-box profile, 
 ## Checks
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:lintDebug
+./android/gradlew -p android :app:testDebugUnitTest :app:lintDebug
 ```
 
 For physical-device checks without changing the installed user's app or VPN:
 
 ```sh
-./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PisolatedQa=true
+./android/gradlew -p android :app:assembleDebug :app:assembleDebugAndroidTest -PisolatedQa=true
 adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w space.deytt.connect.qa.test/space.deytt.connect.SubscriptionReliabilityInstrumentation

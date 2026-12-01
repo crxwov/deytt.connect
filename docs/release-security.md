@@ -47,7 +47,7 @@ Use JDK 17, Android SDK/build-tools 35.0.0 and the NDK/CMake versions configured
 in the project. Set `JAVA_HOME`, `PATH` and `ANDROID_HOME` for that toolchain.
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease \
+./android/gradlew -p android :app:testDebugUnitTest :app:lintRelease :app:assembleRelease \
   --no-daemon --console=plain --max-workers=2
 
 python3 scripts/release.py sign \

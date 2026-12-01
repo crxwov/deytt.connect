@@ -68,10 +68,10 @@ jobs:
           esac
 
       - name: test android release variant
-        run: ./gradlew --no-daemon --max-workers=2 :app:testReleaseUnitTest
+        run: ./android/gradlew -p android --no-daemon --max-workers=2 :app:testReleaseUnitTest
 
       - name: build unsigned release apks
-        run: ./gradlew --no-daemon --max-workers=2 :app:assembleRelease
+        run: ./android/gradlew -p android --no-daemon --max-workers=2 :app:assembleRelease
 
       - name: prepare signing credentials
         env:

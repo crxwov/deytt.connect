@@ -52,7 +52,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="assets/readme-card-license.svg" alt="gnu gpl-3.0-or-later. исходный код клиента открыт. доступ к сервису оформляется отдельно." width="320" height="88"></a>
+  <a href="licenses/LICENSE"><img src="assets/readme-card-license.svg" alt="gnu gpl-3.0-or-later. исходный код клиента открыт. доступ к сервису оформляется отдельно." width="320" height="88"></a>
   <a href="docs/release-security.md"><img src="assets/readme-card-build.svg" alt="сборка клиента. инструкции для сборки и подписи android и windows." width="320" height="88"></a>
 </p>
 
