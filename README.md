@@ -47,7 +47,7 @@
 <h2 align="center">открытый исходный код</h2>
 
 <p align="center">
-  <a href="CONTRIBUTING.md"><img src="assets/readme-source.svg" alt="участвовать в разработке" width="220" height="52"></a>
+  <a href=".github/CONTRIBUTING.md"><img src="assets/readme-source.svg" alt="участвовать в разработке" width="220" height="52"></a>
   <a href="docs/README.md"><img src="assets/readme-docs.svg" alt="документация проекта" width="220" height="52"></a>
 </p>
 

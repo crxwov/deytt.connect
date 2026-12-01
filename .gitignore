@@ -23,3 +23,6 @@ windows/**/bin/
 windows/**/obj/
 windows/artifacts/
 app/src/main/jniLibs/
+
+# Local agent instructions
+AGENTS.md

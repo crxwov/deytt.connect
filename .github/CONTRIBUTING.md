@@ -1,6 +1,6 @@
 <h1 align="center">участие в проекте</h1>
 
-<p align="center">спасибо за интерес к deytt./connect.<br>перед изменениями посмотрите <a href="README.md">основной README</a>, <a href="docs/brand-guide.md">памятку по стилю</a> и <a href="docs/README.md">документацию</a>.</p>
+<p align="center">спасибо за интерес к deytt./connect.<br>перед изменениями посмотрите <a href="../README.md">основной README</a>, <a href="../docs/brand-guide.md">памятку по стилю</a> и <a href="../docs/README.md">документацию</a>.</p>
 
 <table align="center">
   <tbody>
@@ -27,7 +27,7 @@
     </tr>
     <tr>
       <td width="50%" align="center" valign="top"><strong>проверка</strong><br><sub>запустите проверки, относящиеся к изменённым компонентам.</sub></td>
-      <td width="50%" align="center" valign="top"><strong>безопасный выпуск</strong><br><sub>следуйте <a href="docs/release-security.md">инструкции по сборке и подписи</a>. не ослабляйте проверки сертификатов и не добавляйте секреты.</sub></td>
+      <td width="50%" align="center" valign="top"><strong>безопасный выпуск</strong><br><sub>следуйте <a href="../docs/release-security.md">инструкции по сборке и подписи</a>. не ослабляйте проверки сертификатов и не добавляйте секреты.</sub></td>
     </tr>
   </tbody>
 </table>

@@ -21,7 +21,7 @@
       </td>
       <td width="50%" align="center" valign="top">
         <strong>лицензии и материалы</strong><br>
-        <sub><a href="../THIRD-PARTY-NOTICES.md">лицензии компонентов</a><br><a href="../THIRD_PARTY_NOTICES.md">атрибуция графики</a></sub>
+        <sub><a href="../licenses/THIRD-PARTY-NOTICES.md">лицензии компонентов</a><br><a href="../licenses/THIRD_PARTY_NOTICES.md">атрибуция графики</a></sub>
       </td>
     </tr>
   </tbody>
