@@ -242,7 +242,7 @@ class ProtocolActivity : Activity() {
             routes.forEachIndexed { index, route ->
                 val isAwg = route.engine == TunnelEngine.AMNEZIAWG
                 val isRu = route.countryCode.equals("RU", ignoreCase = true)
-                val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || isAwg
+                val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || isAwg
                 val mark = if (isDirect) "[⚡]" else "[🛰️]"
                 val mode = if (isDirect) "(speed)" else "(stable)"
                 val cc = route.countryCode.lowercase()
@@ -251,16 +251,20 @@ class ProtocolActivity : Activity() {
                     RouteProtocol.TROJAN -> "trojan"
                     RouteProtocol.HYSTERIA2 -> "hysteria"
                     RouteProtocol.TUIC -> "tuic"
-                    RouteProtocol.AWG15 -> route.profileName ?: "amneziawg 1.5"
-                    RouteProtocol.AWG31 -> route.profileName ?: "amneziawg 3.1"
+                    RouteProtocol.AWG15 -> "amneziawg 1.5"
+                    RouteProtocol.AWG31 -> "amneziawg 3.1"
                     else -> route.profileName ?: route.protocol.title.lowercase()
                 }
-                val rowTitle = if (route.protocol == RouteProtocol.LTE) "lte • белые списки" else "$mark  $cc • $proto $mode"
+                val rowTitle = when (route.protocol) {
+                    RouteProtocol.LTE -> "lte • белые списки"
+                    RouteProtocol.AWG15, RouteProtocol.AWG31 -> "$cc • $proto"
+                    else -> "$mark  $cc • $proto $mode"
+                }
                 val rowDetail = if (isAwg) {
                     "${route.protocol.title} · прямой"
                 } else when (route.protocol) {
                     RouteProtocol.VLESS, RouteProtocol.TROJAN -> if (isRu) "прямой маршрут" else "каскадный маршрут"
-                    RouteProtocol.HYSTERIA2, RouteProtocol.TUIC -> "прямой маршрут"
+                    RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS -> "прямой маршрут"
                     else -> route.protocol.detail
                 }
                 val selected = route.id == chosenRoute?.id

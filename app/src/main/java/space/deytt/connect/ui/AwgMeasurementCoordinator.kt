@@ -27,7 +27,6 @@ private const val AWG_START_TIMEOUT_MILLIS = 13_000L
 internal class AwgMeasurementCoordinator(
     private val host: MainActivity,
     private val cancelHomeRouteDownload: (() -> Unit)? = null,
-    private val onClearPendingRouteProbe: (() -> Unit)? = null,
     private val onClearPendingRoute: (() -> Unit)? = null,
     private val onRestored: (() -> Unit)? = null,
     private val onRouteRowRebuild: (() -> Unit)? = null,
@@ -89,7 +88,6 @@ internal class AwgMeasurementCoordinator(
         cancelHomeRouteDownload?.invoke()
         temporaryAwgMeasurement = true
         runCatching { RouteProbeClient.cancel(host) }
-        onClearPendingRouteProbe?.invoke()
         val app = host.applicationContext
         val handler = Handler(Looper.getMainLooper())
         var restorationRequested = false
@@ -273,7 +271,7 @@ internal class AwgMeasurementCoordinator(
         advance(0)
     }
 
-    fun showRouteProbePermissionSheet(permission: Intent) {
+    fun showRouteProbePermissionSheet(permission: Intent, localBypass: Boolean = false) {
         val localized: (String, String) -> String = { ru, en ->
             if (AppLanguage.current(host) == AppLanguage.EN) en else ru
         }
@@ -288,7 +286,10 @@ internal class AwgMeasurementCoordinator(
             setPadding(0, host.dp(10), 0, host.dp(7))
         })
         sheet.addView(host.text(
-            localized(
+            if (localBypass) localized(
+                "android запросит разрешение vpn для локального обхода. проверка стратегий не подключает удалённый vpn-сервер.",
+                "android will request vpn permission for local bypass. strategy checks do not connect to a remote vpn server.",
+            ) else localized(
                 "Android запросит системное разрешение для замера. Для AmneziaWG тестовый туннель временно подключится, а после проверки приложение вернёт прежний маршрут.",
                 "Android will request system permission for route diagnostics. AmneziaWG briefly connects a test tunnel, then restores your previous route.",
             ),
@@ -334,10 +335,10 @@ internal class AwgMeasurementCoordinator(
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
-    fun requestRouteProbePermission(afterGrant: () -> Unit): Boolean {
+    fun requestRouteProbePermission(localBypass: Boolean = false, afterGrant: () -> Unit): Boolean {
         val permission = VpnService.prepare(host) ?: return false
         pendingRouteProbeAuthorization = afterGrant
-        showRouteProbePermissionSheet(permission)
+        showRouteProbePermissionSheet(permission, localBypass)
         return true
     }
 

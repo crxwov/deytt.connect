@@ -1,6 +1,8 @@
 package space.deytt.connect
 
+import java.io.EOFException
 import java.io.IOException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
@@ -12,6 +14,7 @@ internal data class HomeRouteMetricKey(
     val activeAutoRouteKey: String?,
     val activeAutoOutboundTag: String?,
     val connectionGeneration: Long,
+    val configurationFingerprint: String = "",
 )
 
 internal object HomeMetricPresentation {
@@ -21,10 +24,17 @@ internal object HomeMetricPresentation {
     fun speedRefreshDelayMillis(hasSample: Boolean): Long =
         if (hasSample) SPEED_REFRESH_MILLIS else FIRST_SPEED_RETRY_MILLIS
 
+    fun shouldRefresh(hasFreshValue: Boolean, inFlight: Boolean, force: Boolean,
+        attemptedAt: Long, now: Long, retryMillis: Long): Boolean =
+        !inFlight && (force || !hasFreshValue && (attemptedAt == 0L || now - attemptedAt >= retryMillis))
+
     fun speedNeedsLogin(connected: Boolean, key: HomeRouteMetricKey?): Boolean =
         connected && key != null && key.sessionToken.isNullOrBlank()
 
     fun bypassLabel(english: Boolean): String = if (english) "vpn bypassed" else "в обход vpn"
+
+    fun markStale(value: String, stale: Boolean, english: Boolean): String =
+        if (stale) "$value · ${if (english) "stale" else "устар."}" else value
 
     fun latencyLabel(milliseconds: Long?, bypassed: Boolean, failed: Boolean, english: Boolean): String = when {
         bypassed -> bypassLabel(english)
@@ -83,6 +93,17 @@ internal object RouteProbePresentation {
     }
 
     fun failureMessage(message: String, english: Boolean): String = failureMessage(message, english, emptyList())
+
+    fun shouldRetryHomeDownload(error: Throwable): Boolean {
+        val causes = generateSequence(error) { it.cause }.toList()
+        val status = causes.firstNotNullOfOrNull {
+            HTTP_STATUS.find(it.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }
+        return if (status != null) status == 408 || status in 500..599
+        else causes.any {
+            it is SocketException || it is SocketTimeoutException || it is UnknownHostException || it is EOFException
+        }
+    }
 
     private fun failureMessage(message: String, english: Boolean, causes: List<Throwable>): String {
         val status = HTTP_STATUS.find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()

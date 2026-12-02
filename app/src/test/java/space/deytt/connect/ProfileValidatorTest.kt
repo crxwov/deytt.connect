@@ -7,6 +7,28 @@ import org.junit.Test
 
 class ProfileValidatorTest {
     @Test
+    fun exposesAnyTlsFromAnImportedSubscription() {
+        val tag = "route:IT:ANYTLS"
+        val profile = validProfile()
+        val outbounds = profile.getJSONArray("outbounds")
+        outbounds.getJSONObject(0).getJSONArray("outbounds").put(tag)
+        outbounds.put(JSONObject()
+            .put("type", "anytls")
+            .put("tag", tag)
+            .put("server", "edge.example.invalid")
+            .put("server_port", 443)
+            .put("password", "test-only")
+            .put("tls", JSONObject().put("enabled", true)))
+        val source = profile.toString()
+
+        assertTrue("anytls" in SubscriptionClient.validateDownloadedProfile(source).protocols)
+        val route = RouteCatalog.from(source, emptyList()).single { it.id == tag }
+        assertEquals(RouteProtocol.ANYTLS, route.protocol)
+        assertEquals(TunnelEngine.LIBBOX, route.engine)
+        assertEquals(tag, ProfileRoutes.selected(ProfileRoutes.select(source, route.configTag)))
+    }
+
+    @Test
     fun acceptsCurrentModernProfileWithAutomaticRoutesAndWireguardEndpoint() {
         val summary = SubscriptionClient.validateDownloadedProfile(validProfile().toString())
         assertTrue(summary.hasTunInbound)

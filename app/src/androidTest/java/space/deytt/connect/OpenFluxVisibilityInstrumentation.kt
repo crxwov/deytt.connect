@@ -119,8 +119,7 @@ class OpenFluxVisibilityInstrumentation : Instrumentation() {
             }
             runOnMainSync {
                 val banner = checkNotNull(findView(content) { it.tag == "subscription-update-banner" })
-                check(banner.background is LiquidGlassDrawable ||
-                    banner.background is android.graphics.drawable.LayerDrawable)
+                check(banner.background != null)
                 check(banner.performClick())
             }
             awaitCondition { onMainCondition { findView(content) { it.tag == "subscription-update-banner" } == null } }

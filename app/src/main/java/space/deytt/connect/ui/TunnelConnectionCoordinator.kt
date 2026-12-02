@@ -34,7 +34,6 @@ internal class TunnelConnectionCoordinator(
     private val isTemporaryAwgMeasurement: () -> Boolean = { false },
     private val restoreAwgMeasurement: (() -> Unit)? = null,
     private val cancelAwgMeasurementForSelection: (() -> Boolean)? = null,
-    private val clearPendingRouteProbe: (() -> Unit)? = null,
     private val selectTab: ((Int) -> Unit)? = null,
     private val invalidateRouteCatalogCache: (() -> Unit)? = null,
     private val updateQualityStrip: (() -> Unit)? = null,
@@ -85,7 +84,6 @@ internal class TunnelConnectionCoordinator(
         )
         if (decision == VpnControlAction.START && RouteProbeClient.isRunning(host)) {
             val selected = SelectedRouteStore(host).read()
-            clearPendingRouteProbe?.invoke()
             resolvePrimaryPages()?.cancelRouteDiagnosticsForSelection()
             runCatching { RouteProbeClient.cancel(host) }
             queueSelectedTunnel(selected, connectGeneration)
@@ -194,7 +192,6 @@ internal class TunnelConnectionCoordinator(
         pendingRoute = null
         if (RouteProbeClient.isRunning(host)) {
             runCatching { RouteProbeClient.cancel(host) }
-            clearPendingRouteProbe?.invoke()
         }
         if (ConnectVpnService.isRunning()) {
             host.startService(Intent(host, ConnectVpnService::class.java).setAction(ConnectVpnService.ACTION_STOP))
@@ -325,7 +322,6 @@ internal class TunnelConnectionCoordinator(
             clearHomeMetricSamples?.invoke()
             if (currentPhase == VpnPhase.CONNECTED) {
                 onConnectionGenerationIncremented?.invoke()
-                clearPendingRouteProbe?.invoke()
                 scheduleHomeMeasurements?.invoke()
                 sampleMapTraffic?.invoke()
             }

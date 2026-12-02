@@ -110,6 +110,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
 
     private val registeredPlatforms = linkedMapOf<String, View>()
     private var cachedSurfaces = emptyList<Surface>()
+    private var dock: View? = null
 
     private val spriteView: View
     private val speechView: TextView
@@ -289,6 +290,26 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         registeredPlatforms[id] = view
     }
 
+    fun setDock(view: View) {
+        dock = view
+        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updatePlatformBounds() }
+    }
+
+    fun updatePlatformBounds() {
+        val parentView = parent as? ViewGroup ?: return
+        if (visibility != View.VISIBLE || parentView.width <= 0 || parentView.height <= 0) return
+        if (!placed) {
+            placeInitially()
+            return
+        }
+        collectSurfaces(parentView)
+        cachedSurfaces.firstOrNull { it.id == supportId }?.let {
+            posY = it.top - footOffset
+        }
+        constrain(parentView)
+        applyPosition()
+    }
+
     fun show() {
         if (spritesBitmap == null) return
         if (visibility == View.VISIBLE) return
@@ -401,38 +422,21 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         val parentView = parent as? ViewGroup ?: return
         if (parentView.width <= 0 || parentView.height <= 0) return
         if (!placed) {
-            val measure = registeredPlatforms["measure"]
-            if (measure != null && measure.isShown && measure.width > 0) {
-                val loc = IntArray(2)
-                val pLoc = IntArray(2)
-                measure.getLocationInWindow(loc)
-                parentView.getLocationInWindow(pLoc)
-                val relRight = (loc[0] - pLoc[0]).toFloat() + measure.width
-                val relBottom = (loc[1] - pLoc[1]).toFloat() + measure.height
-                posX = relRight - boxWidth - 12f * density
-                posY = relBottom + 24f * density
-            } else {
-                posX = parentView.width - boxWidth - 20f * density
-                posY = floorY(parentView)
-            }
-            if (!motionEnabled) posY = floorY(parentView)
+            collectSurfaces(parentView)
+            posX = parentView.width - boxWidth - 20f * density
+            posY = floorY(parentView)
             constrain(parentView)
-            supportId = null
+            supportId = "floor"
             placed = true
             applyPosition()
-            collectSurfaces(parentView)
-            if (posY < floorY(parentView) - 2f) {
-                state = State.FALLING
-                startPhysics()
-            }
         } else {
-            constrain(parentView)
-            applyPosition()
+            updatePlatformBounds()
         }
     }
 
     private fun floorY(parentView: ViewGroup): Float {
-        return max(marginPx, parentView.height - (boxHeight - footOffset) - footOffset - 88f * density)
+        return cachedSurfaces.lastOrNull()?.let { max(marginPx, it.top - footOffset) }
+            ?: max(marginPx, parentView.height - boxHeight - marginPx)
     }
 
     private fun collectSurfaces(parentView: ViewGroup) {
@@ -446,11 +450,15 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             val left = (loc[0] - pLoc[0]).toFloat() + 4f * density
             val right = (loc[0] - pLoc[0]).toFloat() + view.width - 4f * density
             val top = (loc[1] - pLoc[1]).toFloat()
-            if (top > footOffset && top < parentView.height && right > left) {
+            if (top >= marginPx + footOffset && top < parentView.height && right > left) {
                 list.add(Surface(id, left, right, top))
             }
         }
-        val floorTop = floorY(parentView) + footOffset
+        val floorTop = dock?.takeIf { it.isLaidOut && it.isShown }?.let { bar ->
+            val location = IntArray(2).also(bar::getLocationInWindow)
+            (location[1] - pLoc[1]).toFloat().coerceIn(0f, parentView.height.toFloat())
+        } ?: (parentView.height - boxHeight - marginPx + footOffset)
+        list.removeAll { it.top >= floorTop }
         list.add(Surface("floor", marginPx, max(marginPx, parentView.width - marginPx), floorTop))
         cachedSurfaces = list
     }
@@ -610,33 +618,28 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         val parentView = parent as? ViewGroup ?: return
         val maxX = max(marginPx, parentView.width - boxWidth - marginPx)
         val oldX = posX
-        var oldFoot = posY + footOffset
+        val oldFoot = posY + footOffset
         val currentSupport = cachedSurfaces.firstOrNull { it.id == supportId }
 
         posX += velX * dt
         val hitWall = posX < marginPx || posX > maxX
-        val leaveButton = hitWall && currentSupport != null && currentSupport.id != "floor"
-        if (leaveButton) {
-            // Step below wide buttons whose edge is outside the reachable center range.
-            posY = currentSupport!!.top - footOffset + physicsScale
-            oldFoot = posY + footOffset
-            velX = 0f
-            velY = 0f
-        } else if (hitWall) {
-            velX *= -0.25f
-        }
+        if (hitWall) velX = 0f
         posX = clamp(posX, marginPx, maxX)
         if (abs(velX) > 5f * physicsScale) {
             facingLeft = velX < 0
         }
 
         val center = posX + boxWidth / 2f
-        if (!leaveButton && currentSupport != null && center >= currentSupport.left && center <= currentSupport.right) {
+        if (currentSupport != null && center >= currentSupport.left && center <= currentSupport.right) {
             posY = currentSupport.top - footOffset
             velY = 0f
             state = if (abs(velX) > 5f * physicsScale) State.WALKING else State.IDLE
             spriteView.rotation = 0f
             applyPosition()
+            if (hitWall) {
+                stopPhysics()
+                scheduleRoam()
+            }
             return
         }
 
@@ -738,7 +741,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
 
     private fun constrain(parentView: ViewGroup) {
         posX = clamp(posX, marginPx, max(marginPx, parentView.width - boxWidth - marginPx))
-        posY = clamp(posY, marginPx, max(marginPx, parentView.height - boxHeight - marginPx))
+        posY = clamp(posY, marginPx, floorY(parentView))
     }
 
     private fun applyPosition() {

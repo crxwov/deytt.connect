@@ -41,6 +41,10 @@ internal class RoutePageView(
         initialScrollY: Int,
     ): View {
         val routes = host.getCachedRouteCatalog()
+        val profileFingerprint = RouteQualityStore.configurationFingerprint(host.getCachedSubscriptionContent().orEmpty())
+        val routeConfigurationKeys = routes.associate { route ->
+            route.id to RouteQualityStore.configurationKey(host, route, profileFingerprint)
+        }
         val selectedId = host.getCachedSelectedRoute().id
         val countryGroups = RouteCatalog.countryGroups(routes)
         expandedCountryCodes.retainAll(countryGroups.mapTo(mutableSetOf()) { it.first })
@@ -152,6 +156,13 @@ internal class RoutePageView(
 
         root.addView(host.sectionLabel("быстрый выбор"))
         val quickGroup = routeGroup()
+        routes.firstOrNull { it.protocol == RouteProtocol.LOCAL }?.let { route ->
+            appendToGroup(quickGroup, host.row("byedpi", copy("без смены ip · автоматический подбор", "keeps ip · automatic strategy"), "ROUTE_AUTO",
+                copy("подобрать", "check"), emphasis = selectedId == route.id)
+                .apply { setOnClickListener {
+                    LocalStrategyDialog.show(host)
+                } })
+        }
         routes.firstOrNull { it.protocol == RouteProtocol.AUTO }?.let { route ->
             val isSelected = selectedId == route.id
             val actionText = if (isSelected) copy("выбрано", "selected") else copy("выбрать", "select")
@@ -173,7 +184,9 @@ internal class RoutePageView(
                 .sortedBy { presenter.routeProtocolOrder(it.protocol) }
             val awgRoutes = countryRoutes.filter { it.engine == TunnelEngine.AMNEZIAWG }
             val first = countryRoutes.first()
-            val cachedSamples = countryRoutes.mapNotNull { route -> RouteQualityStore.read(host, route.id) }
+            val cachedSamples = countryRoutes.mapNotNull { route ->
+                RouteQualityStore.read(host, route.id, routeConfigurationKeys.getValue(route.id))
+            }
             val measuredCached = cachedSamples.filter { it.latencyMillis?.let(RouteProbeStatistics::isValidLatencyMillis) == true }
             val bestCachedId: String? = when {
                 measuredCached.isEmpty() -> null
@@ -186,12 +199,14 @@ internal class RoutePageView(
             }
             val protocolSummary = countryRoutes.map { route ->
                 when (route.protocol) {
+                    RouteProtocol.LOCAL -> "byedpi"
                     RouteProtocol.AWG15 -> "awg1.5"
                     RouteProtocol.AWG31 -> "awg3.1"
                     else -> when (route.engine) {
                         TunnelEngine.LIBBOX -> route.protocol.title
                         TunnelEngine.AMNEZIAWG -> route.protocol.title
                         TunnelEngine.OPENFLUX -> route.protocol.title
+                        TunnelEngine.LOCAL -> route.protocol.title
                     }
                 }
             }.distinct().joinToString(" · ")
@@ -225,7 +240,7 @@ internal class RoutePageView(
                 val isAwg = route.engine == TunnelEngine.AMNEZIAWG
                 val isTrial = route.configTag.startsWith("route:DE:TRIAL_")
                 val isRu = route.countryCode.equals("RU", ignoreCase = true)
-                val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || isAwg || isTrial
+                val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || isAwg || isTrial
                 val mark = if (isDirect) "[⚡]" else "[🛰️]"
                 val mode = if (isDirect) "(speed)" else "(stable)"
                 val cc = if (isTrial) route.profileName ?: "de-2 · trial" else route.countryCode.lowercase()
@@ -234,21 +249,25 @@ internal class RoutePageView(
                     RouteProtocol.TROJAN -> "trojan"
                     RouteProtocol.HYSTERIA2 -> "hysteria"
                     RouteProtocol.TUIC -> "tuic"
-                    RouteProtocol.AWG15 -> route.profileName ?: "amneziawg 1.5"
-                    RouteProtocol.AWG31 -> route.profileName ?: "amneziawg 3.1"
+                    RouteProtocol.AWG15 -> "amneziawg 1.5"
+                    RouteProtocol.AWG31 -> "amneziawg 3.1"
                     else -> route.profileName ?: route.protocol.title.lowercase()
                 }
-                val rowTitle = if (route.protocol == RouteProtocol.LTE) "lte • белые списки" else "$mark  $cc • $proto $mode"
+                val rowTitle = when (route.protocol) {
+                    RouteProtocol.LTE -> "lte • белые списки"
+                    RouteProtocol.AWG15, RouteProtocol.AWG31 -> "$cc • $proto"
+                    else -> "$mark  $cc • $proto $mode"
+                }
                 val rowSubtitle = if (isTrial) {
                     copy("прямой · триальный", "direct · trial")
                 } else if (isAwg) {
                     copy("прямой · amneziawg", "direct · amneziawg")
                 } else when (route.protocol) {
                     RouteProtocol.VLESS, RouteProtocol.TROJAN -> if (isRu) copy("прямой маршрут", "direct route") else copy("каскадный маршрут", "cascade route")
-                    RouteProtocol.HYSTERIA2, RouteProtocol.TUIC -> copy("прямой маршрут", "direct route")
+                    RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS -> copy("прямой маршрут", "direct route")
                     else -> route.protocol.detail
                 }
-                val cached = RouteQualityStore.read(host, route.id)
+                val cached = RouteQualityStore.read(host, route.id, routeConfigurationKeys.getValue(route.id))
                 val isBest = route.id == bestCachedId
                 val isWorst = route.id == worstCachedId
                 val grade = when {
@@ -277,10 +296,12 @@ internal class RoutePageView(
                     emphasis = route.id == selectedId)
                 item.background = presenter.styling.routeRankBackground(grade, route.id == selectedId)
                 val protocolDrawable = when (route.protocol) {
+                    RouteProtocol.AWG15, RouteProtocol.AWG31 -> R.drawable.ic_amneziawg
                     RouteProtocol.VLESS -> R.drawable.ic_xray
                     RouteProtocol.TROJAN -> R.drawable.ic_trojan
                     RouteProtocol.HYSTERIA2 -> R.drawable.ic_hysteria
                     RouteProtocol.TUIC -> R.drawable.ic_tuic
+                    RouteProtocol.ANYTLS -> R.drawable.ic_anytls
                     else -> null
                 }
                 protocolDrawable?.let { resource ->

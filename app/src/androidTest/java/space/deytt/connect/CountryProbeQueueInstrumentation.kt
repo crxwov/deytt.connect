@@ -114,8 +114,12 @@ class CountryProbeQueueInstrumentation : Instrumentation() {
             val primaryPages = primaryField.get(home) as PrimaryPages
             runOnMainSync {
                 primaryPages.stopForegroundUpdates()
-                RouteQualityStore.write(targetContext, RouteProbeSample("route:NL:VLESS", 42L, 1_000_000L))
-                RouteQualityStore.write(targetContext, RouteProbeSample("route:DE:VLESS", 56L, 1_000_000L))
+                val profile = RouteQualityStore.configurationFingerprint(home.getCachedSubscriptionContent().orEmpty())
+                val routes = home.getCachedRouteCatalog().associateBy(DeyttRoute::id)
+                for ((id, latency) in mapOf("route:NL:VLESS" to 42L, "route:DE:VLESS" to 56L)) {
+                    val configuration = RouteQualityStore.configurationKey(targetContext, routes.getValue(id), profile)
+                    RouteQualityStore.write(targetContext, RouteProbeSample(id, latency, 1_000_000L), configuration)
+                }
                 nlHeader = findCountryHeader(home, "нидерланды")
                 deHeader = findCountryHeader(home, "германия")
                 nlHeader.performClick()

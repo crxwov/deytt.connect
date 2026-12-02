@@ -67,7 +67,7 @@ internal class MapRoutePickerSheet(
             it.countryCode == countryCode && (
                 it.engine == TunnelEngine.AMNEZIAWG || it.engine == TunnelEngine.OPENFLUX ||
                     it.engine == TunnelEngine.LIBBOX &&
-                    it.protocol in setOf(RouteProtocol.VLESS, RouteProtocol.TROJAN, RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.LTE)
+                    it.protocol in setOf(RouteProtocol.VLESS, RouteProtocol.TROJAN, RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS, RouteProtocol.LTE)
                 )
         }
         val choices = listOfNotNull(automatic) + countryRoutes
@@ -117,7 +117,7 @@ internal class MapRoutePickerSheet(
         choices.forEachIndexed { index, route ->
             val selected = route.id == selectedId
             val isRu = route.countryCode.equals("RU", ignoreCase = true)
-            val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.AWG15 || route.protocol == RouteProtocol.AWG31
+            val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || route.protocol == RouteProtocol.AWG15 || route.protocol == RouteProtocol.AWG31
             val mark = if (isDirect) "[⚡]" else "[🛰️]"
             val mode = if (isDirect) "(speed)" else "(stable)"
             val cc = route.countryCode.lowercase()
@@ -128,15 +128,16 @@ internal class MapRoutePickerSheet(
                 RouteProtocol.TROJAN -> "$mark  $cc • trojan $mode"
                 RouteProtocol.HYSTERIA2 -> "$mark  $cc • hysteria $mode"
                 RouteProtocol.TUIC -> "$mark  $cc • tuic $mode"
-                RouteProtocol.AWG15 -> "$mark  $cc • amneziawg 1.5 $mode"
-                RouteProtocol.AWG31 -> "$mark  $cc • amneziawg 3.1 $mode"
+                RouteProtocol.ANYTLS -> "$mark  $cc • anytls $mode"
+                RouteProtocol.AWG15 -> "$cc • amneziawg 1.5"
+                RouteProtocol.AWG31 -> "$cc • amneziawg 3.1"
                 else -> route.protocol.title
             }
             val detail = when (route.protocol) {
                 RouteProtocol.AUTO -> mapCopy("Выбрать доступный выход автоматически", "Select an available exit automatically")
                 RouteProtocol.LTE -> mapCopy("Белые списки LTE · лимит 30 ГБ в месяц", "Whitelist LTE · 30 GB monthly limit")
                 RouteProtocol.VLESS, RouteProtocol.TROJAN -> if (isRu) mapCopy("прямой маршрут", "direct route") else mapCopy("каскадный маршрут", "cascade route")
-                RouteProtocol.HYSTERIA2, RouteProtocol.TUIC -> mapCopy("прямой маршрут", "direct route")
+                RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS -> mapCopy("прямой маршрут", "direct route")
                 RouteProtocol.AWG15, RouteProtocol.AWG31 -> mapCopy("прямой · amneziawg", "direct · amneziawg")
                 else -> host.uiCopy(route.protocol.detail)
             }

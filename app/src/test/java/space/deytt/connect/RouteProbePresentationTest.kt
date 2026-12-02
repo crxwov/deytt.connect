@@ -1,15 +1,36 @@
 package space.deytt.connect
 
 import java.net.SocketTimeoutException
+import java.net.SocketException
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RouteProbePresentationTest {
     @Test
+    fun retriesStartupTransportFailuresButRespectsAuthenticationAndRateLimits() {
+        assertTrue(RouteProbePresentation.shouldRetryHomeDownload(SocketException("reset")))
+        assertTrue(RouteProbePresentation.shouldRetryHomeDownload(IOException("HTTP 503")))
+        assertFalse(RouteProbePresentation.shouldRetryHomeDownload(IOException("HTTP 401")))
+        assertFalse(RouteProbePresentation.shouldRetryHomeDownload(IOException("HTTP 429")))
+    }
+
+    @Test
     fun droppedSpeedResultRetriesWithoutWaitingAMinute() {
         assertEquals(5_000L, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = false))
+    }
+
+    @Test
+    fun eachMetricStartsOnlyWhenMissingOrForcedAndRetriesAfterFailure() {
+        assertEquals(true, HomeMetricPresentation.shouldRefresh(false, false, false, 0, 100, 5_000))
+        assertEquals(false, HomeMetricPresentation.shouldRefresh(true, false, false, 0, 100, 5_000))
+        assertEquals(false, HomeMetricPresentation.shouldRefresh(false, true, true, 0, 100, 5_000))
+        assertEquals(false, HomeMetricPresentation.shouldRefresh(false, false, false, 100, 5_099, 5_000))
+        assertEquals(true, HomeMetricPresentation.shouldRefresh(false, false, false, 100, 5_100, 5_000))
+        assertEquals(true, HomeMetricPresentation.shouldRefresh(true, false, true, 100, 101, 5_000))
     }
 
     @Test
@@ -110,6 +131,13 @@ class RouteProbePresentationTest {
     fun splitTunnelBypassLabelIsClearInBothLanguages() {
         assertEquals("в обход vpn", HomeMetricPresentation.bypassLabel(english = false))
         assertEquals("vpn bypassed", HomeMetricPresentation.bypassLabel(english = true))
+    }
+
+    @Test
+    fun staleHomeMeasurementsAreMarkedWithoutChangingFreshValues() {
+        assertEquals("42 мс · устар.", HomeMetricPresentation.markStale("42 мс", true, false))
+        assertEquals("42 ms · stale", HomeMetricPresentation.markStale("42 ms", true, true))
+        assertEquals("42 ms", HomeMetricPresentation.markStale("42 ms", false, true))
     }
 
     @Test

@@ -29,6 +29,7 @@ internal data class CountryProbeState(
     val samples: MutableMap<String, RouteProbeSample> = mutableMapOf(),
     val pingTraces: MutableMap<String, MutableList<Long>> = mutableMapOf(),
     val errors: MutableMap<String, String> = mutableMapOf(),
+    val routeConfigurationKeys: MutableMap<String, String> = mutableMapOf(),
     var speedCheckEnabled: Boolean = false,
     var selectionAtStart: String? = null,
     var cancelled: Boolean = false,

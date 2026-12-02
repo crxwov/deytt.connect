@@ -256,13 +256,13 @@ class SubscriptionClientTest {
             [{"id":"nl","label":"Нидерланды","short_label":"NL"},
              {"id":"de","label":"Германия","short_label":"DE"}]
         """.trimIndent()
-        val transport = FakeTransport(
-            SubscriptionClient.SubscriptionHttpResponse(200, awgServers = servers),
-            SubscriptionClient.SubscriptionHttpResponse(502),
-            SubscriptionClient.SubscriptionHttpResponse(502),
-            SubscriptionClient.SubscriptionHttpResponse(502),
-            SubscriptionClient.SubscriptionHttpResponse(200, body = VALID_AWG_CONFIG),
-        )
+        val transport = object : SubscriptionClient.SubscriptionHttpTransport {
+            override fun get(url: String, accept: String) = when {
+                url.contains("server_id=nl") -> SubscriptionClient.SubscriptionHttpResponse(502)
+                url.contains("server_id=de") -> SubscriptionClient.SubscriptionHttpResponse(200, body = VALID_AWG_CONFIG)
+                else -> SubscriptionClient.SubscriptionHttpResponse(200, awgServers = servers)
+            }
+        }
 
         val result = SubscriptionClient.fetchAwgProfilesForTest(
             "https://deytt.space/sub/token",
@@ -332,25 +332,26 @@ class SubscriptionClientTest {
     fun fetchesBothRealAwgGenerationsAndPreservesItalianServerMetadata() {
         AwgProfileStore.validate(VALID_AWG_CONFIG)
         AwgProfileStore.validate(VALID_AWG31_CONFIG)
-        val transport = FakeTransport(
-            SubscriptionClient.SubscriptionHttpResponse(
-                200,
-                body = VALID_AWG_CONFIG,
-                awgServers = """[{"id":"it-01","label":"Milano 01","short_label":"IT"}]""",
-            ),
-            SubscriptionClient.SubscriptionHttpResponse(
-                200,
-                body = VALID_AWG31_CONFIG,
-                awgServers = """[{"id":"it-31","label":"Milano 31","short_label":"IT"}]""",
-            ),
-        )
+        val formats = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val transport = object : SubscriptionClient.SubscriptionHttpTransport {
+            override fun get(url: String, accept: String): SubscriptionClient.SubscriptionHttpResponse {
+                val format = java.net.URI(url).rawQuery.orEmpty().substringAfter("format=")
+                formats.add(format)
+                val current = format == "amneziawg31"
+                val point = if (current) "31" else "01"
+                return SubscriptionClient.SubscriptionHttpResponse(
+                    200, body = if (current) VALID_AWG31_CONFIG else VALID_AWG_CONFIG,
+                    awgServers = """[{"id":"it-$point","label":"Milano $point","short_label":"IT"}]""",
+                )
+            }
+        }
 
         val results = SubscriptionClient.fetchAwgGenerationsForTest("https://deytt.space/sub/token", transport)
         val profiles = results.flatMap { it.profiles }
 
         assertEquals(
             listOf("amneziawg", "amneziawg31"),
-            transport.calls.map { java.net.URI(it.first).rawQuery.orEmpty().substringAfter("format=") },
+            formats.sorted(),
         )
         assertEquals(listOf("15", "31"), profiles.map(AwgProfile::version))
         assertEquals(listOf("awg15:it-01", "awg31:it-31"), profiles.map(AwgProfile::id))
@@ -362,10 +363,11 @@ class SubscriptionClientTest {
     fun unavailableLegacyFormatDoesNotHideAvailable31Profiles() {
         val results = SubscriptionClient.fetchAwgGenerationsForTest(
             "https://deytt.space/sub/token",
-            FakeTransport(
-                SubscriptionClient.SubscriptionHttpResponse(404),
-                SubscriptionClient.SubscriptionHttpResponse(200, VALID_AWG31_CONFIG),
-            ),
+            object : SubscriptionClient.SubscriptionHttpTransport {
+                override fun get(url: String, accept: String) = if (url.contains("format=amneziawg31"))
+                    SubscriptionClient.SubscriptionHttpResponse(200, VALID_AWG31_CONFIG)
+                else SubscriptionClient.SubscriptionHttpResponse(404)
+            },
         )
 
         assertEquals(SubscriptionClient.AwgFetchState.NOT_AVAILABLE, results[0].state)
@@ -378,10 +380,12 @@ class SubscriptionClientTest {
     fun timedOutLegacyFormatDoesNotHideAvailable31Profiles() {
         val results = SubscriptionClient.fetchAwgGenerationsForTest(
             "https://deytt.space/sub/token",
-            FakeTransport(
-                SubscriptionDeadlineException(),
-                SubscriptionClient.SubscriptionHttpResponse(200, VALID_AWG31_CONFIG),
-            ),
+            object : SubscriptionClient.SubscriptionHttpTransport {
+                override fun get(url: String, accept: String): SubscriptionClient.SubscriptionHttpResponse {
+                    if (url.contains("format=amneziawg31")) return SubscriptionClient.SubscriptionHttpResponse(200, VALID_AWG31_CONFIG)
+                    throw SubscriptionDeadlineException()
+                }
+            },
         )
 
         assertEquals(SubscriptionClient.AwgFetchState.TRANSIENT_FAILURE, results[0].state)

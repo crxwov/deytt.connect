@@ -19,6 +19,7 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    sourceSets.getByName("main").assets.srcDir("../licenses/local-bypass")
 
     defaultConfig {
         applicationId = if (providers.gradleProperty("isolatedQa").orNull == "true") {
@@ -30,8 +31,8 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         versionCode = if (providers.gradleProperty("isolatedQa").orNull == "true") {
             providers.gradleProperty("qaVersionCode").orNull?.toInt() ?: 27
-        } else 182
-        versionName = "0.11.182"
+        } else 190
+        versionName = "0.11.190"
         testInstrumentationRunner = providers.gradleProperty("qaRunner").orNull
             ?: "space.deytt.connect.SubscriptionReliabilityInstrumentation"
     }
@@ -64,6 +65,7 @@ android {
         // AGP may retain native outputs from older builds of the upstream tools.
         jniLibs.excludes += setOf("**/libwg.so", "**/libwg-quick.so")
     }
+
 
 }
 

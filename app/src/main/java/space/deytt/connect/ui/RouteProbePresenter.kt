@@ -29,6 +29,8 @@ internal class RouteProbePresenter(
     private val routeProbeStates = mutableMapOf<String, CountryProbeState>()
     private val singleAwgProbeRows = mutableMapOf<String, ProbeRouteRow>()
     private val singleAwgProbeSamples = mutableMapOf<String, RouteProbeSample>()
+    private val singleAwgProbeConfigurationKeys = mutableMapOf<String, String>()
+    private val probeSessions = mutableMapOf<String, String?>()
     private var closed = false
 
     private val updateHandler = Handler(Looper.getMainLooper())
@@ -57,7 +59,7 @@ internal class RouteProbePresenter(
 
     fun protocolMark(protocol: RouteProtocol, countryCode: String = ""): String = when (protocol) {
         RouteProtocol.VLESS, RouteProtocol.TROJAN -> if (countryCode.equals("RU", ignoreCase = true)) "⚡" else "🛰️"
-        RouteProtocol.HYSTERIA2, RouteProtocol.TUIC -> "⚡"
+        RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS -> "⚡"
         RouteProtocol.LTE -> "LTE"
         RouteProtocol.OPENFLUX -> "DE"
         RouteProtocol.AWG15, RouteProtocol.AWG31 -> "⚡"
@@ -117,6 +119,11 @@ internal class RouteProbePresenter(
             country.summaryProgress.setLoading(false)
             return
         }
+        val profileFingerprint = RouteQualityStore.configurationFingerprint(config)
+        country.routeConfigurationKeys.clear()
+        country.routes.forEach { route ->
+            country.routeConfigurationKeys[route.id] = RouteQualityStore.configurationKey(host, route, profileFingerprint)
+        }
         val token = TelegramSessionStore.read(host)
         country.speedCheckEnabled = !token.isNullOrBlank()
         val selectedRouteId = SelectedRouteStore(host).read().id
@@ -132,7 +139,8 @@ internal class RouteProbePresenter(
                 row.status.text = copy("Проверка после подключения", "Measure after connecting")
                 return@forEach
             }
-            row.status.text = styling.sampleLabel(RouteProbeSample(row.route.id, null, null))
+            row.status.text = styling.sampleLabel(cachedSample(row.route, country.routeConfigurationKeys[row.route.id])
+                ?: RouteProbeSample(row.route.id, null, null))
             row.status.setTextColor(SKY)
             row.status.setTypeface(null, android.graphics.Typeface.NORMAL)
             row.progress.setLoading(true)
@@ -150,7 +158,10 @@ internal class RouteProbePresenter(
                 token,
                 awgRouteIds = awgRoutes.map(DeyttRoute::id),
             )
-        }.onSuccess { requestId -> routeProbeStates[requestId] = country }
+        }.onSuccess { requestId ->
+            routeProbeStates[requestId] = country
+            probeSessions[requestId] = token
+        }
             .onFailure {
                 country.rows.values.forEach { row ->
                     row.progress.setLoading(false)
@@ -165,12 +176,14 @@ internal class RouteProbePresenter(
         val requestId = event.getStringExtra(RouteProbeClient.EXTRA_REQUEST_ID).orEmpty()
         val stage = event.getStringExtra(RouteProbeClient.EXTRA_STAGE).orEmpty()
         val complete = event.getBooleanExtra(RouteProbeClient.EXTRA_COMPLETE, false)
+        val sameSession = requestId in probeSessions && probeSessions[requestId] == TelegramSessionStore.read(host)
+        if (complete) probeSessions.remove(requestId)
         val tag = event.getStringExtra(RouteProbeClient.EXTRA_ROUTE_TAG).orEmpty()
         val error = event.getStringExtra(RouteProbeClient.EXTRA_ERROR).orEmpty()
         android.util.Log.i("DeyttRouteProbe", "onRouteProbeEvent req=$requestId stage=$stage tag=$tag complete=$complete error=$error")
         val singleRow = singleAwgProbeRows[requestId]
         if (singleRow != null) {
-            handleSingleAwgProbeEvent(requestId, singleRow, event, stage, complete, error)
+            handleSingleAwgProbeEvent(requestId, singleRow, event, stage, complete, error, sameSession)
             return
         }
         val country = routeProbeStates[requestId] ?: run {
@@ -225,28 +238,31 @@ internal class RouteProbePresenter(
                     else reportedSpeed ?: previous.downloadBytesPerSecond
                 val sample = RouteProbeSample(row.route.id, latency, speed)
                 country.samples[row.route.id] = sample
+                val configurationKey = country.routeConfigurationKeys[row.route.id]
+                val cached = cachedSample(row.route, configurationKey)
+                val shown = RouteQualityStore.merge(cached, sample)
                 val english = AppLanguage.current(host) == AppLanguage.EN
                 event.getStringExtra(RouteProbeClient.EXTRA_ERROR)?.takeIf(String::isNotBlank)
                     ?.let { country.errors[row.route.id] = it }
                 when (probeStage) {
                     "latency", "latency_sample", "latency_retry", "waiting_download" -> {
-                        row.status.text = styling.sampleLabel(sample)
+                        row.status.text = styling.sampleLabel(RouteQualityStore.merge(sample, cached ?: sample))
                         row.status.setTextColor(TEXT)
                         row.status.setTypeface(null, android.graphics.Typeface.NORMAL)
                         row.progress.setLoading(true)
                     }
                     "download", "download_progress" -> {
                         row.status.text = RouteProbePresentation.speedProgress(
-                            latency?.let(styling::formatLatency),
+                            (cached?.latencyMillis ?: latency)?.let(styling::formatLatency),
                             english,
-                            reportedSpeed,
+                            cached?.downloadBytesPerSecond ?: reportedSpeed,
                         )
                         row.status.setTextColor(SKY)
                         row.progress.setLoading(true)
                     }
                     "complete", "failed" -> {
                         row.progress.setLoading(false)
-                        val baseText = styling.sampleLabel(sample)
+                        val baseText = styling.sampleLabel(shown)
                         if (speed == null) {
                             val reason = country.errors[row.route.id]?.let {
                                 RouteProbePresentation.failureMessage(it, english)
@@ -261,7 +277,9 @@ internal class RouteProbePresenter(
                         }
                         row.status.setTextColor(DeyttUi.MUTED)
                         row.status.setTypeface(null, android.graphics.Typeface.NORMAL)
-                        RouteQualityStore.write(host, sample)
+                        if (sameSession && configurationKey != null) {
+                            RouteQualityStore.write(host, sample, configurationKey)
+                        }
                         val selectedRouteId = SelectedRouteStore(host).read().id
                         styling.applyCountryRanking(country, selectedRouteId)
                     }
@@ -298,6 +316,7 @@ internal class RouteProbePresenter(
         stage: String,
         complete: Boolean,
         error: String,
+        sameSession: Boolean,
     ) {
         val english = AppLanguage.current(host) == AppLanguage.EN
         val previous = singleAwgProbeSamples[requestId] ?: RouteProbeSample(row.route.id, null, null)
@@ -309,20 +328,25 @@ internal class RouteProbePresenter(
         val speed = if (stage == "download_progress") previous.downloadBytesPerSecond else reportedSpeed ?: previous.downloadBytesPerSecond
         val sample = RouteProbeSample(row.route.id, latency, speed)
         singleAwgProbeSamples[requestId] = sample
+        val configurationKey = singleAwgProbeConfigurationKeys[requestId]
+        val cached = cachedSample(row.route, configurationKey)
         when (stage) {
             "latency", "latency_sample", "latency_retry", "waiting_download" -> {
-                row.status.text = styling.sampleLabel(sample)
+                row.status.text = styling.sampleLabel(RouteQualityStore.merge(sample, cached ?: sample))
                 row.status.setTextColor(TEXT)
                 row.progress.setLoading(true)
             }
             "download", "download_progress" -> {
-                row.status.text = RouteProbePresentation.speedProgress(latency?.let(styling::formatLatency), english, reportedSpeed)
+                row.status.text = RouteProbePresentation.speedProgress(
+                    (cached?.latencyMillis ?: latency)?.let(styling::formatLatency), english,
+                    cached?.downloadBytesPerSecond ?: reportedSpeed,
+                )
                 row.status.setTextColor(SKY)
                 row.progress.setLoading(true)
             }
             "complete", "failed" -> {
                 row.progress.setLoading(false)
-                val baseText = styling.sampleLabel(sample)
+                val baseText = styling.sampleLabel(RouteQualityStore.merge(cached, sample))
                 if (speed == null) {
                     val reason = error.takeIf(String::isNotBlank)?.let { RouteProbePresentation.failureMessage(it, english) }
                         ?: if (TelegramSessionStore.read(host).isNullOrBlank()) copy("Войдите через Telegram, чтобы проверить скорость", "Link Telegram to measure speed")
@@ -336,13 +360,16 @@ internal class RouteProbePresenter(
                     latency != null -> AMBER
                     else -> CORAL
                 })
-                if (latency != null || speed != null) RouteQualityStore.write(host, sample)
+                if (sameSession && configurationKey != null) {
+                    RouteQualityStore.write(host, sample, configurationKey)
+                }
             }
         }
         if (complete) {
             row.progress.setLoading(false)
             singleAwgProbeRows.remove(requestId)
             singleAwgProbeSamples.remove(requestId)
+            singleAwgProbeConfigurationKeys.remove(requestId)
             launchNextCountry()
         }
     }
@@ -354,6 +381,7 @@ internal class RouteProbePresenter(
         val selectedRouteId = SelectedRouteStore(host).read().id
         styling.applyCountryRanking(country, selectedRouteId)
         styling.updateCountryLatencySummary(country)
+        country.routeConfigurationKeys.clear()
         launchNextCountry()
     }
 
@@ -384,8 +412,13 @@ internal class RouteProbePresenter(
         if (VpnService.prepare(host) != null && host.requestRouteProbePermission { startAwgProbe(row) }) return
         val config = SubscriptionStore(host).readCurrent().orEmpty()
         val token = TelegramSessionStore.read(host)
+        val configurationKey = RouteQualityStore.configurationKey(
+            host,
+            row.route,
+            RouteQualityStore.configurationFingerprint(config),
+        )
         row.progress.setLoading(true)
-        row.status.text = styling.sampleLabel(RouteProbeSample(row.route.id, null, null))
+        row.status.text = styling.sampleLabel(cachedSample(row.route, configurationKey) ?: RouteProbeSample(row.route.id, null, null))
         row.status.setTextColor(SKY)
         runCatching {
             RouteProbeClient.start(
@@ -398,6 +431,8 @@ internal class RouteProbePresenter(
             )
         }.onSuccess { requestId ->
             singleAwgProbeRows[requestId] = row
+            singleAwgProbeConfigurationKeys[requestId] = configurationKey
+            probeSessions[requestId] = token
         }.onFailure {
             row.progress.setLoading(false)
             row.status.text = copy("Проверка недоступна · повторите", "Measurement unavailable · retry")
@@ -412,6 +447,8 @@ internal class RouteProbePresenter(
             routeProbeStates.clear()
             singleAwgProbeRows.clear()
             singleAwgProbeSamples.clear()
+            singleAwgProbeConfigurationKeys.clear()
+            probeSessions.clear()
         }
         launchNextCountry()
     }
@@ -423,6 +460,8 @@ internal class RouteProbePresenter(
         singleAwgProbeRows.values.forEach { it.progress.setLoading(false) }
         singleAwgProbeRows.clear()
         singleAwgProbeSamples.clear()
+        singleAwgProbeConfigurationKeys.clear()
+        probeSessions.clear()
         activeAwgCountry?.let { cancelCountryProbe(it) }
         if (awgMeasurementRunning) host.cancelAwgMeasurement()
         updateHandler.removeCallbacks(nextCountryCheck)
@@ -434,6 +473,8 @@ internal class RouteProbePresenter(
         singleAwgProbeRows.values.forEach { it.progress.setLoading(false) }
         singleAwgProbeRows.clear()
         singleAwgProbeSamples.clear()
+        singleAwgProbeConfigurationKeys.clear()
+        probeSessions.clear()
         activeAwgCountry?.cancelled = true
         if (RouteProbeClient.isRunning(host)) RouteProbeClient.cancel(host)
     }
@@ -449,7 +490,12 @@ internal class RouteProbePresenter(
         routeProbeStates.values.forEach { it.cancelled = true }
         singleAwgProbeRows.clear()
         singleAwgProbeSamples.clear()
+        singleAwgProbeConfigurationKeys.clear()
+        probeSessions.clear()
         pendingCountries.clear()
         if (routeProbeStates.isNotEmpty() || RouteProbeClient.isRunning(host)) RouteProbeClient.cancel(host)
     }
+
+    private fun cachedSample(route: DeyttRoute, key: String?): RouteProbeSample? =
+        key?.let { RouteQualityStore.read(host, route.id, it) }
 }

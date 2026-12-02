@@ -68,6 +68,7 @@ import java.util.UUID
 
 private class OpenFluxRouteException(message: String) : IllegalStateException(message)
 private class TunnelVerificationException(message: String, cause: Throwable?) : IllegalStateException(message, cause)
+private class LocalBypassException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInterface {
     companion object {
@@ -212,6 +213,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_START && intent.getBooleanExtra("local_measure", false) != true && LocalStrategyProbe.running) {
+            operation.incrementAndGet()
+            stopTunnel()
+        }
         if (intent?.action == ACTION_RESTORE_NOTIFICATION) {
             if (started && (runtimeRunning || routeProbeOnly)) startForegroundCompat(notificationText)
             return START_NOT_STICKY
@@ -261,7 +266,12 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             try {
                 startForegroundCompat("Запуск deytt./connect")
                 publishStatus(VpnPhase.STARTING, "Запускаем соединение…")
-                executor.execute { startTunnel(operationId) }
+                if (intent?.getBooleanExtra("local_measure", false) == true) LocalStrategyProbe.prepare()
+                executor.execute {
+                    if (intent?.getBooleanExtra("local_measure", false) == true) {
+                        runCatching { measureLocalStrategies(operationId) }
+                    } else startTunnel(operationId)
+                }
             } catch (error: Throwable) {
                 Log.e(TAG, "Unable to enter foreground", error)
                 publishFailure(error)
@@ -740,6 +750,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         var pendingOpenFlux: OpenFluxProxyBackend? = null
         try {
             val selected = SelectedRouteStore(this).read()
+            if (selected.engine == TunnelEngine.LOCAL) {
+                startLocalBypass(operationId)
+                return
+            }
             if (selected.engine == TunnelEngine.OPENFLUX || selected.id == "openflux:DE") {
                 throw OpenFluxRouteException("обход cups отключён. выберите другой маршрут.")
             }
@@ -898,6 +912,110 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             if (operation.get() == operationId) {
                 fail(errorMessage(error, "Не удалось запустить соединение"))
             }
+        }
+    }
+
+    private var localBypass: ByeDpiBackend? = null
+
+    private fun closeLocalBypass() {
+        LocalStrategyProbe.cancel()
+        runCatching { localBypass?.close() }
+        localBypass = null
+    }
+
+    private fun startLocalBypass(operationId: Long) {
+        requireLocalSubscription(operationId)
+        val strategy = getSharedPreferences("local_bypass", MODE_PRIVATE)
+            .getString("strategy", LocalBypassProfile.DEFAULT_STRATEGY)!!
+        val backend = try {
+            ByeDpiBackend.start(this, strategy, this::protect) { ensureCurrent(operationId) }
+        } catch (error: Exception) {
+            if (error is InterruptedException) throw error
+            throw LocalBypassException(error.message ?: "не удалось запустить byedpi", error)
+        }
+        synchronized(this) {
+            try {
+                ensureCurrent(operationId)
+                localBypass = backend
+                val config = runtimeConfig(LocalBypassProfile.build(backend.port))
+                setupLibbox()
+                val server = CommandServer(this, this)
+                commandServer = server
+                server.start()
+                server.startOrReloadService(config, OverrideOptions().apply { autoRedirect = false })
+                activeRuntimeConfig = config
+                publishStatus(VpnPhase.CONNECTED, "byedpi · без смены ip")
+                updateNotification("byedpi · локальный обход dpi · без смены ip")
+            } catch (error: Throwable) {
+                backend.close()
+                if (error is InterruptedException) throw error
+                throw LocalBypassException(error.message ?: "не удалось запустить byedpi", error)
+            }
+        }
+        openFluxMonitor = openFluxExecutor.submit {
+            while (operation.get() == operationId && runtimeRunning) {
+                if (!backend.isAlive()) {
+                    synchronized(this) { if (operation.get() == operationId) fail("движок byedpi остановился") }
+                    break
+                }
+                Thread.sleep(500)
+            }
+        }
+    }
+
+    private fun requireLocalSubscription(operationId: Long) {
+        val hasProfile = SubscriptionStore(this).readCurrent() != null
+        val expiry = SubscriptionMetadataStore(this).read().expiresAtSeconds
+        val now = System.currentTimeMillis() / 1000
+        ensureCurrent(operationId)
+        if (LocalBypassProfile.hasActiveSubscription(hasProfile, expiry, now)) return
+        // Header expiry is optional (including unlimited plans); resolve it through the account API.
+        val token = TelegramSessionStore.read(this)
+        val active = if (hasProfile && token != null) {
+            val subscription = try {
+                TelegramPairingClient.profile(token)?.optJSONObject("subscription")
+            } catch (error: Exception) {
+                throw LocalBypassException("не удалось проверить подписку. обновите подписку и повторите", error)
+            }
+            ensureCurrent(operationId)
+            token == TelegramSessionStore.read(this) && subscription?.optBoolean("active", false) == true
+        } else false
+        if (!LocalBypassProfile.hasActiveSubscription(hasProfile, expiry, now, active))
+            throw LocalBypassException("нужна действующая подписка. обновите подписку")
+    }
+
+    private fun measureLocalStrategies(operationId: Long) {
+        var success = false
+        var failure: String? = null
+        try {
+            requireLocalSubscription(operationId)
+            for (strategy in LocalBypassProfile.strategies.keys) {
+                ensureCurrent(operationId); LocalStrategyProbe.ensureCurrent()
+                LocalStrategyProbe.row(LocalStrategyResult(strategy, "running", emptyList()))
+                try {
+                    val backend = ByeDpiBackend.start(this, strategy, this::protect) {
+                        ensureCurrent(operationId); LocalStrategyProbe.ensureCurrent()
+                    }
+                    synchronized(this) {
+                        try { ensureCurrent(operationId); LocalStrategyProbe.ensureCurrent(); localBypass = backend }
+                        catch (error: Throwable) { backend.close(); throw error }
+                    }
+                    val results = LocalStrategyProbe.measure(backend.port) { LocalStrategyProbe.resource(strategy, it) }
+                    ensureCurrent(operationId); LocalStrategyProbe.ensureCurrent()
+                    LocalStrategyProbe.row(LocalStrategyResult(strategy, "complete", results))
+                } catch (error: Exception) {
+                    ensureCurrent(operationId); LocalStrategyProbe.ensureCurrent()
+                    LocalStrategyProbe.row(LocalStrategyResult(strategy, "complete",
+                        listOf(LocalResourceResult("engine", false, null, error.message))))
+                } finally { synchronized(this) { localBypass?.close(); localBypass = null } }
+            }
+            success = true
+        } catch (error: Exception) {
+            failure = if (error is LocalBypassException) error.message else "замер остановлен. повторите проверку"
+            Log.w(TAG, "Local measurement failed", error)
+        } finally {
+            LocalStrategyProbe.finish(success, failure)
+            synchronized(this) { if (operation.get() == operationId) { stopTunnel(); stopSelf() } }
         }
     }
 
@@ -1237,6 +1355,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     @Synchronized
     private fun fail(message: String) {
+        closeLocalBypass()
         stopTunnelXray()
         runCatching { activeCanary?.disconnect() }
         activeCanary = null
@@ -1268,6 +1387,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     @Synchronized
     private fun stopTunnel() {
+        closeLocalBypass()
         LocalTrafficRecorder.sample(this)
         stopTunnelXray()
         runCatching { activeCanary?.disconnect() }
@@ -1322,6 +1442,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     private fun errorMessage(error: Throwable, fallback: String): String =
         when {
+            error is LocalBypassException -> error.message ?: fallback
             error is OpenFluxRouteException || error is OpenFluxUnavailableException -> error.message ?: fallback
             error is TunnelVerificationException -> error.message ?: fallback
             error.message.orEmpty().contains("проверочный сайт ответил HTTP") -> error.message.orEmpty()
@@ -1548,8 +1669,8 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             val appFilter = SplitTunnelProfile.androidAppFilter(
                 stringIterator(options.getIncludePackage()).toList(),
                 stringIterator(options.getExcludePackage()).toList(),
-                splitStore.readPackages(),
-                splitStore.readMode(),
+                if (SelectedRouteStore(this).read().engine == TunnelEngine.LOCAL) emptyList() else splitStore.readPackages(),
+                if (SelectedRouteStore(this).read().engine == TunnelEngine.LOCAL) UserSplitTunnelStore.MODE_BYPASS else splitStore.readMode(),
             )
             if (appFilter.allowed != null) {
                 check(appFilter.allowed.isNotEmpty()) { "VPN app allow list is empty" }

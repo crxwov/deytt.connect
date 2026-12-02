@@ -4,15 +4,17 @@ import android.content.Context
 import androidx.core.content.edit
 import org.json.JSONObject
 
-enum class TunnelEngine { LIBBOX, AMNEZIAWG, OPENFLUX }
+enum class TunnelEngine { LIBBOX, AMNEZIAWG, OPENFLUX, LOCAL }
 
 enum class RouteProtocol(val title: String, val detail: String) {
+    LOCAL("byedpi", "локальный обход dpi · без смены ip"),
     AUTO("автоподбор", "приложение выберет лучший доступный маршрут"),
     RU_DE("ru → de", "двойной маршрут через россию и германию"),
     VLESS("vless", "websocket + tls"),
     TROJAN("trojan", "websocket + tls"),
     HYSTERIA2("hysteria 2", "быстрый quic-маршрут"),
     TUIC("tuic", "оптимизированный quic-маршрут"),
+    ANYTLS("anytls", "tls"),
     LTE("lte", "обход белых списков"),
     AWG15("amneziawg 1.5", "маскировка трафика"),
     AWG31("amneziawg 3.1", "новая маскировка трафика"),
@@ -20,12 +22,14 @@ enum class RouteProtocol(val title: String, val detail: String) {
 
     val bypassNotificationLabel: String
         get() = when (this) {
+            LOCAL -> "byedpi"
             AUTO -> "auto"
             RU_DE -> "ru-de"
             VLESS -> "vless"
             TROJAN -> "trojan"
             HYSTERIA2 -> "hysteria"
             TUIC -> "tuic"
+            ANYTLS -> "anytls"
             LTE -> "lte"
             AWG15 -> "awg 1.5"
             AWG31 -> "awg 3.1"
@@ -63,6 +67,7 @@ class SelectedRouteStore(context: Context) {
         prefs.edit {
             putString("id", route.id)
             putString("title", when (route.protocol) {
+                RouteProtocol.LOCAL -> "byedpi"
                 RouteProtocol.AUTO -> route.protocol.title
                 RouteProtocol.LTE -> "${route.flag} lte • белые списки"
                 else -> "${route.flag} ${route.profileName?.takeIf { route.engine == TunnelEngine.LIBBOX } ?: route.country}"
@@ -70,6 +75,7 @@ class SelectedRouteStore(context: Context) {
             putString(
                 "subtitle",
                 when (route.protocol) {
+                    RouteProtocol.LOCAL -> "локальный обход dpi · без смены ip"
                     RouteProtocol.AUTO -> "лучший доступный маршрут"
                     RouteProtocol.LTE -> "обход белых списков"
                     else -> route.protocol.title
@@ -114,6 +120,7 @@ class SelectedRouteStore(context: Context) {
                         "TROJAN" -> RouteProtocol.TROJAN
                         "HYSTERIA2" -> RouteProtocol.HYSTERIA2
                         "TUIC" -> RouteProtocol.TUIC
+                        "ANYTLS" -> RouteProtocol.ANYTLS
                         else -> protocol
                     }
                 }
@@ -133,7 +140,7 @@ class SelectedRouteStore(context: Context) {
 
         return SelectedRoute(
             id = id,
-            title = prefs.getString("title", "автоподбор") ?: "автоподбор",
+            title = if (engine == TunnelEngine.LOCAL) "byedpi" else prefs.getString("title", "автоподбор") ?: "автоподбор",
             subtitle = prefs.getString("subtitle", "лучший доступный маршрут") ?: "лучший доступный маршрут",
             engine = engine,
             configTag = configTag,
@@ -192,6 +199,7 @@ object RouteCatalog {
         require(automaticTag.isNotBlank()) { "В подписке отсутствует автоподбор" }
         val routes = mutableListOf(
             DeyttRoute("auto", "AUTO", "автоподбор", "✦", RouteProtocol.AUTO, TunnelEngine.LIBBOX, automaticTag),
+            DeyttRoute(LocalBypassProfile.ROUTE_ID, "LOCAL", "byedpi", "", RouteProtocol.LOCAL, TunnelEngine.LOCAL, LocalBypassProfile.ROUTE_ID),
         )
         val profile = JSONObject(config)
         val xrayTransports = XrayRouteProfile.describeTransports(profile)
@@ -214,6 +222,7 @@ object RouteCatalog {
                     "TROJAN", "TRIAL_TROJAN" -> RouteProtocol.TROJAN
                     "HYSTERIA2", "TRIAL_HYSTERIA2" -> RouteProtocol.HYSTERIA2
                     "TUIC" -> RouteProtocol.TUIC
+                    "ANYTLS" -> RouteProtocol.ANYTLS
                     else -> continue
                 }
                 val transportLabel = if (protocol == RouteProtocol.VLESS) {

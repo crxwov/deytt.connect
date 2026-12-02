@@ -92,8 +92,7 @@ class MainActivity : Activity() {
         HomeMetricsCoordinator(this, ::getCachedSelectedRoute, ::getCachedRouteCatalog, ::getCachedSubscriptionContent,
             { tunnelConnectionCoordinator.renderedPhase }, { homeMetricExplanationSheet.showHomeMetricExplanation(it) },
             { homeMetricExplanationSheet.isTrafficExplanationShowing() }, { ::pager.isInitialized && pager.currentItem == 0 },
-            { !::pager.isInitialized || pager.scrollState == ViewPager2.SCROLL_STATE_IDLE }, { tunnelConnectionCoordinator.homeConnectQueued },
-            { awgMeasurementCoordinator.temporaryAwgMeasurement }, { awgMeasurementCoordinator.requestRouteProbePermission { homeMetricsCoordinator.measureSelectedRoute() } },
+            { tunnelConnectionCoordinator.homeConnectQueued }, { awgMeasurementCoordinator.temporaryAwgMeasurement },
             { if (::globe.isInitialized) globe.setTrafficActive(it) }, { tunnelConnectionCoordinator.currentAutoRouteKey },
             { tunnelConnectionCoordinator.currentAutoOutboundTag }, { if (::routeTitleText.isInitialized) routeTitleText else null })
     }
@@ -107,15 +106,14 @@ class MainActivity : Activity() {
             refreshNetworkLocation = ::refreshNetworkLocation, isTemporaryAwgMeasurement = { awgMeasurementCoordinator.temporaryAwgMeasurement },
             restoreAwgMeasurement = { awgMeasurementCoordinator.restoreAwgMeasurement?.invoke() },
             cancelAwgMeasurementForSelection = { awgMeasurementCoordinator.cancelAwgMeasurementForSelection?.invoke() == true },
-            clearPendingRouteProbe = { homeMetricsCoordinator.pendingRouteProbeId = null; homeMetricsCoordinator.pendingRouteProbeMetricKey = null },
             selectTab = ::selectTab, invalidateRouteCatalogCache = ::invalidateRouteCatalogCache, updateQualityStrip = { homeMetricsCoordinator.updateQualityStrip() },
             updateNetworkLocationViews = { networkLocationCoordinator.updateNetworkLocationViews() }, setSelectedDestination = ::setSelectedDestination,
-            onConnectionGenerationIncremented = { homeMetricsCoordinator.homeConnectionGeneration++ }, onRouteSelected = { cachedSelectedRoute = null },
+            onConnectionGenerationIncremented = { homeMetricsCoordinator.homeConnectionGeneration++ },
+            onRouteSelected = { cachedSelectedRoute = null; homeMetricsCoordinator.clearHomeMetricSamples() },
             migrateRemovedSelectedRouteDelegate = ::migrateRemovedSelectedRoute)
     }
     private val awgMeasurementCoordinator: AwgMeasurementCoordinator by lazy {
-        AwgMeasurementCoordinator(this, { homeMetricsCoordinator.cancelHomeRouteDownload() },
-            { homeMetricsCoordinator.pendingRouteProbeId = null; homeMetricsCoordinator.pendingRouteProbeMetricKey = null },
+        AwgMeasurementCoordinator(this, { homeMetricsCoordinator.clearHomeMetricSamples() },
             { tunnelConnectionCoordinator.pendingRoute = null; pendingRoute = null }, { refreshNetworkLocation(force = true) },
             ::rebuildRouteRow, { tunnelConnectionCoordinator.renderStoredState() }, { tunnelConnectionCoordinator.isSystemTunnelActive() },
             { waitForDiag, onFail, act -> tunnelConnectionCoordinator.awaitEnginesStopped(act, waitForDiagnostics = waitForDiag, onFailure = onFail) })
@@ -158,8 +156,8 @@ class MainActivity : Activity() {
                 val sel = SelectedRouteStore(this@MainActivity).read()
                 if ((prevKey != tunnelConnectionCoordinator.currentAutoRouteKey || prevTag != tunnelConnectionCoordinator.currentAutoOutboundTag) && sel.id == "auto" && sel.protocol == RouteProtocol.AUTO) {
                     tunnelConnectionCoordinator.updateRouteFlow(sel)
-                    homeMetricsCoordinator.cancelHomeRouteDownload(); homeMetricsCoordinator.clearHomeMetricSamples()
-                    homeMetricsCoordinator.homeSpeedAttemptAt = 0L; homeMetricsCoordinator.updateQualityStrip()
+                    homeMetricsCoordinator.clearHomeMetricSamples()
+                    homeMetricsCoordinator.updateQualityStrip()
                     if (tunnelConnectionCoordinator.renderedPhase == VpnPhase.CONNECTED) homeMetricsCoordinator.scheduleHomeMeasurements()
                 }
                 return
@@ -176,50 +174,7 @@ class MainActivity : Activity() {
             val event = intent ?: return
             if (event.getBooleanExtra(RouteProbeClient.EXTRA_COMPLETE, false)) RouteProbeClient.clear(this@MainActivity, event.getStringExtra(RouteProbeClient.EXTRA_REQUEST_ID).orEmpty())
             if (::primaryPages.isInitialized) primaryPages.onRouteProbeEvent(event)
-            val reqId = event.getStringExtra(RouteProbeClient.EXTRA_REQUEST_ID).orEmpty()
-            if (reqId.isBlank() || reqId != homeMetricsCoordinator.pendingRouteProbeId) return
-            val sel = SelectedRouteStore(this@MainActivity).read()
-            val tag = event.getStringExtra(RouteProbeClient.EXTRA_ROUTE_TAG).orEmpty()
-            val metricKey = homeMetricsCoordinator.currentHomeRouteMetricKey(sel.id) ?: return
-            fun resetPending() {
-                homeMetricsCoordinator.pendingRouteProbeId = null; homeMetricsCoordinator.pendingRouteProbeMetricKey = null
-                if (homeMetricsCoordinator.isQualityStripInitialized()) { homeMetricsCoordinator.latencyText.isEnabled = true; homeMetricsCoordinator.latencyText.alpha = 1f }
-                if (::action.isInitialized) { action.isEnabled = true; action.alpha = 1f }
-                homeMetricsCoordinator.updateQualityStrip()
-            }
-            if ((tag.isNotBlank() && tag != sel.configTag) || (homeMetricsCoordinator.pendingRouteProbeMetricKey != null && homeMetricsCoordinator.pendingRouteProbeMetricKey != metricKey)) {
-                if (event.getBooleanExtra(RouteProbeClient.EXTRA_COMPLETE, false)) resetPending()
-                return
-            }
-            if (!homeMetricsCoordinator.isQualityStripInitialized()) return
-            val stage = event.getStringExtra(RouteProbeClient.EXTRA_STAGE).orEmpty()
-            val elapsed = event.getLongExtra(RouteProbeClient.EXTRA_MILLISECONDS, -1L)
-            val error = event.getStringExtra(RouteProbeClient.EXTRA_ERROR)
-            if (stage == "cancelled") { if (event.getBooleanExtra(RouteProbeClient.EXTRA_COMPLETE, false) && reqId == homeMetricsCoordinator.pendingRouteProbeId) resetPending(); return }
-            if (stage == "latency_sample") {
-                if (RouteProbeStatistics.isValidLatencyMillis(elapsed)) homeMetricsCoordinator.homePingSamples += elapsed
-                RouteProbeStatistics.medianLatencyMillis(homeMetricsCoordinator.homePingSamples)?.let { homeMetricsCoordinator.lastRouteLatency = metricKey to it; homeMetricsCoordinator.homePingErrorKey = null }
-                homeMetricsCoordinator.latencyText.setTextColor(DeyttUi.SKY); homeMetricsCoordinator.updateQualityStrip(); return
-            }
-            if (stage == "latency_retry") { homeMetricsCoordinator.latencyText.setTextColor(DeyttUi.SKY); homeMetricsCoordinator.updateQualityStrip(); return }
-            when {
-                RouteProbeStatistics.isValidLatencyMillis(elapsed) -> {
-                    homeMetricsCoordinator.pendingRouteProbeHasOutcome = true; homeMetricsCoordinator.lastRouteLatency = metricKey to elapsed; homeMetricsCoordinator.homePingErrorKey = null
-                    homeMetricsCoordinator.latencyText.setTextColor(DeyttUi.MINT)
-                    val en = AppLanguage.current(this@MainActivity) == AppLanguage.EN
-                    homeMetricsCoordinator.latencyText.contentDescription = if (en) "Median of three HTTPS response times via selected route after TLS: $elapsed milliseconds"
-                    else "Медиана трёх HTTPS-ответов через выбранный выход после установки TLS: $elapsed миллисекунд"
-                }
-                !error.isNullOrBlank() -> {
-                    homeMetricsCoordinator.pendingRouteProbeHasOutcome = true; homeMetricsCoordinator.homePingErrorKey = metricKey
-                    homeMetricsCoordinator.latencyText.setTextColor(DeyttUi.CORAL); homeMetricsCoordinator.latencyText.contentDescription = uiCopy("Проверка выхода через прокси: $error")
-                }
-            }
-            homeMetricsCoordinator.updateQualityStrip()
-            if (event.getBooleanExtra(RouteProbeClient.EXTRA_COMPLETE, false)) {
-                if (!homeMetricsCoordinator.pendingRouteProbeHasOutcome) { homeMetricsCoordinator.homePingErrorKey = metricKey; homeMetricsCoordinator.latencyText.setTextColor(DeyttUi.CORAL) }
-                resetPending()
-            }
+
         }
     }
 
@@ -250,7 +205,7 @@ class MainActivity : Activity() {
         if (hasStartedBefore && ::pageAdapter.isInitialized) { pageAdapter.refresh(1); pageAdapter.refresh(2) }
         hasStartedBefore = true; refreshNetworkLocation(); refreshTelegramAccount(); refreshSubscriptionIfNeeded()
         if (::primaryPages.isInitialized) primaryPages.startForegroundUpdates()
-        homeMetricsCoordinator.startSelectedRouteLatencyTick()
+        homeMetricsCoordinator.scheduleHomeMeasurements()
         if (::pager.isInitialized) updatePrimaryPageMotion()
         if (::globe.isInitialized) globe.onResume()
     }
@@ -267,8 +222,6 @@ class MainActivity : Activity() {
         if (::primaryPages.isInitialized) primaryPages.stopForegroundUpdates()
         if (RouteProbeClient.isRunning(this)) {
             runCatching { RouteProbeClient.cancel(this) }
-            homeMetricsCoordinator.pendingRouteProbeId = null; homeMetricsCoordinator.pendingRouteProbeMetricKey = null
-            if (homeMetricsCoordinator.isQualityStripInitialized()) { homeMetricsCoordinator.latencyText.text = "—"; homeMetricsCoordinator.latencyText.isEnabled = true; homeMetricsCoordinator.latencyText.alpha = 1f }
             if (::action.isInitialized) { action.isEnabled = true; action.alpha = 1f }
         }
         homeMetricsCoordinator.stopSelectedRouteLatencyTick(); tunnelConnectionCoordinator.close()
@@ -299,6 +252,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (LocalStrategyProbe.running) {
+            LocalStrategyProbe.cancel()
+            startService(Intent(this, ConnectVpnService::class.java).setAction(ConnectVpnService.ACTION_STOP))
+        }
         SubscriptionRefreshState.removeListener(globalSubscriptionRefreshListener)
         floatingBannerPresenter.close(); subscriptionRefreshCoordinator.close(); awgMeasurementCoordinator.cancelAwgMeasurement()
         networkLocationCoordinator.close(); telegramIdentityBridge.close(); homeMetricsCoordinator.close(); tunnelConnectionCoordinator.close()
@@ -312,12 +269,7 @@ class MainActivity : Activity() {
         if (requestCode == ROUTE_PROBE_PERMISSION_REQUEST) {
             val continuation = awgMeasurementCoordinator.pendingRouteProbeAuthorization
             awgMeasurementCoordinator.pendingRouteProbeAuthorization = null
-            if (resultCode == RESULT_OK) {
-                if (continuation != null) continuation() else homeMetricsCoordinator.measureSelectedRoute()
-            } else if (homeMetricsCoordinator.isQualityStripInitialized() && continuation == null) {
-                homeMetricsCoordinator.latencyText.text = "—"; homeMetricsCoordinator.latencyText.isEnabled = true; homeMetricsCoordinator.latencyText.alpha = 1f
-                homeMetricsCoordinator.latencyText.contentDescription = uiCopy("Для проверки через выход требуется системное разрешение Android")
-            }
+            if (resultCode == RESULT_OK) continuation?.invoke()
             return
         }
         if (requestCode == VPN_PERMISSION_REQUEST) {
@@ -423,7 +375,15 @@ class MainActivity : Activity() {
             override fun onPageSelected(pos: Int) {
                 navigationBar.onPagerSelected(pos)
                 homeMetricsCoordinator.homeSpeedOnHome = pos == 0
-                if (pos != 0) { homeMetricsCoordinator.cancelHomeRouteDownload(); homeMetricsCoordinator.setMapTrafficActive(false) } else homeMetricsCoordinator.sampleMapTraffic()
+                if (pos != 0) {
+                    homeMetricsCoordinator.cancelHomeRouteDownload()
+                    homeMetricsCoordinator.cancelSelectedRouteLatency()
+                    homeMetricsCoordinator.setMapTrafficActive(false)
+                } else {
+                    homeMetricsCoordinator.updateQualityStrip()
+                    homeMetricsCoordinator.scheduleHomeMeasurements()
+                    homeMetricsCoordinator.sampleMapTraffic()
+                }
                 if (pager.scrollState == ViewPager2.SCROLL_STATE_IDLE) {
                     confirmSelection()
                     syncGlobeHost(pos)
@@ -437,11 +397,12 @@ class MainActivity : Activity() {
                 }
                 else if (state == ViewPager2.SCROLL_STATE_IDLE) {
                     confirmSelection(); syncGlobeHost(pager.currentItem); updateHomeMapAnchor(); if (::globeStage.isInitialized) updatePrimaryPageMotion()
-                    pager.postOnAnimation { if (pager.scrollState == ViewPager2.SCROLL_STATE_IDLE && pager.currentItem == 0) { homeMetricsCoordinator.updateQualityStrip(); homeMetricsCoordinator.measureHomeRouteDownload() } }
+                    pager.postOnAnimation { if (pager.scrollState == ViewPager2.SCROLL_STATE_IDLE && pager.currentItem == 0) homeMetricsCoordinator.updateQualityStrip() }
                 }
             }
         })
         daytiMascot = DaytiMascotView(this)
+        daytiMascot.setDock(dock)
         tunnelConnectionCoordinator.onPhaseChanged = { phase, city ->
             val (label, tone) = when (phase) {
                 VpnPhase.CONNECTED -> "подключено" to "good"
@@ -508,10 +469,9 @@ class MainActivity : Activity() {
                 }
             }
             setOnClickListener {
-                homeMetricsCoordinator.cancelHomeRouteDownload()
-                homeMetricsCoordinator.homeSpeedAttemptAt = 0L
-                homeMetricsCoordinator.measureSelectedRoute(thenMeasureDownload = true)
-                if (::daytiMascot.isInitialized) daytiMascot.onMeasureStarted(this)
+                if (homeMetricsCoordinator.refreshHomeMeasurements(force = true) && ::daytiMascot.isInitialized) {
+                    daytiMascot.onMeasureStarted(this)
+                }
             }
         }
         if (::daytiMascot.isInitialized) {
@@ -547,7 +507,10 @@ class MainActivity : Activity() {
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             addView(root, FrameLayout.LayoutParams(-1, -1))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                setOnScrollChangeListener { _, _, _, _, _ -> updateHomeMapAnchor() }
+                setOnScrollChangeListener { _, _, _, _, _ ->
+                    updateHomeMapAnchor()
+                    if (::daytiMascot.isInitialized) daytiMascot.updatePlatformBounds()
+                }
             }
         }
         val homeContainer = FrameLayout(this).apply {
@@ -557,6 +520,7 @@ class MainActivity : Activity() {
             if (::daytiMascot.isInitialized) {
                 (daytiMascot.parent as? android.view.ViewGroup)?.removeView(daytiMascot)
                 addView(daytiMascot, FrameLayout.LayoutParams(-2, -2))
+                addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> daytiMascot.updatePlatformBounds() }
             }
         }
         return homeContainer
@@ -670,7 +634,7 @@ class MainActivity : Activity() {
 
     internal fun cancelAwgMeasurement(): Unit = awgMeasurementCoordinator.cancelAwgMeasurement()
 
-    internal fun requestRouteProbePermission(afterGrant: () -> Unit): Boolean = awgMeasurementCoordinator.requestRouteProbePermission(afterGrant)
+    internal fun requestRouteProbePermission(localBypass: Boolean = false, afterGrant: () -> Unit): Boolean = awgMeasurementCoordinator.requestRouteProbePermission(localBypass, afterGrant)
 
     internal fun updateTelegramIdentity(username: String?, avatar: Bitmap?): Unit = telegramIdentityBridge.updateTelegramIdentity(username, avatar)
 

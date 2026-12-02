@@ -113,7 +113,7 @@ class OpenFluxProfileTest {
         assertEquals(TunnelEngine.LIBBOX, routes.first().engine)
         assertEquals("автоподбор", routes.first().configTag)
         assertEquals("автоподбор", ProfileRoutes.selected(routeConfig))
-        assertTrue(routes.any { it.protocol == RouteProtocol.RU_DE })
+        assertTrue(routes.any { it.protocol == RouteProtocol.LOCAL })
     }
 
     @Test fun renewalRequiresSameSecretsContextAndCarrierRooms() {

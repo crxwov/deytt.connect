@@ -1,5 +1,15 @@
 # Third-party notices
 
+## Local DPI bypass
+
+- ByeDPI, hufrea, revision `e2684772fbda45f2ff4fc220922a010370534216`:
+  https://github.com/hufrea/byedpi . MIT license, sources and build instructions
+  are retained under `third_party/byedpi`; Android native build script is
+  `scripts/build-byedpi-native.ps1`.
+- Integration reference: romanvht/ByeByeDPI, revision
+  `e0061427e7d1fea14b4178c908c5f8c2d60d8b3f`,
+  https://github.com/romanvht/ByeByeDPI . No application code was copied.
+
 ## OpenFlux
 
 The Android transport adapter includes a source subset of OpenFlux pinned to

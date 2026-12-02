@@ -91,11 +91,11 @@ class ProfileRoutesTest {
         assertEquals(
             listOf(
                 RouteProtocol.AUTO,
+                RouteProtocol.LOCAL,
                 RouteProtocol.VLESS,
                 RouteProtocol.TROJAN,
                 RouteProtocol.HYSTERIA2,
                 RouteProtocol.TUIC,
-                RouteProtocol.RU_DE,
                 RouteProtocol.AWG15,
                 RouteProtocol.AWG31,
             ),

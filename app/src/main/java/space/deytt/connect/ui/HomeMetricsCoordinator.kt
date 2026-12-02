@@ -1,10 +1,8 @@
 package space.deytt.connect
 
 import android.content.Context
-import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.VpnService
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -35,10 +33,8 @@ internal class HomeMetricsCoordinator(
     private val showHomeMetricExplanation: (speed: Boolean) -> Unit = {},
     private val isTrafficExplanationShowing: () -> Boolean = { false },
     private val isHomeSelected: () -> Boolean = { true },
-    private val isPagerIdle: () -> Boolean = { true },
     private val isHomeConnectQueued: () -> Boolean = { false },
     private val isTemporaryAwgMeasurement: () -> Boolean = { false },
-    private val onRequestRouteProbePermission: ((Intent) -> Unit)? = null,
     private val onTrafficActiveChanged: ((Boolean) -> Unit)? = null,
     private val getAutoRouteKey: () -> String? = { null },
     private val getAutoOutboundTag: () -> String? = { null },
@@ -48,6 +44,8 @@ internal class HomeMetricsCoordinator(
         const val SELECTED_ROUTE_LATENCY_INTERVAL_MS = 5_000L
         const val MAP_TRAFFIC_SAMPLE_INTERVAL_MS = 420L
         const val MAP_TRAFFIC_GRACE_MS = 2_800L
+        private const val HOME_LATENCY_RETRY_MS = 60_000L
+        private const val HOME_DOWNLOAD_STARTUP_RETRY_MS = 250L
     }
 
     private fun dp(value: Int): Int = host.dp(value)
@@ -61,31 +59,30 @@ internal class HomeMetricsCoordinator(
 
     fun isQualityStripInitialized(): Boolean = ::latencyText.isInitialized && ::downloadText.isInitialized
 
-    val homePingSamples = mutableListOf<Long>()
-    var lastRouteLatency: Pair<HomeRouteMetricKey, Long>? = null
-    var homePingErrorKey: HomeRouteMetricKey? = null
-    var homePingBypassedKey: HomeRouteMetricKey? = null
-    var homeSpeedSample: Pair<HomeRouteMetricKey, Long>? = null
-    var homeSpeedProgress: Pair<HomeRouteMetricKey, Long>? = null
-    var homeSpeedError: String? = null
-    var homeSpeedErrorKey: HomeRouteMetricKey? = null
-    var homeSpeedBypassedKey: HomeRouteMetricKey? = null
-    var homeSpeedAttemptAt = 0L
+    private var latencyProgress: Long? = null
+    private var latencyError = false
+    private var connectionLatency: Long? = null
+    private var connectionSpeed: Long? = null
+    private var speedError: String? = null
+    private var pingBypassed = false
+    private var speedBypassed = false
+    private var latencyAttemptAt = 0L
+    private var speedAttemptAt = 0L
     var homeSpeedInFlight = false
+        private set
     var selectedRouteLatencyInFlight = false
+        private set
     var mapTrafficActive = false
         private set
 
     @Volatile var homeSpeedForeground = false
     @Volatile var homeSpeedOnHome = true
-    @Volatile var homeSpeedGeneration = 0
-    var latencyGeneration = 0
+    @Volatile private var homeSpeedGeneration = 0
+    private var latencyGeneration = 0
     var homeConnectionGeneration = 0L
-    var homeSpeedConnectedRouteId: String? = null
-    var pendingRouteProbeId: String? = null
-    var pendingRouteProbeMetricKey: HomeRouteMetricKey? = null
-    var pendingRouteProbeHasOutcome = false
-    var pendingRouteProbeAuthorization: (() -> Unit)? = null
+    private var connectionConfigurationGeneration = -1L
+    private var connectionConfiguration: String? = null
+    private var probeKey: HomeRouteMetricKey? = null
 
     val mapTrafficWindow = TrafficActivityWindow(MAP_TRAFFIC_GRACE_MS)
 
@@ -93,6 +90,8 @@ internal class HomeMetricsCoordinator(
     private val mapTrafficHandler = Handler(Looper.getMainLooper())
     private var selectedRouteLatencyFuture: java.util.concurrent.Future<*>? = null
     private var homeSpeedFuture: java.util.concurrent.Future<*>? = null
+    private var fingerprintSource: String? = null
+    private var cachedProfileFingerprint: String? = null
 
     val mapTrafficTick = object : Runnable {
         override fun run() {
@@ -105,18 +104,17 @@ internal class HomeMetricsCoordinator(
     val selectedRouteLatencyTick = object : Runnable {
         override fun run() {
             if (host.isFinishing || host.isDestroyed) return
-            if (isHomeSelected() && getCurrentPhase() == VpnPhase.CONNECTED &&
-                VpnService.prepare(host) == null && !RouteProbeClient.isRunning(host) && !homeSpeedInFlight) {
-                measureSelectedRoute()
-            }
-            if (!selectedRouteLatencyInFlight) measureHomeRouteDownload()
+            refreshHomeMeasurements()
             selectedRouteLatencyHandler.postDelayed(this, SELECTED_ROUTE_LATENCY_INTERVAL_MS)
         }
     }
 
     fun startMapTrafficTick() { mapTrafficHandler.removeCallbacks(mapTrafficTick); mapTrafficHandler.post(mapTrafficTick) }
     fun stopMapTrafficTick() { mapTrafficHandler.removeCallbacks(mapTrafficTick) }
-    fun startSelectedRouteLatencyTick() { selectedRouteLatencyHandler.removeCallbacks(selectedRouteLatencyTick); selectedRouteLatencyHandler.post(selectedRouteLatencyTick) }
+    private fun startSelectedRouteLatencyTick() {
+        selectedRouteLatencyHandler.removeCallbacks(selectedRouteLatencyTick)
+        selectedRouteLatencyHandler.postDelayed(selectedRouteLatencyTick, SELECTED_ROUTE_LATENCY_INTERVAL_MS)
+    }
     fun stopSelectedRouteLatencyTick() { selectedRouteLatencyHandler.removeCallbacks(selectedRouteLatencyTick) }
 
     fun buildQualityStrip(): View = LinearLayout(host).apply {
@@ -177,59 +175,94 @@ internal class HomeMetricsCoordinator(
                 else -> route?.let { "${it.countryCode.lowercase()}./${uiCopy(it.protocol.title).replace(" ", "")}" } ?: uiCopy(selected.title)
             }
         }
-        val metricKey = currentHomeRouteMetricKey(selected.id)
+        val metricKey = currentHomeRouteMetricKey(selected)
+        if (!connected || probeKey != metricKey) clearHomeMetricSamples()
+        val stored = metricKey?.takeUnless { connected }?.let { RouteQualityStore.read(host, it.routeId, it.configurationFingerprint) }
+        val fresh = metricKey?.takeUnless { connected }?.let { RouteQualityStore.read(host, it.routeId, it.configurationFingerprint, freshOnly = true) }
+        val probing = connected && metricKey != null && probeKey == metricKey
+        val liveLatency = latencyProgress.takeIf { probing && selectedRouteLatencyInFlight }
+        val latencyStale = stored?.latencyMillis != null && fresh?.latencyMillis == null && liveLatency == null
+        val speedStale = stored?.downloadBytesPerSecond != null && fresh?.downloadBytesPerSecond == null
+        val latency = liveLatency ?: connectionLatency.takeIf { probing } ?: stored?.latencyMillis
+        val speed = connectionSpeed.takeIf { probing } ?: stored?.downloadBytesPerSecond
         val speedNeedsLogin = HomeMetricPresentation.speedNeedsLogin(connected, metricKey)
-        val recentSpeed = HomeMetricPresentation.value(connected, metricKey, homeSpeedSample?.first, homeSpeedSample?.second)
-        val liveSpeed = HomeMetricPresentation.value(connected && homeSpeedInFlight, metricKey, homeSpeedProgress?.first, homeSpeedProgress?.second)
-        val speedError = HomeMetricPresentation.value(connected, metricKey, homeSpeedErrorKey, homeSpeedError)
-        val speedBypassed = HomeMetricPresentation.isCurrent(connected, metricKey, homeSpeedBypassedKey)
         val en = AppLanguage.current(host) == AppLanguage.EN
-        val latency = HomeMetricPresentation.value(connected, metricKey, lastRouteLatency?.first, lastRouteLatency?.second)?.takeIf(RouteProbeStatistics::isValidLatencyMillis)
-        val pingError = HomeMetricPresentation.isCurrent(connected, metricKey, homePingErrorKey)
-        val pingBypassed = HomeMetricPresentation.isCurrent(connected, metricKey, homePingBypassedKey)
-        downloadText.text = HomeMetricPresentation.speedLabel(liveSpeed ?: recentSpeed, speedBypassed, speedNeedsLogin, speedError != null, en)
-        latencyText.text = HomeMetricPresentation.latencyLabel(latency, pingBypassed, pingError, en)
+        val latencyLoading = probing && selectedRouteLatencyInFlight
+        val speedLoading = probing && homeSpeedInFlight
+        downloadText.text = HomeMetricPresentation.markStale(
+            HomeMetricPresentation.speedLabel(speed, speedBypassed, speedNeedsLogin, speedError != null, en),
+            speedStale && speed != null, en,
+        )
+        latencyText.text = HomeMetricPresentation.markStale(
+            HomeMetricPresentation.latencyLabel(latency, pingBypassed, latencyError, en),
+            latencyStale && latency != null, en,
+        )
         latencyText.setTextColor(when {
             pingBypassed -> DeyttUi.AMBER
-            pingError && latency == null -> DeyttUi.CORAL
-            connected && (selectedRouteLatencyInFlight || pendingRouteProbeId != null) -> DeyttUi.SKY
+            latencyStale -> DeyttUi.MUTED
+            latencyError && latency == null -> DeyttUi.CORAL
+            latencyLoading && latency == null -> DeyttUi.SKY
             latency != null -> DeyttUi.MINT
             else -> DeyttUi.MUTED
         })
-        val sampleSeconds = (RouteProxyProbe.HOME_DOWNLOAD_MILLIS + 500) / 1_000
+        downloadText.setTextColor(when {
+            speedStale -> DeyttUi.MUTED
+            speedError != null && speed == null -> DeyttUi.CORAL
+            else -> DeyttUi.TEXT
+        })
         downloadText.contentDescription = when {
             speedBypassed -> uiCopy("Скорость не измеряется: приложение исключено из VPN текущими настройками обхода")
-            speedNeedsLogin -> if (en) "Sign in to Telegram to measure speed. Tap for an explanation." else "Для замера скорости войдите через Telegram. Нажмите для объяснения."
-            liveSpeed != null -> if (en) "Measuring download speed: ${downloadText.text}" else "Идёт замер скорости: ${downloadText.text}"
-            recentSpeed != null -> if (en) "Download speed: ${downloadText.text}. Tap for an explanation." else "Скорость загрузки: ${downloadText.text}. Нажмите для объяснения."
-            speedError != null -> uiCopy(speedError)
-            connected -> if (en) "Download speed, $sampleSeconds second sample. Tap for an explanation." else "Скорость загрузки, проба $sampleSeconds с. Нажмите для объяснения."
+            speedNeedsLogin -> if (en) "Sign in to Telegram to measure speed" else "Для замера скорости войдите через Telegram"
+            speedError != null && speed == null -> speedError
+            speed != null && speedStale -> uiCopy("Последнее измерение скорости устарело")
+            speed != null -> if (en) "Download speed: " + downloadText.text else "Скорость загрузки: " + downloadText.text
+            speedLoading -> if (en) "Measuring download speed" else "Идёт замер скорости"
             else -> uiCopy("Скорость проверяется после подключения")
         }
         latencyText.contentDescription = when {
             pingBypassed -> uiCopy("HTTPS-отклик не проходит через VPN при текущих настройках обхода")
-            latency != null -> if (en) "Ping: $latency milliseconds. Tap for an explanation." else "Задержка: $latency миллисекунд. Нажмите для объяснения."
-            pingError -> uiCopy("Отклик: нет ответа через выбранный маршрут")
-            connected -> if (en) "Measuring ping. Tap for an explanation." else "Замер задержки. Нажмите для объяснения."
+            latency != null && latencyStale -> uiCopy("Последнее измерение HTTPS-отклика устарело")
+            latency != null -> if (en) "HTTPS response: $latency milliseconds" else "HTTPS-отклик: $latency миллисекунд"
+            latencyError -> uiCopy("Отклик: нет ответа через выбранный маршрут")
+            latencyLoading -> if (en) "Measuring HTTPS response" else "Идёт замер HTTPS-отклика"
             else -> uiCopy("Отклик проверяется после подключения")
         }
-        if (::pingValueProgress.isInitialized) pingValueProgress.setLoading(connected && (selectedRouteLatencyInFlight || pendingRouteProbeId != null))
-        if (::speedValueProgress.isInitialized) speedValueProgress.setLoading(connected && !speedNeedsLogin && (homeSpeedInFlight || (downloadText.text.toString() == "—" && homeSpeedAttemptAt == 0L && homeSpeedError == null)))
+        pingValueProgress.setLoading(latencyLoading)
+        speedValueProgress.setLoading(speedLoading)
         onQualityStripUpdated?.invoke()
     }
 
-    fun currentHomeRouteMetricKey(routeId: String): HomeRouteMetricKey? {
-        val route = getRouteCatalog().firstOrNull { it.id == routeId } ?: return null
-        val autoKey = getAutoRouteKey()
-        val autoOutbound = getAutoOutboundTag()
+    private fun currentHomeRouteMetricKey(selected: SelectedRoute): HomeRouteMetricKey? {
+        val routes = getRouteCatalog()
+        val auto = selected.protocol == RouteProtocol.AUTO
+        val connected = getCurrentPhase() == VpnPhase.CONNECTED
+        val route = if (auto && connected) {
+            ActiveRouteSelection.configuredAutoRoute(selected, getAutoOutboundTag(), routes, connected)
+        } else routes.firstOrNull { it.id == selected.id }
+        if (route == null || route.engine == TunnelEngine.LOCAL) return null
         return HomeRouteMetricKey(
             routeId = route.id,
             sessionToken = TelegramSessionStore.read(host),
             configTag = route.configTag,
-            activeAutoRouteKey = autoKey?.takeIf { route.protocol == RouteProtocol.AUTO },
-            activeAutoOutboundTag = autoOutbound?.takeIf { route.protocol == RouteProtocol.AUTO },
+            activeAutoRouteKey = getAutoRouteKey().takeIf { auto },
+            activeAutoOutboundTag = getAutoOutboundTag().takeIf { auto },
             connectionGeneration = homeConnectionGeneration,
+            configurationFingerprint = RouteQualityStore.configurationKey(host, route, currentProfileFingerprint()),
         )
+    }
+
+    private fun selectedRouteConfiguration(selected: SelectedRoute): String? =
+        getRouteCatalog().firstOrNull { it.id == selected.id }?.let {
+            RouteQualityStore.configurationKey(host, it, currentProfileFingerprint())
+        }
+
+    private fun currentProfileFingerprint(): String {
+        val configuration = getSubscriptionContent().orEmpty()
+        if (configuration !== fingerprintSource) {
+            fingerprintSource = configuration
+            cachedProfileFingerprint = RouteQualityStore.configurationFingerprint(configuration)
+        }
+        return cachedProfileFingerprint.orEmpty()
     }
 
     fun isHomeApplicationRoutedByTunnel(config: String): Boolean {
@@ -238,45 +271,44 @@ internal class HomeMetricsCoordinator(
     }
 
     fun clearHomeMetricSamples() {
+        if (probeKey == null) return
         cancelSelectedRouteLatency()
-        homePingSamples.clear()
-        lastRouteLatency = null
-        homePingErrorKey = null
-        homePingBypassedKey = null
-        homeSpeedSample = null
-        homeSpeedProgress = null
-        homeSpeedError = null
-        homeSpeedErrorKey = null
-        homeSpeedBypassedKey = null
-        homeSpeedConnectedRouteId = null
+        cancelHomeRouteDownload()
+        probeKey = null
+        latencyError = false
+        speedError = null
+        pingBypassed = false
+        speedBypassed = false
+        latencyAttemptAt = 0L
+        speedAttemptAt = 0L
+        connectionLatency = null
+        connectionSpeed = null
     }
 
     fun cancelHomeRouteDownload() {
-        if (homeSpeedInFlight) homeSpeedAttemptAt = 0L
+        if (homeSpeedInFlight) speedAttemptAt = 0L
         homeSpeedGeneration++
         homeSpeedFuture?.cancel(true)
         homeSpeedFuture = null
         homeSpeedInFlight = false
-        homeSpeedProgress = null
     }
 
     fun cancelSelectedRouteLatency() {
+        if (selectedRouteLatencyInFlight) latencyAttemptAt = 0L
         latencyGeneration++
         selectedRouteLatencyFuture?.cancel(true)
         selectedRouteLatencyFuture = null
         selectedRouteLatencyInFlight = false
+        latencyProgress = null
     }
 
     fun scheduleHomeMeasurements() {
-        val selected = getSelectedRoute()
-        homeSpeedConnectedRouteId = selected.id
-        homeSpeedAttemptAt = 0L
-        selectedRouteLatencyHandler.post {
-            if (homeSpeedForeground && homeSpeedOnHome) {
-                // Measure ping before download so throughput saturation does not inflate latency.
-                measureSelectedRoute(thenMeasureDownload = true)
-            }
+        if (getCurrentPhase() == VpnPhase.CONNECTED && connectionConfigurationGeneration != homeConnectionGeneration) {
+            connectionConfigurationGeneration = homeConnectionGeneration
+            connectionConfiguration = selectedRouteConfiguration(getSelectedRoute())
         }
+        refreshHomeMeasurements()
+        startSelectedRouteLatencyTick()
     }
 
     fun sampleMapTraffic() {
@@ -347,227 +379,129 @@ internal class HomeMetricsCoordinator(
         return panel
     }
 
-    fun measureSelectedRoute(thenMeasureDownload: Boolean = false) {
-        if (!::latencyText.isInitialized) return
-        if (RouteProbeClient.isRunning(host) || selectedRouteLatencyInFlight) return
-        if (!thenMeasureDownload && homeSpeedInFlight) return
-        if (isHomeConnectQueued() || isTemporaryAwgMeasurement() || getCurrentPhase() in setOf(VpnPhase.STARTING, VpnPhase.CHECKING, VpnPhase.STOPPING)) return
-        if (getCurrentPhase() != VpnPhase.CONNECTED) {
-            latencyText.contentDescription = uiCopy("HTTPS-отклик проверяется после подключения")
-            updateQualityStrip()
-            latencyText.text = uiCopy("Отклик: после подключения").substringAfter(": ")
-            return
-        }
-        val tunnelActive = ConnectVpnService.isRunning() || AwgTunnelController.isRunning()
-        if (!tunnelActive) {
-            latencyText.apply { contentDescription = uiCopy("HTTPS-отклик проверяется после подключения"); isEnabled = true; alpha = 1f }
-            updateQualityStrip()
-            latencyText.text = uiCopy("Отклик: после подключения").substringAfter(": ")
-            return
-        }
-        val generation = ++latencyGeneration
-        homePingSamples.clear()
+    fun refreshHomeMeasurements(force: Boolean = false): Boolean {
+        if (!isQualityStripInitialized() || !homeSpeedForeground || !homeSpeedOnHome ||
+            !isHomeSelected() || host.isFinishing || host.isDestroyed ||
+            getCurrentPhase() != VpnPhase.CONNECTED || isHomeConnectQueued() ||
+            isTemporaryAwgMeasurement() || RouteProbeClient.isRunning(host)
+        ) return false
         val selected = getSelectedRoute()
-        val config = getSubscriptionContent() ?: return
-        val route = getRouteCatalog().firstOrNull { it.id == selected.id } ?: return
-        val metricKey = currentHomeRouteMetricKey(selected.id) ?: return
+        val key = currentHomeRouteMetricKey(selected) ?: return false
+        if (connectionConfiguration != selectedRouteConfiguration(selected)) return false
+        val route = getRouteCatalog().firstOrNull { it.id == key.routeId } ?: return false
+        val config = getSubscriptionContent() ?: return false
+        if (!ConnectVpnService.isRunning() && !AwgTunnelController.isRunning()) return false
+        if (probeKey != key) {
+            clearHomeMetricSamples()
+            probeKey = key
+        }
+        val usesLibboxTun = route.engine == TunnelEngine.LIBBOX ||
+            (route.engine == TunnelEngine.AMNEZIAWG && ConnectVpnService.isRunning())
+        if (usesLibboxTun && !isHomeApplicationRoutedByTunnel(config)) {
+            cancelSelectedRouteLatency()
+            cancelHomeRouteDownload()
+            pingBypassed = true
+            speedBypassed = true
+            updateQualityStrip()
+            return false
+        }
+        pingBypassed = false
+        speedBypassed = false
+
+        val now = SystemClock.elapsedRealtime()
+        val measureLatency = HomeMetricPresentation.shouldRefresh(
+            connectionLatency != null, selectedRouteLatencyInFlight, force,
+            latencyAttemptAt, now, HOME_LATENCY_RETRY_MS,
+        )
+        val token = key.sessionToken?.takeIf(String::isNotBlank)
+        val measureSpeed = token != null && HomeMetricPresentation.shouldRefresh(
+            connectionSpeed != null, homeSpeedInFlight, force,
+            speedAttemptAt, now, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = false),
+        )
+
+        val ownsRoute = {
+            !host.isFinishing && !host.isDestroyed && getCurrentPhase() == VpnPhase.CONNECTED &&
+                currentHomeRouteMetricKey(getSelectedRoute()) == key && !isHomeConnectQueued() &&
+                !isTemporaryAwgMeasurement() && !RouteProbeClient.isRunning(host) &&
+                (!usesLibboxTun || isHomeApplicationRoutedByTunnel(config))
+        }
+        if (measureLatency) {
+            latencyAttemptAt = now
+            measureHomeResponse(key, ownsRoute)
+        }
+        token?.takeIf { measureSpeed }?.let { accessToken ->
+            speedAttemptAt = now
+            measureHomeSpeed(key, accessToken, ownsRoute)
+        }
+        if (measureLatency || measureSpeed) updateQualityStrip()
+        return measureLatency || measureSpeed
+    }
+
+    private fun measureHomeResponse(key: HomeRouteMetricKey, ownsRoute: () -> Boolean) {
+        val generation = ++latencyGeneration
+        val samples = mutableListOf<Long>()
         val method = RouteProbePreferences.method(host)
-        val previousLatency = lastRouteLatency?.takeIf {
-            getCurrentPhase() == VpnPhase.CONNECTED && it.first == metricKey && RouteProbeStatistics.isValidLatencyMillis(it.second)
-        }?.second
-        homePingErrorKey = null
-        homePingBypassedKey = null
-        latencyText.text = previousLatency?.let(::formatLatency) ?: "—"
-        updateQualityStrip()
-        if (tunnelActive) {
-            val usesLibboxTun = route.engine == TunnelEngine.LIBBOX ||
-                (route.engine == TunnelEngine.AMNEZIAWG && ConnectVpnService.isRunning())
-            val appBypassed = usesLibboxTun && !isHomeApplicationRoutedByTunnel(config)
-            if (route.id != selected.id || appBypassed) {
-                if (appBypassed) {
-                    homePingSamples.clear(); lastRouteLatency = null; homePingBypassedKey = metricKey; homePingErrorKey = null; updateQualityStrip()
-                }
-                latencyText.apply {
-                    text = uiCopy(if (appBypassed) "Отклик: в обход VPN" else "Отклик: отключите соединение").substringAfter(": ")
-                    isEnabled = true; alpha = 1f; setTextColor(DeyttUi.AMBER)
-                    contentDescription = if (appBypassed) uiCopy("HTTPS-отклик не проходит через VPN при текущих настройках обхода")
-                    else uiCopy("Чтобы проверить другой выход, сначала отключите текущее соединение")
-                }
-                return
-            }
-            if (route.engine == TunnelEngine.AMNEZIAWG && !ConnectVpnService.isRunning() && !AwgTunnelController.isRunning()) {
-                latencyText.apply {
-                    text = uiCopy("Отклик: подключите AmneziaWG").substringAfter(": ")
-                    isEnabled = true; alpha = 1f; setTextColor(DeyttUi.AMBER)
-                    contentDescription = uiCopy("Для HTTP-проверки подключите выбранный профиль AmneziaWG")
-                }
-                return
-            }
-            selectedRouteLatencyInFlight = true
-            updateQualityStrip()
-            selectedRouteLatencyFuture = LatencyExecutor.pool.submit {
-                val elapsed = runCatching {
-                    RouteProxyProbe.measureThroughSystemVpn(method) { _, sample ->
-                        if (sample != null && RouteProbeStatistics.isValidLatencyMillis(sample)) host.runOnUiThread {
-                            if (!HomeMetricPresentation.ownsRequest(generation, latencyGeneration) ||
-                                host.isFinishing || host.isDestroyed || getCurrentPhase() != VpnPhase.CONNECTED ||
-                                currentHomeRouteMetricKey(selected.id) != metricKey ||
-                                (usesLibboxTun && !isHomeApplicationRoutedByTunnel(config))
-                            ) return@runOnUiThread
-                            homePingSamples += sample
-                            if (lastRouteLatency?.first != metricKey) {
-                                lastRouteLatency = metricKey to sample; updateQualityStrip()
-                            }
-                        }
+        latencyError = false
+        connectionLatency = null
+        latencyProgress = null
+        selectedRouteLatencyInFlight = true
+        selectedRouteLatencyFuture = LatencyExecutor.pool.submit {
+            val result = runCatching {
+                RouteProxyProbe.measureThroughSystemVpn(method) { _, sample ->
+                    if (sample != null && RouteProbeStatistics.isValidLatencyMillis(sample)) host.runOnUiThread {
+                        if (generation != latencyGeneration || !selectedRouteLatencyInFlight || !ownsRoute()) return@runOnUiThread
+                        samples += sample
+                        latencyProgress = RouteProbeStatistics.medianLatencyMillis(samples)
+                        updateQualityStrip()
                     }
-                }.getOrNull()
-                host.runOnUiThread {
-                    if (!HomeMetricPresentation.ownsRequest(generation, latencyGeneration)) return@runOnUiThread
-                    selectedRouteLatencyInFlight = false; selectedRouteLatencyFuture = null
-                    if (host.isFinishing || host.isDestroyed) return@runOnUiThread
-                    if (currentHomeRouteMetricKey(selected.id) != metricKey) {
-                        latencyText.apply { isEnabled = true; alpha = 1f }; updateQualityStrip(); return@runOnUiThread
-                    }
-                    if (usesLibboxTun && !isHomeApplicationRoutedByTunnel(config)) {
-                        homePingSamples.clear(); lastRouteLatency = null; homePingBypassedKey = metricKey; homePingErrorKey = null
-                        latencyText.apply { isEnabled = true; alpha = 1f }; updateQualityStrip(); return@runOnUiThread
-                    }
-                    val validElapsed = elapsed?.takeIf(RouteProbeStatistics::isValidLatencyMillis)
-                    if (validElapsed != null) { lastRouteLatency = metricKey to validElapsed; homePingErrorKey = null }
-                    else { homePingErrorKey = metricKey }
-                    if (validElapsed != null && homePingSamples.isEmpty()) homePingSamples += validElapsed
-                    latencyText.apply {
-                        isEnabled = true; alpha = 1f
-                        setTextColor(if (validElapsed != null) DeyttUi.MINT else DeyttUi.CORAL)
-                        contentDescription = validElapsed?.let { uiCopy("HTTPS-отклик через активное соединение: ${it} миллисекунд") }
-                            ?: uiCopy("HTTPS-проверка через активное соединение не ответила вовремя")
-                    }
-                    updateQualityStrip()
-                    if (thenMeasureDownload) measureHomeRouteDownload()
                 }
-            }
-            return
-        }
-        if (route.engine == TunnelEngine.AMNEZIAWG) {
-            latencyText.apply {
-                text = uiCopy("Отклик: подключите AmneziaWG").substringAfter(": ")
-                isEnabled = true; alpha = 1f; setTextColor(DeyttUi.AMBER)
-                contentDescription = uiCopy("Для HTTP-проверки подключите выбранный профиль AmneziaWG")
-            }
-            return
-        }
-        if (route.engine == TunnelEngine.OPENFLUX) {
-            latencyText.apply { text = uiCopy("Отклик: после подключения").substringAfter(": "); isEnabled = true; alpha = 1f }
-            return
-        }
-        val vpnPermission = VpnService.prepare(host)
-        if (vpnPermission != null) {
-            latencyText.apply { text = "—"; isEnabled = true; alpha = 1f }
-            onRequestRouteProbePermission?.invoke(vpnPermission)
-            return
-        }
-        try {
-            pendingRouteProbeHasOutcome = false
-            pendingRouteProbeMetricKey = metricKey
-            homePingSamples.clear()
-            pendingRouteProbeId = RouteProbeClient.start(host, config, listOf(route.configTag), method, TelegramSessionStore.read(host), latencyOnly = true)
-            if (previousLatency == null) latencyText.text = "—"
-            latencyText.apply {
-                isEnabled = true; alpha = 1f; setTextColor(DeyttUi.SKY)
-                contentDescription = uiCopy("Проверяю выход тремя HTTPS-запросами методом ${method.wireValue}, общий тайм-аут 8 секунд")
-            }
-            updateQualityStrip()
-        } catch (_: Throwable) {
-            if (generation == latencyGeneration && !host.isFinishing && !host.isDestroyed) {
-                homePingErrorKey = metricKey
-                latencyText.apply {
-                    text = uiCopy("Отклик: ошибка").substringAfter(": "); isEnabled = true; alpha = 1f; setTextColor(DeyttUi.CORAL)
-                    contentDescription = uiCopy("Не удалось запустить проверку через прокси")
+            }.getOrNull()?.takeIf(RouteProbeStatistics::isValidLatencyMillis)
+            host.runOnUiThread {
+                if (generation != latencyGeneration) return@runOnUiThread
+                selectedRouteLatencyInFlight = false
+                selectedRouteLatencyFuture = null
+                latencyProgress = null
+                if (host.isFinishing || host.isDestroyed) return@runOnUiThread
+                if (ownsRoute()) {
+                    connectionLatency = result
+                    latencyError = result == null
+                    if (result != null) RouteQualityStore.writeLatency(host, key.routeId, result, key.configurationFingerprint)
                 }
                 updateQualityStrip()
             }
         }
     }
 
-    /** One bounded real throughput sample after connection, then at most once a minute on Home. */
-    fun measureHomeRouteDownload() {
-        if (!homeSpeedForeground || !homeSpeedOnHome || host.isFinishing || host.isDestroyed || homeSpeedInFlight) return
-        if (!isPagerIdle()) return
-        if (getCurrentPhase() != VpnPhase.CONNECTED || isHomeConnectQueued() || isTemporaryAwgMeasurement() || RouteProbeClient.isRunning(host)) return
-        val selected = getSelectedRoute()
-        if (homeSpeedConnectedRouteId == null) {
-            homeSpeedConnectedRouteId = selected.id
-        }
-        if (selected.id != homeSpeedConnectedRouteId) return
-        val now = SystemClock.elapsedRealtime()
-        val token = TelegramSessionStore.read(host) ?: return
-        val config = getSubscriptionContent() ?: return
-        val route = getRouteCatalog().firstOrNull { it.id == selected.id } ?: return
-        val metricKey = currentHomeRouteMetricKey(selected.id) ?: return
-        val retryDelay = HomeMetricPresentation.speedRefreshDelayMillis(
-            hasSample = homeSpeedSample?.first == metricKey,
-        )
-        if (homeSpeedAttemptAt > 0L && now - homeSpeedAttemptAt < retryDelay) return
-        val usesLibboxTun = route.engine == TunnelEngine.LIBBOX ||
-            (route.engine == TunnelEngine.AMNEZIAWG && ConnectVpnService.isRunning())
-        if (usesLibboxTun && !isHomeApplicationRoutedByTunnel(config)) {
-            homeSpeedSample = null; homeSpeedError = null; homeSpeedErrorKey = null; homeSpeedBypassedKey = metricKey
-            updateQualityStrip(); return
-        }
-        if (route.engine == TunnelEngine.LIBBOX && !ConnectVpnService.isRunning()) return
-        if (route.engine == TunnelEngine.AMNEZIAWG && !ConnectVpnService.isRunning() && !AwgTunnelController.isRunning()) return
-        homeSpeedAttemptAt = now
+    private fun measureHomeSpeed(key: HomeRouteMetricKey, token: String, ownsRoute: () -> Boolean) {
+        val generation = ++homeSpeedGeneration
         homeSpeedInFlight = true
-        homeSpeedProgress = null
-        homeSpeedError = null
-        homeSpeedErrorKey = metricKey
-        homeSpeedBypassedKey = null
-        val generation = homeSpeedGeneration
+        speedError = null
+        connectionSpeed = null
         val transferActive = {
             generation == homeSpeedGeneration && homeSpeedForeground && homeSpeedOnHome &&
-                !isTemporaryAwgMeasurement() && !RouteProbeClient.isRunning(host) && getCurrentPhase() == VpnPhase.CONNECTED &&
-                (if (route.engine == TunnelEngine.AMNEZIAWG) (ConnectVpnService.isRunning() || AwgTunnelController.isRunning()) else ConnectVpnService.isRunning())
+                (ConnectVpnService.isRunning() || AwgTunnelController.isRunning())
         }
-        val stillCurrent = {
-            transferActive() && SelectedRouteStore(host).read().id == selected.id &&
-                TelegramSessionStore.read(host) == token && currentHomeRouteMetricKey(selected.id) == metricKey &&
-                (!usesLibboxTun || isHomeApplicationRoutedByTunnel(config))
-        }
-        updateQualityStrip()
         homeSpeedFuture = LatencyExecutor.pool.submit {
             val result = runCatching {
-                RouteProxyProbe.measureSystemDownload(token, stillCurrent, sampleMillis = RouteProxyProbe.HOME_DOWNLOAD_MILLIS, transferActive = transferActive) { speed ->
-                    host.runOnUiThread {
-                        if (generation == homeSpeedGeneration && stillCurrent() && !host.isFinishing && !host.isDestroyed) {
-                            homeSpeedProgress = metricKey to speed
-                            updateQualityStrip()
-                        }
-                    }
-                }
+                RouteProxyProbe.measureSystemDownload(token, transferActive)
+            }.recoverCatching { failure ->
+                if (!transferActive() || Thread.currentThread().isInterrupted ||
+                    !RouteProbePresentation.shouldRetryHomeDownload(failure)) throw failure
+                Thread.sleep(HOME_DOWNLOAD_STARTUP_RETRY_MS)
+                if (!transferActive()) throw failure
+                RouteProxyProbe.measureSystemDownload(token, transferActive)
             }
             host.runOnUiThread {
                 if (generation != homeSpeedGeneration) return@runOnUiThread
-                homeSpeedInFlight = false; homeSpeedFuture = null; homeSpeedProgress = null
-                if (!stillCurrent() || host.isFinishing || host.isDestroyed) {
-                    if (!host.isFinishing && !host.isDestroyed && getCurrentPhase() == VpnPhase.CONNECTED &&
-                        SelectedRouteStore(host).read().id == selected.id &&
-                        currentHomeRouteMetricKey(selected.id) == metricKey && usesLibboxTun &&
-                        !isHomeApplicationRoutedByTunnel(config)
-                    ) {
-                        homeSpeedSample = null; homeSpeedError = null; homeSpeedErrorKey = null; homeSpeedBypassedKey = metricKey
-                    }
-                    homeSpeedAttemptAt = 0L
-                    if (!host.isFinishing && !host.isDestroyed) updateQualityStrip()
-                    return@runOnUiThread
-                }
-                result.getOrNull()?.takeIf { it > 0L }?.let { speed ->
-                    homeSpeedError = null; homeSpeedErrorKey = null; homeSpeedSample = metricKey to speed
-                    val latency = lastRouteLatency?.takeIf { it.first == metricKey }?.second
-                    if (latency != null) RouteQualityStore.write(host, RouteProbeSample(selected.id, latency, speed))
-                } ?: run {
-                    homeSpeedError = result.exceptionOrNull()?.let { RouteProbePresentation.failure(it, AppLanguage.current(host) == AppLanguage.EN) }
+                homeSpeedInFlight = false
+                homeSpeedFuture = null
+                if (host.isFinishing || host.isDestroyed) return@runOnUiThread
+                if (ownsRoute()) {
+                    val speed = result.getOrNull()?.takeIf { it > 0L }
+                    connectionSpeed = speed
+                    if (speed != null) RouteQualityStore.writeSpeed(host, key.routeId, speed, key.configurationFingerprint)
+                    else speedError = result.exceptionOrNull()?.let { RouteProbePresentation.failure(it, AppLanguage.current(host) == AppLanguage.EN) }
                         ?: uiCopy("Сервер скорости не передал данные")
-                    homeSpeedErrorKey = metricKey.takeIf { homeSpeedError != null }
                 }
                 updateQualityStrip()
             }
