@@ -25,7 +25,30 @@ public partial class MainWindow
     private IReadOnlyList<WindowsRoute> _routes { get => _routesViewModel.Routes; set => _routesViewModel.Routes = value; }
     private HashSet<string> _expandedRouteCountries { get => _routesViewModel.ExpandedCountries; set => _routesViewModel.ExpandedCountries = value; }
     private bool _routeExpansionInitialized { get => _routesViewModel.ExpansionInitialized; set => _routesViewModel.ExpansionInitialized = value; }
-    private IReadOnlyDictionary<string, WindowsRouteProbeResult> _routeProbeResults { get => _routesViewModel.ProbeResults; set => _routesViewModel.ProbeResults = value; }
+    private string? _routeProbePresentationConfiguration;
+    private IReadOnlyDictionary<string, WindowsRouteProbeResult> _routeProbeResults
+    {
+        get
+        {
+            var configuration = RouteMetricConfiguration();
+            if (_routeProbePresentationConfiguration != configuration)
+            {
+                var now = DateTimeOffset.UtcNow;
+                var results = new Dictionary<string, WindowsRouteProbeResult>(StringComparer.Ordinal);
+                foreach (var route in _routes)
+                    if (_routeMetricCache.Read(new(route.Tag, configuration), now) is { } cached)
+                        results[route.Tag] = cached;
+                _routesViewModel.ProbeResults = results;
+                _routeProbePresentationConfiguration = configuration;
+            }
+            return _routesViewModel.ProbeResults;
+        }
+        set
+        {
+            _routeProbePresentationConfiguration = RouteMetricConfiguration();
+            _routesViewModel.ProbeResults = value;
+        }
+    }
     private bool _routeProbeInProgress { get => _routesViewModel.ProbeInProgress; set => _routesViewModel.ProbeInProgress = value; }
     private bool _routeProbeCancelRequested { get => _routesViewModel.ProbeCancelRequested; set => _routesViewModel.ProbeCancelRequested = value; }
     private HashSet<string> _activeRouteProbeTags { get => _routesViewModel.ActiveProbeTags; set => _routesViewModel.ActiveProbeTags = value; }

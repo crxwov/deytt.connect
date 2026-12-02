@@ -135,11 +135,27 @@ internal static class PipeServer
         ServiceSnapshot result;
         switch (request.Command)
         {
+            case WindowsPipeCommand.StartLocalBypass:
+            case WindowsPipeCommand.ProbeLocalBypass:
+                result = await engine.StartLocalAsync(request.Method ?? LocalBypass.DefaultStrategy,
+                    request.Command == WindowsPipeCommand.ProbeLocalBypass, cancellationToken).ConfigureAwait(false);
+                break;
+            case WindowsPipeCommand.CancelLocalBypass:
+                result = engine.CancelLocal();
+                break;
+            case WindowsPipeCommand.LocalBypassProgress:
+                result = engine.LocalProgress();
+                break;
             case WindowsPipeCommand.Status:
                 result = engine.Snapshot;
                 break;
             case WindowsPipeCommand.MeasureTunnelLatency:
-                result = await engine.MeasureTunnelLatencyAsync(cancellationToken).ConfigureAwait(false);
+                result = await engine.MeasureConnectedRouteAsync(null, cancellationToken).ConfigureAwait(false);
+                break;
+            case WindowsPipeCommand.MeasureTunnelSpeed:
+                if (!EngineController.CanMeasureSpeedToken(request.Token))
+                    throw new JsonException("Invalid speed measurement token.");
+                result = await engine.MeasureConnectedRouteAsync(request.Token, cancellationToken).ConfigureAwait(false);
                 break;
             case WindowsPipeCommand.Disconnect:
                 result = await engine.StopAsync().ConfigureAwait(false);
@@ -177,7 +193,7 @@ internal static class PipeServer
                 probe.RouteTag, probe.LatencyMilliseconds, probe.BytesPerSecond, probe.Error,
                 probe.Stage, probe.Attempt, probe.BytesReceived, probe.TotalBytes)).ToArray(),
             result.HealthCheckedAt, result.ActiveRouteTag, result.TunnelLatencyMilliseconds,
-            result.TunnelLatencyError);
+            result.TunnelLatencyError, result.LocalResults);
         var responsePayload = WindowsPipeProtocol.SerializeResponse(response);
         await WindowsPipeProtocol.WriteFrameAsync(pipe, responsePayload, WindowsPipeProtocol.MaximumResponseBytes,
             cancellationToken).ConfigureAwait(false);

@@ -18,12 +18,12 @@ internal sealed class ActiveRouteTelemetry : IDisposable
 
     private sealed record Outbound(string Type, IReadOnlySet<string> Members);
 
-    private ActiveRouteTelemetry(string runtimeProfile, string selectedTag, int port, string secret)
+    private ActiveRouteTelemetry(string runtimeProfile, string selectedTag, int port, string secret, string? engineTag)
     {
         using var document = JsonDocument.Parse(runtimeProfile);
         _outbounds = ReadOutbounds(document.RootElement);
         _selectedTag = selectedTag;
-        _engineTag = document.RootElement.GetProperty("route").GetProperty("final").GetString()!;
+        _engineTag = engineTag ?? document.RootElement.GetProperty("route").GetProperty("final").GetString()!;
         _http = new HttpClient(new SocketsHttpHandler
         {
             UseProxy = false,
@@ -37,7 +37,8 @@ internal sealed class ActiveRouteTelemetry : IDisposable
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
     }
 
-    public static (string Profile, ActiveRouteTelemetry Telemetry) Create(string runtimeProfile, string selectedTag)
+    public static (string Profile, ActiveRouteTelemetry Telemetry) Create(string runtimeProfile, string selectedTag,
+        string? engineTag = null)
     {
         // The engine binds the released ephemeral port. A bind collision causes its normal
         // verified startup to fail; the client never connects to another engine's API without this secret.
@@ -66,7 +67,7 @@ internal sealed class ActiveRouteTelemetry : IDisposable
             },
         };
         var profile = root.ToJsonString();
-        return (profile, new ActiveRouteTelemetry(profile, selectedTag, port, secret));
+        return (profile, new ActiveRouteTelemetry(profile, selectedTag, port, secret, engineTag));
     }
 
     public async Task<string?> ReadActiveRouteTagAsync(CancellationToken cancellationToken)
@@ -147,7 +148,7 @@ internal sealed class ActiveRouteTelemetry : IDisposable
                 explicitRoute ??= tag;
             if (outbound.Type is not ("selector" or "urltest"))
             {
-                if (outbound.Type is not ("vless" or "trojan" or "hysteria2" or "tuic" or "wireguard" or "awg"))
+                if (outbound.Type is not ("vless" or "trojan" or "hysteria2" or "tuic" or "anytls" or "wireguard" or "awg"))
                     return null;
                 if (explicitRoute is not null)
                     return explicitRoute;
@@ -181,7 +182,7 @@ internal sealed class ActiveRouteTelemetry : IDisposable
             if (!visited.Add(tag) || !outbounds.TryGetValue(tag, out var outbound))
                 return null;
             if (outbound.Type is not ("selector" or "urltest"))
-                return outbound.Type is "vless" or "trojan" or "hysteria2" or "tuic" or "wireguard" or "awg"
+                return outbound.Type is "vless" or "trojan" or "hysteria2" or "tuic" or "anytls" or "wireguard" or "awg"
                     ? tag : null;
             if (!proxies.TryGetProperty(tag, out var group) || group.ValueKind != JsonValueKind.Object ||
                 !group.TryGetProperty("now", out var now) || now.ValueKind != JsonValueKind.String ||
@@ -209,7 +210,7 @@ internal sealed class ActiveRouteTelemetry : IDisposable
         var parts = tag.Split(':');
         return parts.Length == 3 && parts[0] == "route" &&
             parts[1] is "NL" or "DE" or "RU" or "FI" or "IT" &&
-            parts[2] is "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC";
+            parts[2] is "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC" or "ANYTLS";
     }
 
     private static Dictionary<string, Outbound> ReadOutbounds(JsonElement root)

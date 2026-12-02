@@ -9,6 +9,24 @@ namespace DeyttConnect.Windows.Tests;
 public sealed class WindowsRouteCatalogTests
 {
     [Fact]
+    public void AnyTlsIsListedAndItsSelectionCanBeRestored()
+    {
+        const string tag = "route:IT:ANYTLS";
+        using var profile = JsonDocument.Parse("""
+            {"inbounds":[{"type":"tun","address":["172.19.0.1/30"]}],"outbounds":[
+                {"type":"urltest","tag":"автоподбор","outbounds":["route:IT:ANYTLS"]},
+                {"type":"anytls","tag":"route:IT:ANYTLS"}
+            ],"route":{"final":"автоподбор","rules":[{"protocol":"dns","action":"hijack-dns"}]}}
+            """);
+        var routes = WindowsRouteCatalog.Parse(profile.RootElement);
+        var route = Assert.Single(routes, route => route.Tag == tag);
+
+        Assert.Equal("[⚡]  it • anytls (speed)", WindowsRouteCatalog.FormatRouteTitle(route));
+        Assert.Equal("direct route", WindowsRouteCatalog.FormatRouteDetail(route, english: true));
+        Assert.True(WindowsPreferencesStore.IsKnownRoute(tag));
+    }
+
+    [Fact]
     public void TrialRoutesAreSeparateSelectableDirectRoutes()
     {
         using var profile = JsonDocument.Parse("""
@@ -51,7 +69,7 @@ public sealed class WindowsRouteCatalogTests
         using var profile = JsonDocument.Parse(source);
         var routes = WindowsRouteCatalog.Parse(profile.RootElement);
 
-        Assert.Equal(new[] { "auto", "route:DE:VLESS", "route:DE:TUIC", "route:IT:VLESS" }, routes.Select(route => route.Id));
+        Assert.Equal(new[] { "auto", "local:zapret", "route:DE:VLESS", "route:DE:TUIC", "route:IT:VLESS" }, routes.Select(route => route.Id));
         var deVless = Assert.Single(routes, route => route.Id == "route:DE:VLESS");
         Assert.Equal("reality", deVless.Detail);
         var italy = Assert.Single(routes, route => route.CountryCode == "IT");
@@ -122,7 +140,7 @@ public sealed class WindowsRouteCatalogTests
         using var profile = JsonDocument.Parse(source);
         var routes = WindowsRouteCatalog.Parse(profile.RootElement);
 
-        Assert.Equal(21, routes.Count);
+        Assert.Equal(22, routes.Count);
     }
 
     [Fact]
@@ -317,7 +335,7 @@ public sealed class WindowsRouteCatalogTests
     }
 
     [Fact]
-    public void AwgCatalogExcludesLegacyGenerationEvenWhenCachedProfileIsProvided()
+    public void AwgCatalogShowsBothGenerationsWithStableProtocolLabels()
     {
         const string source = """
             {
@@ -354,10 +372,12 @@ public sealed class WindowsRouteCatalogTests
 
         var routes = WindowsRouteCatalog.Parse(profile.RootElement, awgProfiles);
 
-        Assert.DoesNotContain(routes, route => route.Id == "awg15:aXQ" || route.Protocol == "AWG15");
+        var legacy = Assert.Single(routes, route => route.Id == "awg15:aXQ");
+        Assert.Equal("it • amneziawg 1.5", WindowsRouteCatalog.FormatRouteTitle(legacy));
         var current = Assert.Single(routes, route => route.Id == "awg31:aXQ");
         Assert.Equal(("AWG31", "amneziawg 3.1", "IT"), (current.Protocol, current.ProtocolName, current.CountryCode));
         Assert.Equal("италия 3.1", current.ProfileName);
+        Assert.Equal("it • amneziawg 3.1", WindowsRouteCatalog.FormatRouteTitle(current));
     }
 }
 

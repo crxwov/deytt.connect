@@ -16,6 +16,7 @@
     <AssemblyName>DeyttConnect.Windows.Service</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="..\..\third_party\flowseal\**\*" Link="local-bypass\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="..\DeyttConnect.Protocol\DeyttConnect.Protocol.csproj" />
     <Compile Include="..\DeyttConnect.Shared\WindowsAwgProfileParser.cs" Link="Shared\WindowsAwgProfileParser.cs" />
     <Content Include="..\..\.toolchain\libxray-v26.10.21\windows\xray.exe" Condition="('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))) or $(RuntimeIdentifier.StartsWith('win'))"

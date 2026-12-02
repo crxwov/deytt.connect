@@ -17,6 +17,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="..\..\third_party\flowseal\**\*" Link="local-bypass\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="..\DeyttConnect.Windows.Service\RouteLatencyProbe.cs" Link="Shared\RouteLatencyProbe.cs" />
     <Folder Include="Models\" />
     <Content Include="Assets\deyttconnect.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

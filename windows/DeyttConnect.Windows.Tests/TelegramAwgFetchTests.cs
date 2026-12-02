@@ -12,7 +12,7 @@ public sealed class TelegramAwgFetchTests
     private static readonly string ValidConfig = $"[Interface]\nPrivateKey = {Convert.ToBase64String(new byte[32])}\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = {Convert.ToBase64String(Enumerable.Repeat((byte)1, 32).ToArray())}\nAllowedIPs = 0.0.0.0/0\nEndpoint = vpn.example.test:51820\n";
 
     [Fact]
-    public async Task WindowsFetchRequestsOnlyAwg31()
+    public async Task WindowsFetchRequestsBothAwgGenerations()
     {
         var formats = new ConcurrentBag<string?>();
         using var client = CreateClient((request, _) =>
@@ -21,9 +21,25 @@ public sealed class TelegramAwgFetchTests
             return Task.FromResult(AwgResponse(ValidConfig));
         });
         var profiles = await new TelegramApiClient(client).FetchAwgProfilesAsync(SubscriptionUri, SessionToken);
-        Assert.Single(profiles);
-        Assert.All(formats, format => Assert.Equal("amneziawg31", format));
-        Assert.All(profiles, profile => Assert.Equal("31", profile.Generation));
+        Assert.Equal(new[] { "amneziawg", "amneziawg31" }, formats.Order());
+        Assert.Equal(new[] { "15", "31" }, profiles.Select(profile => profile.Generation));
+    }
+
+    [Fact]
+    public async Task OnlyTheSameSubscriptionKeepsProfilesDuringTemporaryFailure()
+    {
+        var status = HttpStatusCode.OK;
+        using var client = CreateClient((_, _) => Task.FromResult(status == HttpStatusCode.OK
+            ? AwgResponse(ValidConfig) : new HttpResponseMessage(status)));
+        var api = new TelegramApiClient(client);
+        Assert.Equal(2, (await api.FetchAwgProfilesAsync(SubscriptionUri, SessionToken)).Count);
+
+        status = HttpStatusCode.ServiceUnavailable;
+        Assert.Equal(2, (await api.FetchAwgProfilesAsync(SubscriptionUri, SessionToken)).Count);
+        Assert.Empty(await api.FetchAwgProfilesAsync(SubscriptionUri, SessionToken + "-other"));
+
+        status = HttpStatusCode.NotFound;
+        Assert.Empty(await api.FetchAwgProfilesAsync(SubscriptionUri, SessionToken));
     }
 
     [Fact]

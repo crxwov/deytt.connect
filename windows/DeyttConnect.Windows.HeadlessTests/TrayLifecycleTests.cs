@@ -222,7 +222,8 @@ public sealed class TrayLifecycleTests
             Dispatcher.UIThread.RunJobs();
             var quitting = window.ExitForVerifiedUpdateAsync(() => installer.Task);
             var version = Get<long>(window, "_vpnOperationVersion");
-            await (Task)Invoke(window, "ToggleVpnAsync")!;
+            await (Task)Invoke(window, "ToggleVpnAsync", false)!;
+            await (Task)Invoke(window, "ToggleVpnAsync", true)!;
             await (Task)Invoke(window, "CancelVpnConnectionAsync")!;
             await (Task)Invoke(window, "SwitchTrayRouteAsync", Bypass)!;
             Invoke(window, "SelectRoute", Bypass.Id);

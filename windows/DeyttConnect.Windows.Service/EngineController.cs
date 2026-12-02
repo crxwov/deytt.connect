@@ -21,9 +21,10 @@ internal sealed record ServiceSnapshot(string State, string Detail,
     DateTimeOffset? HealthCheckedAt = null,
     string? ActiveRouteTag = null,
     long? TunnelLatencyMilliseconds = null,
-    string? TunnelLatencyError = null);
+    string? TunnelLatencyError = null,
+    IReadOnlyList<LocalStrategyResult>? LocalResults = null);
 
-internal sealed class EngineController
+internal sealed partial class EngineController
 {
     private const int MaximumProfileBytes = 2 * 1024 * 1024;
     private const int MaximumAwgProfileBytes = 512 * 1024;
@@ -43,6 +44,7 @@ internal sealed class EngineController
     private CancellationTokenSource? _probeCancellation;
     private TunnelHealthMonitorLifetime? _healthMonitor;
     private ActiveRouteTelemetry? _activeRouteTelemetry;
+    private ProbeRouteEndpoint? _connectedProbe;
     private string? _profilePath;
     private string? _xrayProfilePath;
     private string? _routeTag;
@@ -80,74 +82,69 @@ internal sealed class EngineController
                 ProbeResults: _probeProgress.Values.Take(32).ToArray());
     }
 
-    public async Task<ServiceSnapshot> MeasureTunnelLatencyAsync(CancellationToken cancellationToken)
+    public async Task<ServiceSnapshot> MeasureConnectedRouteAsync(string? speedToken, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        Process? process;
-        string tunInterfaceName;
-        IReadOnlyList<string>? tunAddresses;
-        IReadOnlyDictionary<string, IPAddress[]>? canaryAddresses;
+        ServiceSnapshot connection;
+        ProbeRouteEndpoint probe;
+        CancellationToken connectionToken;
+        ActiveRouteTelemetry? telemetry;
         try
         {
-            process = _engine;
-            tunAddresses = _tunAddresses;
-            tunInterfaceName = _tunInterfaceName;
-            canaryAddresses = _canaryAddresses;
-            if (Snapshot.State != "connected" || process is null || process.HasExited || tunAddresses is null ||
-                canaryAddresses is null)
-                return Snapshot with
-                {
-                    TunnelLatencyMilliseconds = null,
-                    TunnelLatencyError = Snapshot.State == "connected" ? "Проверка VPN недоступна." : null,
-                };
+            connection = Snapshot with { TunnelLatencyMilliseconds = null, TunnelLatencyError = null };
+            if (connection.State != "connected" || _engine is not { HasExited: false } ||
+                _connectedProbe is not { } currentProbe || _verification is not { } verification)
+                return connection;
+            probe = currentProbe;
+            connectionToken = verification.Token;
+            telemetry = _activeRouteTelemetry;
         }
         finally { _gate.Release(); }
 
-        RouteLatencyProbeResult result;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, connectionToken);
+        using var http = new HttpClient(RouteProxyTransport.CreateHandler(probe)) { Timeout = TimeSpan.FromSeconds(4) };
+        var routeTag = connection.ActiveRouteTag ?? probe.RouteTag;
+        var verifyAutomaticRoute = telemetry is not null && routeTag != probe.RouteTag;
+        var result = connection;
         try
         {
-            var tunnelInterface = FindTunInterface(tunAddresses, tunInterfaceName)
-                ?? throw new InvalidOperationException("The configured TUN address is unavailable.");
-            var targets = TunnelCanaries.Select(canary => new Uri(canary.Url)).ToArray();
-            var expectedStatuses = TunnelCanaries.ToDictionary(canary => new Uri(canary.Url),
-                canary => canary.ExpectedStatus ?? HttpStatusCode.OK);
-            using var http = CreateTunnelHttpClient(tunnelInterface,
-                RouteLatencyProbe.ProductionTimeouts.Overall, canaryAddresses);
-            result = await RouteLatencyProbe.MeasureAsync(http, cancellationToken,
-                timeouts: RouteLatencyProbe.ProductionTimeouts,
-                targets: targets,
-                expectedStatuses: expectedStatuses).ConfigureAwait(false);
-            if (result.LatencyMilliseconds is null)
+            if (verifyAutomaticRoute && await telemetry!.ReadActiveRouteTagAsync(lifetime.Token).ConfigureAwait(false) != routeTag)
+                return connection;
+            if (speedToken is null)
             {
-                try
+                var measurement = await RouteLatencyProbe.MeasureAsync(http, lifetime.Token).ConfigureAwait(false);
+                result = connection with
                 {
-                    var fallbackLatency = await VerifyHttpsThroughTunAsync(tunnelInterface,
-                        TimeSpan.FromSeconds(3), cancellationToken, canaryAddresses).ConfigureAwait(false);
-                    if (fallbackLatency > 0)
-                        result = new RouteLatencyProbeResult(fallbackLatency, null);
-                }
-                catch { }
+                    TunnelLatencyMilliseconds = measurement.LatencyMilliseconds,
+                    TunnelLatencyError = measurement.Failure,
+                };
             }
+            else
+            {
+                var sample = await MeasureDownloadWithClientAsync(http, speedToken, lifetime.Token, (_, _, _) => { },
+                    TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(3.5)).ConfigureAwait(false);
+                result = connection with { ProbeResults = [new(routeTag, null, sample.BytesPerSecond, sample.Error)] };
+            }
+            if (verifyAutomaticRoute && await telemetry!.ReadActiveRouteTagAsync(lifetime.Token).ConfigureAwait(false) != routeTag)
+                return connection;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception error)
+        catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException or
+            JsonException or ObjectDisposedException)
         {
-            result = new RouteLatencyProbeResult(null, SummarizeTunnelFailure("HTTPS", error));
+            result = speedToken is null
+                ? connection with { TunnelLatencyError = "Нет ответа через VPN." }
+                : connection with { ProbeResults = [new(routeTag, null, null, "Сервер скорости недоступен.")] };
         }
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (ReferenceEquals(_engine, process) && !process.HasExited && Snapshot.State == "connected")
-            {
-                SetSnapshot(Snapshot with
-                {
-                    TunnelLatencyMilliseconds = result.LatencyMilliseconds,
-                    TunnelLatencyError = result.Failure,
-                    HealthCheckedAt = DateTimeOffset.UtcNow,
-                });
-            }
-            return Snapshot;
+            var current = Snapshot;
+            return ReferenceEquals(_connectedProbe, probe) && _engine is { HasExited: false } &&
+                current.State == "connected" && current.ConnectedAt == connection.ConnectedAt &&
+                (current.ActiveRouteTag ?? probe.RouteTag) == routeTag
+                ? result : current with { TunnelLatencyMilliseconds = null, TunnelLatencyError = null };
         }
         finally { _gate.Release(); }
     }
@@ -158,10 +155,13 @@ internal sealed class EngineController
         IReadOnlyList<string>? customBypassProcesses = null,
         string? splitTunnelMode = null)
     {
+        var generation = CancelLocalOperation();
+        CancelProbe();
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var preparing = false;
         try
         {
+            if (generation != Volatile.Read(ref _localGeneration)) return Snapshot;
             StopCore();
             _tunStartupCollisionRetries = 0;
             if (System.Text.Encoding.UTF8.GetByteCount(profile) is <= 0 or > MaximumProfileBytes)
@@ -230,7 +230,11 @@ internal sealed class EngineController
                 SetError("Не найдено ядро VPN. Переустановите приложение.");
                 return;
             }
-            (runtimeProfile, _activeRouteTelemetry) = ActiveRouteTelemetry.Create(runtimeProfile, routeTag);
+            var probe = CreateProbeEndpoint(routeTag, $"deytt-connected-probe-{Guid.NewGuid():N}", awgConfig);
+            var measurementOutbound = awgConfig is null ? routeTag : TunnelProfileBuilder.AwgEndpointTag(routeTag);
+            runtimeProfile = TunnelProfileBuilder.AddConnectedProbe(runtimeProfile, probe, measurementOutbound);
+            _connectedProbe = probe;
+            (runtimeProfile, _activeRouteTelemetry) = ActiveRouteTelemetry.Create(runtimeProfile, routeTag, measurementOutbound);
             _tunInterfaceName = PrimaryTunInterfaceName;
             if (OperatingSystem.IsWindows())
                 (runtimeProfile, _tunInterfaceName) = WithFreshTunInterface(runtimeProfile);
@@ -316,11 +320,14 @@ internal sealed class EngineController
         IReadOnlyDictionary<string, string> awgProfiles, string method, string token,
         CancellationToken cancellationToken)
     {
+        var generation = Volatile.Read(ref _localGeneration);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var probeRequestInitialized = false;
         var probeProfileWritten = false;
         try
         {
+            if (generation != Volatile.Read(ref _localGeneration))
+                return ProbeError("проверка отменена сменой режима");
             if (Snapshot.State is "connected" or "starting" or "checking" ||
                 _engine is { HasExited: false })
                 return ProbeError("Сначала отключите VPN для проверки маршрутов.");
@@ -564,6 +571,8 @@ internal sealed class EngineController
 
     public async Task<ServiceSnapshot> StopAsync()
     {
+        CancelLocalOperation();
+        CancelProbe();
         try { await (_verification?.CancelAsync() ?? Task.CompletedTask).ConfigureAwait(false); }
         catch (ObjectDisposedException) { }
         await _gate.WaitAsync().ConfigureAwait(false);
@@ -573,6 +582,7 @@ internal sealed class EngineController
             SetSnapshot(new ServiceSnapshot("disconnected", "VPN выключен"));
             return Snapshot;
         }
+        catch (LocalProcessStopException) { return Snapshot; }
         finally
         {
             _gate.Release();
@@ -860,18 +870,19 @@ internal sealed class EngineController
             async token =>
             {
                 using var http = CreateTunnelHttpClient(tunnelInterface, timeout, resolvedAddresses);
-                var started = Stopwatch.GetTimestamp();
-                using var request = new HttpRequestMessage(HttpMethod.Get, canary.Url);
-                using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
-                    .ConfigureAwait(false);
-                var accepted = canary.ExpectedStatus is { } expected
-                    ? response.StatusCode == expected
-                    : response.IsSuccessStatusCode;
-                return accepted
-                    ? (long)Math.Max(1, Stopwatch.GetElapsedTime(started).TotalMilliseconds)
-                    : null;
+                return await FetchCanaryLatencyAsync(http, canary.Url, canary.ExpectedStatus, token).ConfigureAwait(false);
             }).ToArray();
         return await FirstSuccessfulCanaryAsync(probes, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<long?> FetchCanaryLatencyAsync(HttpClient client, string url,
+        HttpStatusCode? expectedStatus, CancellationToken token)
+    {
+        var started = Stopwatch.GetTimestamp();
+        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token)
+            .ConfigureAwait(false);
+        var accepted = expectedStatus is { } expected ? response.StatusCode == expected : response.IsSuccessStatusCode;
+        return accepted ? (long)Math.Max(1, Stopwatch.GetElapsedTime(started).TotalMilliseconds) : null;
     }
 
     internal static async Task<long> FirstSuccessfulCanaryAsync(
@@ -1753,17 +1764,15 @@ internal sealed class EngineController
 
         var endpoints = new List<ProbeRouteEndpoint>(routeTags.Count);
         for (var index = 0; index < routeTags.Count; index++)
-        {
-            var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-
-            var entropy = Guid.NewGuid().ToString("N");
-            endpoints.Add(new ProbeRouteEndpoint(routeTags[index], $"deytt-probe-{index}", port,
-                $"d{entropy[..14]}", entropy, awgProfiles.GetValueOrDefault(routeTags[index])));
-        }
+            endpoints.Add(CreateProbeEndpoint(routeTags[index], $"deytt-probe-{index}",
+                awgProfiles.GetValueOrDefault(routeTags[index])));
         return endpoints;
+    }
+
+    private static ProbeRouteEndpoint CreateProbeEndpoint(string routeTag, string inboundTag, string? awgConfig)
+    {
+        var entropy = Guid.NewGuid().ToString("N");
+        return new(routeTag, inboundTag, AllocateLoopbackPort(), $"d{entropy[..14]}", entropy, awgConfig);
     }
 
     internal static bool CanMeasureSpeedToken(string? token) =>
@@ -2139,7 +2148,7 @@ internal sealed class EngineController
         }
 
         diagnostic = System.Text.RegularExpressions.Regex.Replace(diagnostic,
-            @"(?i)\b(?:https?|socks5?|vless|trojan|hysteria2?)://[^\s<>]+", "[URL скрыт]");
+            @"(?i)\b(?:https?|socks5?|vless|trojan|hysteria2?|anytls)://[^\s<>]+", "[URL скрыт]");
         diagnostic = System.Text.RegularExpressions.Regex.Replace(diagnostic,
             @"(?i)(?<prefix>[""']?(?:password|passwd|username|user|token|secret|private[_-]?key|public[_-]?key|preshared[_-]?key|uuid|short[_-]?id|client[_-]?id|psk|alter[_-]?id|authorization)[""']?\s*[:=]\s*[""']?)[^,""'\s;}]+",
             "${prefix}[скрыто]");
@@ -2359,11 +2368,17 @@ internal sealed class EngineController
 
     private void StopCore()
     {
+        if (!StopLocalProcess())
+        {
+            SetLocalStopFailure();
+            throw new LocalProcessStopException();
+        }
         _healthMonitor?.Stop();
         _healthMonitor?.Dispose();
         _healthMonitor = null;
         _activeRouteTelemetry?.Dispose();
         _activeRouteTelemetry = null;
+        _connectedProbe = null;
         SetSnapshot(Snapshot with
         {
             ActiveRouteTag = null,

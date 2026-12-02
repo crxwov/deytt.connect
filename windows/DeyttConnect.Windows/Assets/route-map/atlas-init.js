@@ -225,10 +225,17 @@
     const protocol = root.querySelector("#" + prefix + "protocol");
     const subtitle = root.querySelector("#" + prefix + "route-subtitle");
     const countryCode = (state.countryCode || "").toLowerCase();
-    const isAuto = !countryCode || countryCode === "auto";
+    const rawProto = (state.protocol || "").toLowerCase().replace(/^\.\//, "");
+    const isLocalBypass = countryCode === "local" || rawProto === "zapret" || state.country === "запрет" || state.country === "zapret";
+    const isAuto = !isLocalBypass && (!countryCode || countryCode === "auto");
 
     if (flag) {
-      if (isAuto) {
+      if (isLocalBypass) {
+        const shieldStroke = state.statusTone === "good" ? "#34D399" : "#38BDF8";
+        flag.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="${shieldStroke}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/><path d="M9.5 12.5l1.7 1.7 3.3-3.7"/></svg>`;
+        flag.dataset.country = "local";
+        flag.classList.remove("is-generic");
+      } else if (isAuto) {
         flag.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><circle cx="12" cy="12" r="9.5" stroke="#38BDF8" stroke-width="1.8"/><circle cx="12" cy="12" r="5" stroke="#38BDF8" stroke-width="1.4" opacity="0.6"/><circle cx="12" cy="12" r="2" fill="#38BDF8"/></svg>';
         flag.dataset.country = "auto";
         flag.classList.remove("is-generic");
@@ -244,12 +251,25 @@
           flag.textContent = "✦";
         }
       }
-      flag.setAttribute("aria-label", isAuto ? "auto" : (state.countryCode || ""));
+      flag.setAttribute("aria-label", isLocalBypass ? "zapret" : isAuto ? "auto" : (state.countryCode || ""));
     }
 
-    let rawProto = (state.protocol || "").toLowerCase().replace(/^\.\//, "");
-
-    if (isAuto) {
+    if (isLocalBypass) {
+      if (city) city.textContent = state.country || (language === "en" ? "zapret" : "запрет");
+      if (country) {
+        country.textContent = "";
+        country.hidden = true;
+      }
+      if (protocol) {
+        protocol.textContent = "./zapret";
+        protocol.hidden = false;
+      }
+      if (subtitle) {
+        subtitle.hidden = false;
+        const baseCity = state.city || (language === "en" ? "local dpi bypass · keeps ip" : "локальный обход dpi · без смены ip");
+        subtitle.textContent = state.measurementLabel ? `${baseCity} · ${state.measurementLabel}` : baseCity;
+      }
+    } else if (isAuto) {
       const subText = (state.city && state.city.toLowerCase() !== "auto-select")
         ? state.city
         : (language === "en" ? "picks the fastest european exit" : "выбирает самый быстрый европейский выход");
@@ -362,51 +382,55 @@
       el.textContent = language === "en" ? "connected" : "подключено";
     });
     syncUptimeTimer(state.statusTone === "good" ? state.connectedAtUnixMs : null);
-    const isMeasuring = state.measuring === true || state.latency === "…" || state.speed === "…";
     // Значение важнее статуса подключения: измеренные данные остаются на экране
     // до перезамера, спиннер — только когда измерять ещё нечего.
     const hasLatencyValue = state.latency != null && state.latency !== "" && state.latency !== "—" && state.latency !== "…";
     const hasSpeedValue = state.speed != null && state.speed !== "" && state.speed !== "—" && state.speed !== "…";
     const latencyUnit = root.querySelector("#home-latency-unit");
     if (latency) {
+      latency.setAttribute("aria-busy", String(state.latency === "…"));
+      latency.title = state.latencyError || "";
       if (hasLatencyValue) {
         latency.classList.remove("is-empty");
         latency.textContent = state.latency + " " + (language === "en" ? "ms" : "мс");
         if (latencyUnit) latencyUnit.hidden = true;
-      } else if (state.latency === "…" || isMeasuring) {
+      } else if (state.latency === "…") {
         latency.classList.add("is-empty");
         latency.innerHTML = getSpokeSpinnerSvg(24);
         if (latencyUnit) latencyUnit.hidden = true;
       } else {
         latency.classList.remove("is-empty");
-        latency.textContent = "—";
+        latency.textContent = state.latencyError || "—";
         if (latencyUnit) latencyUnit.hidden = true;
       }
     }
     const speedUnit = root.querySelector("#home-speed-unit");
     if (speed) {
+      speed.setAttribute("aria-busy", String(state.speed === "…"));
+      speed.title = state.speedError || "";
       if (hasSpeedValue) {
         speed.classList.remove("is-empty");
         speed.textContent = state.speed + " " + (language === "en" ? "Mbps" : "мбит/с");
         if (speedUnit) speedUnit.hidden = true;
-      } else if (state.speed === "…" || isMeasuring) {
+      } else if (state.speed === "…") {
         speed.classList.add("is-empty");
         speed.innerHTML = getSpokeSpinnerSvg(24);
         if (speedUnit) speedUnit.hidden = true;
       } else {
         speed.classList.remove("is-empty");
-        speed.textContent = "—";
+        speed.textContent = state.speedError || "—";
         if (speedUnit) speedUnit.hidden = true;
       }
     }
     const homeRouteSubtitle = root.querySelector("#home-route-subtitle");
     const isAutoRoute = state.country === "автоподбор" || state.country === "auto-select" || state.country === "auto";
+    const isZapretRoute = state.protocol === "./zapret" || state.country === "запрет" || state.country === "zapret";
     if (homeRouteSubtitle && (!isAutoRoute || state.statusTone === "error")) {
       if (state.message) homeRouteSubtitle.textContent = state.message;
-      else if (state.statusTone === "good") homeRouteSubtitle.textContent = language === "en" ? "secure tunnel active" : "защищенный туннель активен";
+      else if (state.statusTone === "good" && !isZapretRoute) homeRouteSubtitle.textContent = language === "en" ? "secure tunnel active" : "защищенный туннель активен";
     }
-    root.querySelector("#compact-latency").textContent = (hasLatencyValue ? state.latency + " " + (language === "en" ? "ms" : "мс") : "—");
-    root.querySelector("#compact-speed").textContent = (hasSpeedValue ? state.speed + " " + (language === "en" ? "mbit/s" : "мбит/с") : "—");
+    root.querySelector("#compact-latency").textContent = (hasLatencyValue ? state.latency + " " + (language === "en" ? "ms" : "мс") : state.latencyError || "—");
+    root.querySelector("#compact-speed").textContent = (hasSpeedValue ? state.speed + " " + (language === "en" ? "mbit/s" : "мбит/с") : state.speedError || "—");
     latencyMetric.dataset.tone = state.latencyTone || "normal";
     speedMetric.dataset.tone = state.speedTone || "normal";
     if (note) {

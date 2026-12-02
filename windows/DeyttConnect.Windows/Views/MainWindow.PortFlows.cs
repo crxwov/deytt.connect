@@ -273,7 +273,7 @@ public partial class MainWindow
 
         var countryRoutes = _routes.Where(route =>
                 route.CountryCode == countryCode &&
-                route.Protocol is "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC" or "AWG31")
+                route.Protocol is "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC" or "ANYTLS" or "AWG15" or "AWG31")
             .OrderBy(route => route.Protocol switch
             {
                 "LTE" => 0,
@@ -281,7 +281,7 @@ public partial class MainWindow
                 "TROJAN" => 2,
                 "HYSTERIA2" => 3,
                 "TUIC" => 4,
-                "AWG31" => 4,
+                "AWG15" or "AWG31" => 4,
                 _ => 4,
             })
             .ToArray();

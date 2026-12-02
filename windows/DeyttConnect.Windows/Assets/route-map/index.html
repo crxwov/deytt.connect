@@ -2330,6 +2330,242 @@
       .st-input { flex-basis: 100%; }
     }
 
+    /* Strategy finder */
+    .ls-dialog {
+      inline-size: min(660px, calc(100vw - 24px));
+      max-block-size: min(560px, calc(100dvh - 24px));
+      margin: auto;
+      padding: 0;
+      overflow: hidden;
+      border: 1px solid var(--line-hover);
+      border-radius: var(--radius-panel);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+    }
+    html[data-app-theme="legacy"] .ls-dialog {
+      --surface: #101010;
+      --surface-raised: #171717;
+      --surface-interactive: #202020;
+      --line: #2a2a2a;
+      --line-hover: #474747;
+      --text: #f5f5f5;
+      --text-muted: #a0a0a0;
+    }
+    .ls-dialog[open] {
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      overscroll-behavior: contain;
+    }
+    .ls-dialog::backdrop {
+      background: rgb(0 0 0 / 65%);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+    .ls-header, .ls-status-row, .ls-footer, .ls-strategy {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ls-header, .ls-status-row { justify-content: space-between; }
+    .ls-header { padding: 14px 16px 8px; }
+    .ls-title { font-size: 20px; font-weight: 650; line-height: 1.2; }
+    .ls-note { margin-block-start: 4px; color: var(--text-muted); font-size: 12px; }
+    .ls-status { padding: 4px 16px 12px; }
+    .ls-status-row { min-block-size: 20px; }
+    #ls-status-count {
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    #ls-status-percent { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ls-status-meta { display: flex; align-items: center; gap: 8px; }
+    .ls-progress-track {
+      display: block;
+      inline-size: 100%;
+      block-size: 4px;
+      margin-block-start: 6px;
+      border: 0;
+      border-radius: var(--radius-pill);
+      overflow: clip;
+      appearance: none;
+      background: var(--line);
+    }
+    .ls-progress-track::-webkit-progress-bar { background: transparent; }
+    .ls-progress-track::-webkit-progress-value { background: var(--text-muted); transition: width 180ms ease-out; }
+    .ls-progress-track::-moz-progress-bar { background: var(--text-muted); transition: width 180ms ease-out; }
+    .ls-list {
+      min-block-size: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+      scroll-padding-block-start: 32px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--line-hover) transparent;
+    }
+    .ls-table, .ls-diagnostic-table {
+      inline-size: 100%;
+      table-layout: fixed;
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+    .ls-table { min-inline-size: 336px; }
+    .ls-table col:nth-child(1) { width: 34%; }
+    .ls-table col:nth-child(2) { width: 15%; }
+    .ls-table col:nth-child(3), .ls-table col:nth-child(4) { width: 18%; }
+    .ls-table > thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+    }
+    .ls-table > thead th,
+    .ls-table > tbody > .ls-row > :is(th, td) {
+      height: 40px;
+      padding: 4px 6px;
+      border-block-end: 1px solid var(--line);
+      text-align: center;
+    }
+    .ls-table > thead th {
+      height: 38px;
+      background: var(--surface-raised);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .ls-service-heading { display: grid; justify-items: center; gap: 1px; line-height: 1; }
+    .ls-service-heading svg { display: block; inline-size: 13px; block-size: 13px; }
+    .ls-table > thead th:first-child,
+    .ls-table > tbody > .ls-row > th {
+      padding-inline-start: 12px;
+      text-align: start;
+    }
+    .ls-table > tbody > .ls-row > td {
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .ls-table > tbody > .ls-row > td[data-state="ok"] { color: var(--accent-mint); font-weight: 600; }
+    .ls-table > tbody > .ls-row > td[data-state="failed"] { color: var(--text-muted); }
+    .ls-table > tbody > .ls-row > td[data-state="unsupported"] { color: var(--text-muted); }
+    .ls-row.is-selected > * {
+      background: var(--surface-interactive);
+      border-block-start: 1px solid var(--line-hover);
+      border-block-end: 1px solid var(--line-hover);
+    }
+    .ls-table > tbody > .ls-row.is-selected > th {
+      border-inline-start: 1px solid var(--line-hover);
+      padding-inline-start: 11px;
+    }
+    .ls-table > tbody > .ls-row.is-selected > td:last-child { border-inline-end: 1px solid var(--line-hover); }
+    .ls-status-spinner {
+      display: inline-block;
+      inline-size: 10px;
+      block-size: 10px;
+      border: 1px solid var(--text-muted);
+      border-block-start-color: transparent;
+      border-radius: 50%;
+      vertical-align: -1px;
+      animation: ls-spin 700ms linear infinite;
+    }
+    @keyframes ls-spin { to { transform: rotate(1turn); } }
+    @media (prefers-reduced-motion: reduce) {
+      .ls-status-spinner { animation: none; border-block-start-color: var(--text-muted); }
+      .ls-progress-track::-webkit-progress-value,
+      .ls-progress-track::-moz-progress-bar { transition: none; }
+    }
+    .ls-strategy { gap: 4px; }
+    .ls-row-note {
+      flex: 0 1 auto;
+      max-inline-size: 34px;
+      overflow: hidden;
+      color: var(--text-muted);
+      font-size: 10px;
+      font-weight: 500;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ls-dialog button {
+      min-block-size: 32px;
+      padding: 0 10px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    .ls-dialog button:hover:not(:disabled) { background: var(--surface-raised); }
+    .ls-dialog :is(button, .ls-list):focus-visible {
+      outline: 2px solid var(--text-muted);
+      outline-offset: -2px;
+    }
+    .ls-dialog button:disabled { opacity: .48; cursor: default; }
+    .ls-strategy button:first-child {
+      min-inline-size: 0;
+      flex: 1 1 auto;
+      padding-inline: 3px;
+      font-weight: 650;
+      text-align: start;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+    .ls-dialog :is(.ls-close, .ls-expand) {
+      flex: 0 0 auto;
+      min-inline-size: 28px;
+      padding: 0 4px;
+    }
+    .ls-dialog .ls-close { font-size: 20px; }
+    .ls-expand { margin-inline-start: auto; }
+    .ls-expand::before {
+      content: "";
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border: solid currentColor;
+      border-width: 0 1px 1px 0;
+      rotate: 45deg;
+      vertical-align: 2px;
+    }
+    .ls-expand[aria-expanded="true"]::before { rotate: 225deg; vertical-align: -2px; }
+    .ls-detail-row > td { padding: 8px 12px; background: var(--surface-raised); }
+    .ls-diagnostic-table th,
+    .ls-diagnostic-table td {
+      padding: 5px 2px;
+      border-block-end: 1px solid var(--line);
+      text-align: center;
+      font-size: 11px;
+      font-weight: 400;
+      overflow-wrap: anywhere;
+    }
+    .ls-diagnostic-table thead th { color: var(--text-muted); }
+    .ls-diagnostic-table th:first-child { width: 36%; text-align: start; }
+    .ls-diagnostic-table td { font-variant-numeric: tabular-nums; }
+    .ls-footer {
+      justify-content: flex-start;
+      flex-wrap: nowrap;
+      padding: 10px 16px;
+      border-block-start: 1px solid var(--line);
+    }
+    .ls-dialog .ls-footer button {
+      min-block-size: 44px;
+      border-color: var(--line-hover);
+      background: var(--surface-raised);
+    }
+    #ls-btn-stop { margin-inline-end: auto; }
+    .ls-dialog .ls-footer button:hover:not(:disabled) { background: var(--surface-interactive); }
+    .ls-dialog .ls-footer .ls-btn-primary {
+      border-color: var(--text);
+      background: var(--text);
+      color: var(--surface);
+      font-weight: 650;
+    }
+    .ls-dialog .ls-footer .ls-btn-primary:hover:not(:disabled) { opacity: .82; }
+    .ls-dialog .ls-footer .ls-btn-primary:focus-visible { outline-color: var(--surface); }
+    @media (forced-colors: active) {
+      .ls-progress-track { appearance: auto; }
+      .ls-table > tbody > .ls-row.is-selected > th { border-inline-start-color: Highlight; }
+    }
+
     .qr-preview-box {
       width: 200px;
       height: 200px;
@@ -2406,6 +2642,8 @@
     .country-name { font-size: 15px; }
     .country-flag-icon { font-size: 22px; }
     .proto-list { gap: 7px; padding: 10px 12px 14px; }
+    button.proto-row { width: 100%; font: inherit; color: inherit; text-align: start; }
+    button.proto-row[hidden] { display: none !important; }
     .proto-row { min-height: 56px; box-sizing: border-box; padding: 9px 12px; border-radius: 16px; }
 
     /* Profile hierarchy follows the mobile account flow while keeping desktop columns. */
@@ -4330,7 +4568,7 @@
     #map-point-form { border-top: 1px solid var(--text-muted); padding-top: 12px; }
     #map-point-query { color: var(--text); background: var(--surface-raised); border: 1px solid var(--text-muted); font: inherit; }
     #map-point-form :is(small, output) { color: var(--text-muted); }
-  </style>
+</style>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -4444,6 +4682,7 @@
               <span data-action-label>подключиться</span>
               <span class="action-dots" aria-hidden="true"><i></i><i></i><i></i></span>
             </button>
+            <p id="home-error" class="home-error panel-copy" role="status" hidden></p>
             <div id="home-uptime" class="home-uptime panel-copy" hidden>
               <span class="home-uptime__dot" aria-hidden="true"></span>
               <span id="home-uptime-label">в сети</span>
@@ -4566,6 +4805,26 @@
           <button class="btn-select-route is-selected" data-action-route="ru-de" type="button">выбрано</button>
         </div>
 
+        <!-- Карточка 3: запрет (локальный обход dpi) -->
+        <div class="liquid-glass-card quick-select-card" data-route-key="local:zapret" id="card-route-zapret" role="button" tabindex="0">
+          <div class="routes-refresh-left">
+            <div class="quick-select-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/>
+                <path d="M9.5 12.5l1.7 1.7 3.3-3.7"/>
+              </svg>
+            </div>
+            <div class="quick-select-info">
+              <strong class="quick-select-title">запрет</strong>
+              <span class="quick-select-sub">локальный обход dpi · без смены ip</span>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn-select-route" id="btn-local-strategies" type="button">стратегии</button>
+            <button class="btn-select-route" data-action-route="local:zapret" type="button">выбрать</button>
+          </div>
+        </div>
+
         <!-- Секция: страны -->
         <span class="routes-section-label">страны</span>
         <div id="probe-hint" class="routes-section-label" hidden style="color:#F0B851; text-transform:none; letter-spacing:0; margin-top:4px;"></div>
@@ -4634,10 +4893,28 @@
                   </div>
                   <span class="proto-selected-mark">выбрано</span>
                 </div>
+                <button type="button" class="proto-row" data-route-key="nl-anytls" data-route-tag="route:NL:ANYTLS" hidden data-action-route="nl-anytls">
+                  <span class="proto-icon-box" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="#74D8E8" d="M12,1 L22,6 V13 L18,20 L12,23 L6,20 L2,13 V6 Z M12,4 L5,8 V12 L8,17 L12,20 L16,17 L19,12 V8 Z M8,9 H16 V12 H13.5 V17 H10.5 V12 H8 Z"/></svg></span>
+                  <span class="proto-info">
+                    <span class="proto-title">nl • anytls</span>
+                    <span class="proto-detail">tls</span>
+                    <span class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span style="opacity:0.4;">·</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></span>
+                  </span>
+                  <span class="proto-selected-mark">выбрано</span>
+                </button>
+                <button type="button" class="proto-row" data-route-key="nl-awg15" data-action-route="nl-awg15" hidden>
+                  <span class="proto-icon-box" aria-hidden="true"><svg viewBox="0 0 568 568" width="18" height="18" fill="#E9F1FC"><path d="M472.8,24.2c-4.1,5.6 -9.5,14.9 -12.9,22.8 -2.9,6.6 -8.2,16.3 -16.3,29.8 -4.8,8 -14.3,8.9 -20.7,2.1 -2.6,-2.8 -8.9,-18.2 -8.9,-21.8 0,-7.2 -11,-8.5 -23,-2.7 -9.5,4.6 -12.6,4.6 -27,-0.5 -22.2,-7.8 -37.2,-11.8 -52,-13.9 -3.9,-0.6 -10.2,-1.5 -14,-2 -17.1,-2.4 -71,-0.1 -85,3.7 -12.1,3.3 -37.4,15.4 -54.9,26.3 -11.1,6.9 -13.4,8 -17.3,8 -4.5,0 -4.7,0.1 -12.2,9 -7.3,8.5 -16.2,16.8 -17.1,15.9 -0.2,-0.3 -0.9,-3.6 -1.5,-7.4 -2.3,-15.1 -12,-40.1 -20.3,-52.5 -1.8,-2.6 -3.7,-5.5 -4.3,-6.5 -1.6,-2.9 -3.2,-1 -5.4,6.4 -2.2,7.2 -2.5,16.5 -2.1,72.9 0.2,22.8 0,23.5 -10.7,37.1 -15.5,19.6 -29.9,54.7 -32.7,79.6 -0.8,7.1 -2.4,21.8 -3.7,32.5 -3.6,31.1 -3.5,35.3 1.4,53 1.1,4.1 3.1,11.4 4.4,16.1 1.2,4.8 4.4,13.3 7,19 2.5,5.7 5.9,13.6 7.4,17.5 12.3,30.9 53.6,76.9 79.9,89.1 23.9,11 29.5,15.2 34.1,25.4 1.4,2.9 4,8.3 5.8,11.9 1.9,3.6 6.7,14.3 10.8,23.8 18.9,44 22.8,45.4 29.8,11.1 7.3,-36.1 12.4,-39.7 49.9,-35.4 14.5,1.6 16.1,1.6 30.2,0 36.7,-4.1 35.8,-4.5 42.5,16.5 1.6,5.2 3,11.1 3,13.2s1.2,6.8 2.7,10.5c9.1,23.2 19,22.8 26.9,-0.9 1.5,-4.6 3.5,-9.4 4.4,-10.8s4.5,-8.1 7.9,-15c3.3,-6.9 7.8,-14.6 9.9,-17.2 16.9,-21.2 46.1,-47.9 73.6,-67.3 6.5,-4.6 17.5,-17.5 21.3,-24.9 1.4,-2.8 5.6,-9.7 9.3,-15.3 7.6,-11.4 12.1,-23.6 16.5,-44.6 1.4,-7.1 4,-15.3 6.4,-20.7 8.8,-19.7 11.5,-41.1 6.7,-51.6 -5.8,-12.5 -9.5,-53.5 -6.6,-71.9 2.1,-13.3 2.8,-25.5 1.9,-29.1 -1.1,-3.7 -9.1,-8.4 -14.4,-8.4 -8.9,0 -23.5,-15.2 -23.5,-24.4 0,-0.8 -2.2,-5.8 -5,-11 -5.6,-10.7 -5.8,-12.1 -3,-23.5 4.9,-19.7 8.3,-73 4.8,-75.9 -1.3,-1 -1.9,-0.7 -4,2M305.3,85.5c15.4,1.2 29.5,5.6 47.1,14.6 9.5,5 20.1,8.9 24.1,8.9 4.2,0 35.9,20.9 38,25.1 1.9,3.6 1.9,7.6 0,13 -0.9,2.4 -1.3,5.4 -1,6.6s0,4.4 -0.6,7c-2.5,11.2 -4,21.7 -4.9,35.8 -0.6,8.2 -1.9,20.2 -3.1,26.5 -1.1,6.3 -2.6,16.2 -3.3,22 -1.7,13.4 -4.1,25.4 -7,35.5 -4.2,14.1 -7.4,26.9 -8,31.5 -0.4,2.5 -2,9.9 -3.5,16.5 -1.6,6.6 -3.5,16.3 -4.1,21.5 -2.7,21.7 -10.3,50.7 -16.5,63 -5.4,10.5 -8.8,14 -11.4,11.6 -2.3,-2.1 -8.1,-16.2 -8.1,-19.8 0,-1.3 -1.2,-5 -2.6,-8.3s-3.6,-9.8 -4.8,-14.5c-1.3,-4.7 -3.2,-10.3 -4.3,-12.5s-2.4,-5.1 -2.8,-6.5 -2.5,-6.3 -4.7,-10.9c-5.7,-12.2 -8.5,-21.6 -9.3,-30.6 -0.8,-9.7 -1.8,-13.7 -5.6,-23.8 -1.6,-4.3 -3.6,-12.2 -4.4,-17.5s-2.2,-14.4 -3.1,-20.2c-1.7,-12.1 -2.5,-15.3 -6.4,-27 -3.6,-10.8 -8.2,-25.5 -11,-34.6 -3.6,-12.1 -4,-12.2 -8.9,-0.3 -5.7,14.1 -12.9,36.3 -14.6,45.2 -2.9,15.6 -8.1,40.7 -10.5,50.7 -1,4.1 -2.6,11.5 -3.5,16.5 -0.9,4.9 -3.2,12.8 -5.1,17.5 -5.4,12.9 -7.3,18 -9.4,24 -9.8,29.2 -25.8,73.1 -27.6,75.8 -2.4,3.7 -7.1,2.7 -11,-2.5 -4.5,-5.9 -7.6,-14.7 -13.9,-39.3 -3,-11.8 -6.6,-25.6 -8,-30.5 -4.8,-16.8 -10.5,-38.9 -15,-58.5 -2.4,-10.7 -5.2,-22.4 -6.1,-26 -1.6,-6.7 -4.5,-19.2 -8.8,-38.5 -1.4,-6.1 -3.2,-15.5 -4.1,-21s-2.2,-12.9 -3,-16.5 -1.9,-10.1 -2.5,-14.5 -2,-11.2 -3.1,-15.2c-1.1,-3.9 -2.4,-10.2 -3,-14 -0.5,-3.7 -1.2,-8.2 -1.5,-10 -1.6,-8.9 29.9,-30.1 58.6,-39.6 37.3,-12.2 56.4,-15.9 83.7,-16.1 11.7,-0.1 21.6,-0.5 22,-1 0.4,-0.4 2.8,-0.5 5.3,-0.2s7.5,0.8 11.3,1.1m146.9,111.2c22.3,23 22.4,98.5 0.3,144.8 -2.9,6 -6.2,13.9 -7.4,17.3 -8.3,24.4 -39.3,60.8 -44.6,52.2 -0.7,-1.1 4,-17.4 5.9,-20.5 2.2,-3.5 5.2,-17.2 6.1,-27.5 0.8,-9.2 3,-20.1 6.1,-30 1.3,-4.1 2.6,-9.5 3,-12s2.2,-10.2 4,-17.2 4,-17.8 4.8,-24 2.2,-14.6 3.1,-18.7c1.5,-7.1 2.4,-12.1 6,-35.6 0.8,-5.5 2.4,-12.7 3.5,-15.9 1.1,-3.3 2,-8.3 2,-11.1 0,-8.1 0.9,-8.3 7.2,-1.8m-361.5,3.8c4.9,8.5 8.8,18.1 12.8,31 4.9,16.2 7.7,23.9 11,30.5 5.6,11 11.7,32.9 16.4,58.5 1.1,6 2.9,15.3 4.1,20.5 3.8,17.3 3,56.1 -1.2,61.6 -7.8,9.9 -33,-7.3 -47.1,-32.1 -1.9,-3.3 -5.5,-9.4 -8,-13.5 -5.1,-8.2 -14.5,-30 -18.4,-42.5 -4.3,-13.7 -1.7,-66.3 4,-82C68.9,219.9 83.6,193 86,193c0.3,0 2.4,3.4 4.7,7.5m191,108.1c1.2,3.2 3.1,9.5 4.2,13.9s3.5,13.2 5.2,19.5c1.8,6.3 3.5,14.2 3.9,17.5 0.5,3.3 1.7,9.1 2.8,13 3.6,12.4 10.3,35.8 12.2,43 7.6,27.7 -17.3,46.3 -52.2,39 -4,-0.9 -8.3,-1.3 -9.6,-1 -3,0.7 -8.1,-2.4 -11.6,-7l-2.7,-3.5 4,-8.6c2.2,-4.7 4.5,-11.3 5.2,-14.7 0.6,-3.4 1.9,-8.2 2.9,-10.7 2.3,-6 6.2,-20.6 9.5,-36 6.4,-29.5 9.3,-40.2 14.3,-51.6 1.7,-3.8 3.7,-9.2 4.6,-11.9 0.9,-2.8 1.9,-5.6 2.1,-6.3 0.9,-2.6 3,-0.5 5.2,5.4"/></svg></span>
+                  <span class="proto-info">
+                    <span class="proto-title">nl • amneziawg 1.5</span>
+                    <span class="proto-detail">прямой маршрут</span>
+                    <span class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></span>
+                  </span>
+                  <span class="proto-selected-mark">выбрано</span>
+                </button>
                 <div class="proto-row" data-route-key="nl-awg" data-route-tag="route:NL:AWG" data-action-route="nl-awg" role="button" tabindex="0">
                   <div class="proto-icon-box"><svg viewBox="0 0 568 568" width="18" height="18" fill="#FB7185"><path d="M472.8,24.2c-4.1,5.6 -9.5,14.9 -12.9,22.8 -2.9,6.6 -8.2,16.3 -16.3,29.8 -4.8,8 -14.3,8.9 -20.7,2.1 -2.6,-2.8 -8.9,-18.2 -8.9,-21.8 0,-7.2 -11,-8.5 -23,-2.7 -9.5,4.6 -12.6,4.6 -27,-0.5 -22.2,-7.8 -37.2,-11.8 -52,-13.9 -3.9,-0.6 -10.2,-1.5 -14,-2 -17.1,-2.4 -71,-0.1 -85,3.7 -12.1,3.3 -37.4,15.4 -54.9,26.3 -11.1,6.9 -13.4,8 -17.3,8 -4.5,0 -4.7,0.1 -12.2,9 -7.3,8.5 -16.2,16.8 -17.1,15.9 -0.2,-0.3 -0.9,-3.6 -1.5,-7.4 -2.3,-15.1 -12,-40.1 -20.3,-52.5 -1.8,-2.6 -3.7,-5.5 -4.3,-6.5 -1.6,-2.9 -3.2,-1 -5.4,6.4 -2.2,7.2 -2.5,16.5 -2.1,72.9 0.2,22.8 0,23.5 -10.7,37.1 -15.5,19.6 -29.9,54.7 -32.7,79.6 -0.8,7.1 -2.4,21.8 -3.7,32.5 -3.6,31.1 -3.5,35.3 1.4,53 1.1,4.1 3.1,11.4 4.4,16.1 1.2,4.8 4.4,13.3 7,19 2.5,5.7 5.9,13.6 7.4,17.5 12.3,30.9 53.6,76.9 79.9,89.1 23.9,11 29.5,15.2 34.1,25.4 1.4,2.9 4,8.3 5.8,11.9 1.9,3.6 6.7,14.3 10.8,23.8 18.9,44 22.8,45.4 29.8,11.1 7.3,-36.1 12.4,-39.7 49.9,-35.4 14.5,1.6 16.1,1.6 30.2,0 36.7,-4.1 35.8,-4.5 42.5,16.5 1.6,5.2 3,11.1 3,13.2s1.2,6.8 2.7,10.5c9.1,23.2 19,22.8 26.9,-0.9 1.5,-4.6 3.5,-9.4 4.4,-10.8s4.5,-8.1 7.9,-15c3.3,-6.9 7.8,-14.6 9.9,-17.2 16.9,-21.2 46.1,-47.9 73.6,-67.3 6.5,-4.6 17.5,-17.5 21.3,-24.9 1.4,-2.8 5.6,-9.7 9.3,-15.3 7.6,-11.4 12.1,-23.6 16.5,-44.6 1.4,-7.1 4,-15.3 6.4,-20.7 8.8,-19.7 11.5,-41.1 6.7,-51.6 -5.8,-12.5 -9.5,-53.5 -6.6,-71.9 2.1,-13.3 2.8,-25.5 1.9,-29.1 -1.1,-3.7 -9.1,-8.4 -14.4,-8.4 -8.9,0 -23.5,-15.2 -23.5,-24.4 0,-0.8 -2.2,-5.8 -5,-11 -5.6,-10.7 -5.8,-12.1 -3,-23.5 4.9,-19.7 8.3,-73 4.8,-75.9 -1.3,-1 -1.9,-0.7 -4,2M305.3,85.5c15.4,1.2 29.5,5.6 47.1,14.6 9.5,5 20.1,8.9 24.1,8.9 4.2,0 35.9,20.9 38,25.1 1.9,3.6 1.9,7.6 0,13 -0.9,2.4 -1.3,5.4 -1,6.6s0,4.4 -0.6,7c-2.5,11.2 -4,21.7 -4.9,35.8 -0.6,8.2 -1.9,20.2 -3.1,26.5 -1.1,6.3 -2.6,16.2 -3.3,22 -1.7,13.4 -4.1,25.4 -7,35.5 -4.2,14.1 -7.4,26.9 -8,31.5 -0.4,2.5 -2,9.9 -3.5,16.5 -1.6,6.6 -3.5,16.3 -4.1,21.5 -2.7,21.7 -10.3,50.7 -16.5,63 -5.4,10.5 -8.8,14 -11.4,11.6 -2.3,-2.1 -8.1,-16.2 -8.1,-19.8 0,-1.3 -1.2,-5 -2.6,-8.3s-3.6,-9.8 -4.8,-14.5c-1.3,-4.7 -3.2,-10.3 -4.3,-12.5s-2.4,-5.1 -2.8,-6.5 -2.5,-6.3 -4.7,-10.9c-5.7,-12.2 -8.5,-21.6 -9.3,-30.6 -0.8,-9.7 -1.8,-13.7 -5.6,-23.8 -1.6,-4.3 -3.6,-12.2 -4.4,-17.5s-2.2,-14.4 -3.1,-20.2c-1.7,-12.1 -2.5,-15.3 -6.4,-27 -3.6,-10.8 -8.2,-25.5 -11,-34.6 -3.6,-12.1 -4,-12.2 -8.9,-0.3 -5.7,14.1 -12.9,36.3 -14.6,45.2 -2.9,15.6 -8.1,40.7 -10.5,50.7 -1,4.1 -2.6,11.5 -3.5,16.5 -0.9,4.9 -3.2,12.8 -5.1,17.5 -5.4,12.9 -7.3,18 -9.4,24 -9.8,29.2 -25.8,73.1 -27.6,75.8 -2.4,3.7 -7.1,2.7 -11,-2.5 -4.5,-5.9 -7.6,-14.7 -13.9,-39.3 -3,-11.8 -6.6,-25.6 -8,-30.5 -4.8,-16.8 -10.5,-38.9 -15,-58.5 -2.4,-10.7 -5.2,-22.4 -6.1,-26 -1.6,-6.7 -4.5,-19.2 -8.8,-38.5 -1.4,-6.1 -3.2,-15.5 -4.1,-21s-2.2,-12.9 -3,-16.5 -1.9,-10.1 -2.5,-14.5 -2,-11.2 -3.1,-15.2c-1.1,-3.9 -2.4,-10.2 -3,-14 -0.5,-3.7 -1.2,-8.2 -1.5,-10 -1.6,-8.9 29.9,-30.1 58.6,-39.6 37.3,-12.2 56.4,-15.9 83.7,-16.1 11.7,-0.1 21.6,-0.5 22,-1 0.4,-0.4 2.8,-0.5 5.3,-0.2s7.5,0.8 11.3,1.1m146.9,111.2c22.3,23 22.4,98.5 0.3,144.8 -2.9,6 -6.2,13.9 -7.4,17.3 -8.3,24.4 -39.3,60.8 -44.6,52.2 -0.7,-1.1 4,-17.4 5.9,-20.5 2.2,-3.5 5.2,-17.2 6.1,-27.5 0.8,-9.2 3,-20.1 6.1,-30 1.3,-4.1 2.6,-9.5 3,-12s2.2,-10.2 4,-17.2 4,-17.8 4.8,-24 2.2,-14.6 3.1,-18.7c1.5,-7.1 2.4,-12.1 6,-35.6 0.8,-5.5 2.4,-12.7 3.5,-15.9 1.1,-3.3 2,-8.3 2,-11.1 0,-8.1 0.9,-8.3 7.2,-1.8m-361.5,3.8c4.9,8.5 8.8,18.1 12.8,31 4.9,16.2 7.7,23.9 11,30.5 5.6,11 11.7,32.9 16.4,58.5 1.1,6 2.9,15.3 4.1,20.5 3.8,17.3 3,56.1 -1.2,61.6 -7.8,9.9 -33,-7.3 -47.1,-32.1 -1.9,-3.3 -5.5,-9.4 -8,-13.5 -5.1,-8.2 -14.5,-30 -18.4,-42.5 -4.3,-13.7 -1.7,-66.3 4,-82C68.9,219.9 83.6,193 86,193c0.3,0 2.4,3.4 4.7,7.5m191,108.1c1.2,3.2 3.1,9.5 4.2,13.9s3.5,13.2 5.2,19.5c1.8,6.3 3.5,14.2 3.9,17.5 0.5,3.3 1.7,9.1 2.8,13 3.6,12.4 10.3,35.8 12.2,43 7.6,27.7 -17.3,46.3 -52.2,39 -4,-0.9 -8.3,-1.3 -9.6,-1 -3,0.7 -8.1,-2.4 -11.6,-7l-2.7,-3.5 4,-8.6c2.2,-4.7 4.5,-11.3 5.2,-14.7 0.6,-3.4 1.9,-8.2 2.9,-10.7 2.3,-6 6.2,-20.6 9.5,-36 6.4,-29.5 9.3,-40.2 14.3,-51.6 1.7,-3.8 3.7,-9.2 4.6,-11.9 0.9,-2.8 1.9,-5.6 2.1,-6.3 0.9,-2.6 3,-0.5 5.2,5.4"/></svg></div>
                   <div class="proto-info">
-                    <span class="proto-title">nl • amneziawg 3.1 (speed)</span>
+                    <span class="proto-title">nl • amneziawg 3.1</span>
                     <span class="proto-detail">прямой · amneziawg</span>
                     <div class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span style="opacity:0.4;">·</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></div>
                   </div>
@@ -4710,10 +4987,28 @@
                   </div>
                   <span class="proto-selected-mark">выбрано</span>
                 </div>
+                <button type="button" class="proto-row" data-route-key="de-anytls" data-route-tag="route:DE:ANYTLS" hidden data-action-route="de-anytls">
+                  <span class="proto-icon-box" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="#74D8E8" d="M12,1 L22,6 V13 L18,20 L12,23 L6,20 L2,13 V6 Z M12,4 L5,8 V12 L8,17 L12,20 L16,17 L19,12 V8 Z M8,9 H16 V12 H13.5 V17 H10.5 V12 H8 Z"/></svg></span>
+                  <span class="proto-info">
+                    <span class="proto-title">de • anytls</span>
+                    <span class="proto-detail">tls</span>
+                    <span class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span style="opacity:0.4;">·</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></span>
+                  </span>
+                  <span class="proto-selected-mark">выбрано</span>
+                </button>
+                <button type="button" class="proto-row" data-route-key="de-awg15" data-action-route="de-awg15" hidden>
+                  <span class="proto-icon-box" aria-hidden="true"><svg viewBox="0 0 568 568" width="18" height="18" fill="#E9F1FC"><path d="M472.8,24.2c-4.1,5.6 -9.5,14.9 -12.9,22.8 -2.9,6.6 -8.2,16.3 -16.3,29.8 -4.8,8 -14.3,8.9 -20.7,2.1 -2.6,-2.8 -8.9,-18.2 -8.9,-21.8 0,-7.2 -11,-8.5 -23,-2.7 -9.5,4.6 -12.6,4.6 -27,-0.5 -22.2,-7.8 -37.2,-11.8 -52,-13.9 -3.9,-0.6 -10.2,-1.5 -14,-2 -17.1,-2.4 -71,-0.1 -85,3.7 -12.1,3.3 -37.4,15.4 -54.9,26.3 -11.1,6.9 -13.4,8 -17.3,8 -4.5,0 -4.7,0.1 -12.2,9 -7.3,8.5 -16.2,16.8 -17.1,15.9 -0.2,-0.3 -0.9,-3.6 -1.5,-7.4 -2.3,-15.1 -12,-40.1 -20.3,-52.5 -1.8,-2.6 -3.7,-5.5 -4.3,-6.5 -1.6,-2.9 -3.2,-1 -5.4,6.4 -2.2,7.2 -2.5,16.5 -2.1,72.9 0.2,22.8 0,23.5 -10.7,37.1 -15.5,19.6 -29.9,54.7 -32.7,79.6 -0.8,7.1 -2.4,21.8 -3.7,32.5 -3.6,31.1 -3.5,35.3 1.4,53 1.1,4.1 3.1,11.4 4.4,16.1 1.2,4.8 4.4,13.3 7,19 2.5,5.7 5.9,13.6 7.4,17.5 12.3,30.9 53.6,76.9 79.9,89.1 23.9,11 29.5,15.2 34.1,25.4 1.4,2.9 4,8.3 5.8,11.9 1.9,3.6 6.7,14.3 10.8,23.8 18.9,44 22.8,45.4 29.8,11.1 7.3,-36.1 12.4,-39.7 49.9,-35.4 14.5,1.6 16.1,1.6 30.2,0 36.7,-4.1 35.8,-4.5 42.5,16.5 1.6,5.2 3,11.1 3,13.2s1.2,6.8 2.7,10.5c9.1,23.2 19,22.8 26.9,-0.9 1.5,-4.6 3.5,-9.4 4.4,-10.8s4.5,-8.1 7.9,-15c3.3,-6.9 7.8,-14.6 9.9,-17.2 16.9,-21.2 46.1,-47.9 73.6,-67.3 6.5,-4.6 17.5,-17.5 21.3,-24.9 1.4,-2.8 5.6,-9.7 9.3,-15.3 7.6,-11.4 12.1,-23.6 16.5,-44.6 1.4,-7.1 4,-15.3 6.4,-20.7 8.8,-19.7 11.5,-41.1 6.7,-51.6 -5.8,-12.5 -9.5,-53.5 -6.6,-71.9 2.1,-13.3 2.8,-25.5 1.9,-29.1 -1.1,-3.7 -9.1,-8.4 -14.4,-8.4 -8.9,0 -23.5,-15.2 -23.5,-24.4 0,-0.8 -2.2,-5.8 -5,-11 -5.6,-10.7 -5.8,-12.1 -3,-23.5 4.9,-19.7 8.3,-73 4.8,-75.9 -1.3,-1 -1.9,-0.7 -4,2M305.3,85.5c15.4,1.2 29.5,5.6 47.1,14.6 9.5,5 20.1,8.9 24.1,8.9 4.2,0 35.9,20.9 38,25.1 1.9,3.6 1.9,7.6 0,13 -0.9,2.4 -1.3,5.4 -1,6.6s0,4.4 -0.6,7c-2.5,11.2 -4,21.7 -4.9,35.8 -0.6,8.2 -1.9,20.2 -3.1,26.5 -1.1,6.3 -2.6,16.2 -3.3,22 -1.7,13.4 -4.1,25.4 -7,35.5 -4.2,14.1 -7.4,26.9 -8,31.5 -0.4,2.5 -2,9.9 -3.5,16.5 -1.6,6.6 -3.5,16.3 -4.1,21.5 -2.7,21.7 -10.3,50.7 -16.5,63 -5.4,10.5 -8.8,14 -11.4,11.6 -2.3,-2.1 -8.1,-16.2 -8.1,-19.8 0,-1.3 -1.2,-5 -2.6,-8.3s-3.6,-9.8 -4.8,-14.5c-1.3,-4.7 -3.2,-10.3 -4.3,-12.5s-2.4,-5.1 -2.8,-6.5 -2.5,-6.3 -4.7,-10.9c-5.7,-12.2 -8.5,-21.6 -9.3,-30.6 -0.8,-9.7 -1.8,-13.7 -5.6,-23.8 -1.6,-4.3 -3.6,-12.2 -4.4,-17.5s-2.2,-14.4 -3.1,-20.2c-1.7,-12.1 -2.5,-15.3 -6.4,-27 -3.6,-10.8 -8.2,-25.5 -11,-34.6 -3.6,-12.1 -4,-12.2 -8.9,-0.3 -5.7,14.1 -12.9,36.3 -14.6,45.2 -2.9,15.6 -8.1,40.7 -10.5,50.7 -1,4.1 -2.6,11.5 -3.5,16.5 -0.9,4.9 -3.2,12.8 -5.1,17.5 -5.4,12.9 -7.3,18 -9.4,24 -9.8,29.2 -25.8,73.1 -27.6,75.8 -2.4,3.7 -7.1,2.7 -11,-2.5 -4.5,-5.9 -7.6,-14.7 -13.9,-39.3 -3,-11.8 -6.6,-25.6 -8,-30.5 -4.8,-16.8 -10.5,-38.9 -15,-58.5 -2.4,-10.7 -5.2,-22.4 -6.1,-26 -1.6,-6.7 -4.5,-19.2 -8.8,-38.5 -1.4,-6.1 -3.2,-15.5 -4.1,-21s-2.2,-12.9 -3,-16.5 -1.9,-10.1 -2.5,-14.5 -2,-11.2 -3.1,-15.2c-1.1,-3.9 -2.4,-10.2 -3,-14 -0.5,-3.7 -1.2,-8.2 -1.5,-10 -1.6,-8.9 29.9,-30.1 58.6,-39.6 37.3,-12.2 56.4,-15.9 83.7,-16.1 11.7,-0.1 21.6,-0.5 22,-1 0.4,-0.4 2.8,-0.5 5.3,-0.2s7.5,0.8 11.3,1.1m146.9,111.2c22.3,23 22.4,98.5 0.3,144.8 -2.9,6 -6.2,13.9 -7.4,17.3 -8.3,24.4 -39.3,60.8 -44.6,52.2 -0.7,-1.1 4,-17.4 5.9,-20.5 2.2,-3.5 5.2,-17.2 6.1,-27.5 0.8,-9.2 3,-20.1 6.1,-30 1.3,-4.1 2.6,-9.5 3,-12s2.2,-10.2 4,-17.2 4,-17.8 4.8,-24 2.2,-14.6 3.1,-18.7c1.5,-7.1 2.4,-12.1 6,-35.6 0.8,-5.5 2.4,-12.7 3.5,-15.9 1.1,-3.3 2,-8.3 2,-11.1 0,-8.1 0.9,-8.3 7.2,-1.8m-361.5,3.8c4.9,8.5 8.8,18.1 12.8,31 4.9,16.2 7.7,23.9 11,30.5 5.6,11 11.7,32.9 16.4,58.5 1.1,6 2.9,15.3 4.1,20.5 3.8,17.3 3,56.1 -1.2,61.6 -7.8,9.9 -33,-7.3 -47.1,-32.1 -1.9,-3.3 -5.5,-9.4 -8,-13.5 -5.1,-8.2 -14.5,-30 -18.4,-42.5 -4.3,-13.7 -1.7,-66.3 4,-82C68.9,219.9 83.6,193 86,193c0.3,0 2.4,3.4 4.7,7.5m191,108.1c1.2,3.2 3.1,9.5 4.2,13.9s3.5,13.2 5.2,19.5c1.8,6.3 3.5,14.2 3.9,17.5 0.5,3.3 1.7,9.1 2.8,13 3.6,12.4 10.3,35.8 12.2,43 7.6,27.7 -17.3,46.3 -52.2,39 -4,-0.9 -8.3,-1.3 -9.6,-1 -3,0.7 -8.1,-2.4 -11.6,-7l-2.7,-3.5 4,-8.6c2.2,-4.7 4.5,-11.3 5.2,-14.7 0.6,-3.4 1.9,-8.2 2.9,-10.7 2.3,-6 6.2,-20.6 9.5,-36 6.4,-29.5 9.3,-40.2 14.3,-51.6 1.7,-3.8 3.7,-9.2 4.6,-11.9 0.9,-2.8 1.9,-5.6 2.1,-6.3 0.9,-2.6 3,-0.5 5.2,5.4"/></svg></span>
+                  <span class="proto-info">
+                    <span class="proto-title">de • amneziawg 1.5</span>
+                    <span class="proto-detail">прямой маршрут</span>
+                    <span class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></span>
+                  </span>
+                  <span class="proto-selected-mark">выбрано</span>
+                </button>
                 <div class="proto-row" data-route-key="de-awg" data-route-tag="route:DE:AWG" data-action-route="de-awg" role="button" tabindex="0">
                   <div class="proto-icon-box"><svg viewBox="0 0 568 568" width="18" height="18" fill="#FB7185"><path d="M472.8,24.2c-4.1,5.6 -9.5,14.9 -12.9,22.8 -2.9,6.6 -8.2,16.3 -16.3,29.8 -4.8,8 -14.3,8.9 -20.7,2.1 -2.6,-2.8 -8.9,-18.2 -8.9,-21.8 0,-7.2 -11,-8.5 -23,-2.7 -9.5,4.6 -12.6,4.6 -27,-0.5 -22.2,-7.8 -37.2,-11.8 -52,-13.9 -3.9,-0.6 -10.2,-1.5 -14,-2 -17.1,-2.4 -71,-0.1 -85,3.7 -12.1,3.3 -37.4,15.4 -54.9,26.3 -11.1,6.9 -13.4,8 -17.3,8 -4.5,0 -4.7,0.1 -12.2,9 -7.3,8.5 -16.2,16.8 -17.1,15.9 -0.2,-0.3 -0.9,-3.6 -1.5,-7.4 -2.3,-15.1 -12,-40.1 -20.3,-52.5 -1.8,-2.6 -3.7,-5.5 -4.3,-6.5 -1.6,-2.9 -3.2,-1 -5.4,6.4 -2.2,7.2 -2.5,16.5 -2.1,72.9 0.2,22.8 0,23.5 -10.7,37.1 -15.5,19.6 -29.9,54.7 -32.7,79.6 -0.8,7.1 -2.4,21.8 -3.7,32.5 -3.6,31.1 -3.5,35.3 1.4,53 1.1,4.1 3.1,11.4 4.4,16.1 1.2,4.8 4.4,13.3 7,19 2.5,5.7 5.9,13.6 7.4,17.5 12.3,30.9 53.6,76.9 79.9,89.1 23.9,11 29.5,15.2 34.1,25.4 1.4,2.9 4,8.3 5.8,11.9 1.9,3.6 6.7,14.3 10.8,23.8 18.9,44 22.8,45.4 29.8,11.1 7.3,-36.1 12.4,-39.7 49.9,-35.4 14.5,1.6 16.1,1.6 30.2,0 36.7,-4.1 35.8,-4.5 42.5,16.5 1.6,5.2 3,11.1 3,13.2s1.2,6.8 2.7,10.5c9.1,23.2 19,22.8 26.9,-0.9 1.5,-4.6 3.5,-9.4 4.4,-10.8s4.5,-8.1 7.9,-15c3.3,-6.9 7.8,-14.6 9.9,-17.2 16.9,-21.2 46.1,-47.9 73.6,-67.3 6.5,-4.6 17.5,-17.5 21.3,-24.9 1.4,-2.8 5.6,-9.7 9.3,-15.3 7.6,-11.4 12.1,-23.6 16.5,-44.6 1.4,-7.1 4,-15.3 6.4,-20.7 8.8,-19.7 11.5,-41.1 6.7,-51.6 -5.8,-12.5 -9.5,-53.5 -6.6,-71.9 2.1,-13.3 2.8,-25.5 1.9,-29.1 -1.1,-3.7 -9.1,-8.4 -14.4,-8.4 -8.9,0 -23.5,-15.2 -23.5,-24.4 0,-0.8 -2.2,-5.8 -5,-11 -5.6,-10.7 -5.8,-12.1 -3,-23.5 4.9,-19.7 8.3,-73 4.8,-75.9 -1.3,-1 -1.9,-0.7 -4,2M305.3,85.5c15.4,1.2 29.5,5.6 47.1,14.6 9.5,5 20.1,8.9 24.1,8.9 4.2,0 35.9,20.9 38,25.1 1.9,3.6 1.9,7.6 0,13 -0.9,2.4 -1.3,5.4 -1,6.6s0,4.4 -0.6,7c-2.5,11.2 -4,21.7 -4.9,35.8 -0.6,8.2 -1.9,20.2 -3.1,26.5 -1.1,6.3 -2.6,16.2 -3.3,22 -1.7,13.4 -4.1,25.4 -7,35.5 -4.2,14.1 -7.4,26.9 -8,31.5 -0.4,2.5 -2,9.9 -3.5,16.5 -1.6,6.6 -3.5,16.3 -4.1,21.5 -2.7,21.7 -10.3,50.7 -16.5,63 -5.4,10.5 -8.8,14 -11.4,11.6 -2.3,-2.1 -8.1,-16.2 -8.1,-19.8 0,-1.3 -1.2,-5 -2.6,-8.3s-3.6,-9.8 -4.8,-14.5c-1.3,-4.7 -3.2,-10.3 -4.3,-12.5s-2.4,-5.1 -2.8,-6.5 -2.5,-6.3 -4.7,-10.9c-5.7,-12.2 -8.5,-21.6 -9.3,-30.6 -0.8,-9.7 -1.8,-13.7 -5.6,-23.8 -1.6,-4.3 -3.6,-12.2 -4.4,-17.5s-2.2,-14.4 -3.1,-20.2c-1.7,-12.1 -2.5,-15.3 -6.4,-27 -3.6,-10.8 -8.2,-25.5 -11,-34.6 -3.6,-12.1 -4,-12.2 -8.9,-0.3 -5.7,14.1 -12.9,36.3 -14.6,45.2 -2.9,15.6 -8.1,40.7 -10.5,50.7 -1,4.1 -2.6,11.5 -3.5,16.5 -0.9,4.9 -3.2,12.8 -5.1,17.5 -5.4,12.9 -7.3,18 -9.4,24 -9.8,29.2 -25.8,73.1 -27.6,75.8 -2.4,3.7 -7.1,2.7 -11,-2.5 -4.5,-5.9 -7.6,-14.7 -13.9,-39.3 -3,-11.8 -6.6,-25.6 -8,-30.5 -4.8,-16.8 -10.5,-38.9 -15,-58.5 -2.4,-10.7 -5.2,-22.4 -6.1,-26 -1.6,-6.7 -4.5,-19.2 -8.8,-38.5 -1.4,-6.1 -3.2,-15.5 -4.1,-21s-2.2,-12.9 -3,-16.5 -1.9,-10.1 -2.5,-14.5 -2,-11.2 -3.1,-15.2c-1.1,-3.9 -2.4,-10.2 -3,-14 -0.5,-3.7 -1.2,-8.2 -1.5,-10 -1.6,-8.9 29.9,-30.1 58.6,-39.6 37.3,-12.2 56.4,-15.9 83.7,-16.1 11.7,-0.1 21.6,-0.5 22,-1 0.4,-0.4 2.8,-0.5 5.3,-0.2s7.5,0.8 11.3,1.1m146.9,111.2c22.3,23 22.4,98.5 0.3,144.8 -2.9,6 -6.2,13.9 -7.4,17.3 -8.3,24.4 -39.3,60.8 -44.6,52.2 -0.7,-1.1 4,-17.4 5.9,-20.5 2.2,-3.5 5.2,-17.2 6.1,-27.5 0.8,-9.2 3,-20.1 6.1,-30 1.3,-4.1 2.6,-9.5 3,-12s2.2,-10.2 4,-17.2 4,-17.8 4.8,-24 2.2,-14.6 3.1,-18.7c1.5,-7.1 2.4,-12.1 6,-35.6 0.8,-5.5 2.4,-12.7 3.5,-15.9 1.1,-3.3 2,-8.3 2,-11.1 0,-8.1 0.9,-8.3 7.2,-1.8m-361.5,3.8c4.9,8.5 8.8,18.1 12.8,31 4.9,16.2 7.7,23.9 11,30.5 5.6,11 11.7,32.9 16.4,58.5 1.1,6 2.9,15.3 4.1,20.5 3.8,17.3 3,56.1 -1.2,61.6 -7.8,9.9 -33,-7.3 -47.1,-32.1 -1.9,-3.3 -5.5,-9.4 -8,-13.5 -5.1,-8.2 -14.5,-30 -18.4,-42.5 -4.3,-13.7 -1.7,-66.3 4,-82C68.9,219.9 83.6,193 86,193c0.3,0 2.4,3.4 4.7,7.5m191,108.1c1.2,3.2 3.1,9.5 4.2,13.9s3.5,13.2 5.2,19.5c1.8,6.3 3.5,14.2 3.9,17.5 0.5,3.3 1.7,9.1 2.8,13 3.6,12.4 10.3,35.8 12.2,43 7.6,27.7 -17.3,46.3 -52.2,39 -4,-0.9 -8.3,-1.3 -9.6,-1 -3,0.7 -8.1,-2.4 -11.6,-7l-2.7,-3.5 4,-8.6c2.2,-4.7 4.5,-11.3 5.2,-14.7 0.6,-3.4 1.9,-8.2 2.9,-10.7 2.3,-6 6.2,-20.6 9.5,-36 6.4,-29.5 9.3,-40.2 14.3,-51.6 1.7,-3.8 3.7,-9.2 4.6,-11.9 0.9,-2.8 1.9,-5.6 2.1,-6.3 0.9,-2.6 3,-0.5 5.2,5.4"/></svg></div>
                   <div class="proto-info">
-                    <span class="proto-title">de • amneziawg 3.1 (speed)</span>
+                    <span class="proto-title">de • amneziawg 3.1</span>
                     <span class="proto-detail">прямой · amneziawg</span>
                     <div class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span style="opacity:0.4;">·</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></div>
                   </div>
@@ -4786,10 +5081,28 @@
                   </div>
                   <span class="proto-selected-mark">выбрано</span>
                 </div>
+                <button type="button" class="proto-row" data-route-key="ru-anytls" data-route-tag="route:RU:ANYTLS" hidden data-action-route="ru-anytls">
+                  <span class="proto-icon-box" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="#74D8E8" d="M12,1 L22,6 V13 L18,20 L12,23 L6,20 L2,13 V6 Z M12,4 L5,8 V12 L8,17 L12,20 L16,17 L19,12 V8 Z M8,9 H16 V12 H13.5 V17 H10.5 V12 H8 Z"/></svg></span>
+                  <span class="proto-info">
+                    <span class="proto-title">ru • anytls</span>
+                    <span class="proto-detail">tls</span>
+                    <span class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span style="opacity:0.4;">·</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></span>
+                  </span>
+                  <span class="proto-selected-mark">выбрано</span>
+                </button>
+                <button type="button" class="proto-row" data-route-key="ru-awg15" data-action-route="ru-awg15" hidden>
+                  <span class="proto-icon-box" aria-hidden="true"><svg viewBox="0 0 568 568" width="18" height="18" fill="#E9F1FC"><path d="M472.8,24.2c-4.1,5.6 -9.5,14.9 -12.9,22.8 -2.9,6.6 -8.2,16.3 -16.3,29.8 -4.8,8 -14.3,8.9 -20.7,2.1 -2.6,-2.8 -8.9,-18.2 -8.9,-21.8 0,-7.2 -11,-8.5 -23,-2.7 -9.5,4.6 -12.6,4.6 -27,-0.5 -22.2,-7.8 -37.2,-11.8 -52,-13.9 -3.9,-0.6 -10.2,-1.5 -14,-2 -17.1,-2.4 -71,-0.1 -85,3.7 -12.1,3.3 -37.4,15.4 -54.9,26.3 -11.1,6.9 -13.4,8 -17.3,8 -4.5,0 -4.7,0.1 -12.2,9 -7.3,8.5 -16.2,16.8 -17.1,15.9 -0.2,-0.3 -0.9,-3.6 -1.5,-7.4 -2.3,-15.1 -12,-40.1 -20.3,-52.5 -1.8,-2.6 -3.7,-5.5 -4.3,-6.5 -1.6,-2.9 -3.2,-1 -5.4,6.4 -2.2,7.2 -2.5,16.5 -2.1,72.9 0.2,22.8 0,23.5 -10.7,37.1 -15.5,19.6 -29.9,54.7 -32.7,79.6 -0.8,7.1 -2.4,21.8 -3.7,32.5 -3.6,31.1 -3.5,35.3 1.4,53 1.1,4.1 3.1,11.4 4.4,16.1 1.2,4.8 4.4,13.3 7,19 2.5,5.7 5.9,13.6 7.4,17.5 12.3,30.9 53.6,76.9 79.9,89.1 23.9,11 29.5,15.2 34.1,25.4 1.4,2.9 4,8.3 5.8,11.9 1.9,3.6 6.7,14.3 10.8,23.8 18.9,44 22.8,45.4 29.8,11.1 7.3,-36.1 12.4,-39.7 49.9,-35.4 14.5,1.6 16.1,1.6 30.2,0 36.7,-4.1 35.8,-4.5 42.5,16.5 1.6,5.2 3,11.1 3,13.2s1.2,6.8 2.7,10.5c9.1,23.2 19,22.8 26.9,-0.9 1.5,-4.6 3.5,-9.4 4.4,-10.8s4.5,-8.1 7.9,-15c3.3,-6.9 7.8,-14.6 9.9,-17.2 16.9,-21.2 46.1,-47.9 73.6,-67.3 6.5,-4.6 17.5,-17.5 21.3,-24.9 1.4,-2.8 5.6,-9.7 9.3,-15.3 7.6,-11.4 12.1,-23.6 16.5,-44.6 1.4,-7.1 4,-15.3 6.4,-20.7 8.8,-19.7 11.5,-41.1 6.7,-51.6 -5.8,-12.5 -9.5,-53.5 -6.6,-71.9 2.1,-13.3 2.8,-25.5 1.9,-29.1 -1.1,-3.7 -9.1,-8.4 -14.4,-8.4 -8.9,0 -23.5,-15.2 -23.5,-24.4 0,-0.8 -2.2,-5.8 -5,-11 -5.6,-10.7 -5.8,-12.1 -3,-23.5 4.9,-19.7 8.3,-73 4.8,-75.9 -1.3,-1 -1.9,-0.7 -4,2M305.3,85.5c15.4,1.2 29.5,5.6 47.1,14.6 9.5,5 20.1,8.9 24.1,8.9 4.2,0 35.9,20.9 38,25.1 1.9,3.6 1.9,7.6 0,13 -0.9,2.4 -1.3,5.4 -1,6.6s0,4.4 -0.6,7c-2.5,11.2 -4,21.7 -4.9,35.8 -0.6,8.2 -1.9,20.2 -3.1,26.5 -1.1,6.3 -2.6,16.2 -3.3,22 -1.7,13.4 -4.1,25.4 -7,35.5 -4.2,14.1 -7.4,26.9 -8,31.5 -0.4,2.5 -2,9.9 -3.5,16.5 -1.6,6.6 -3.5,16.3 -4.1,21.5 -2.7,21.7 -10.3,50.7 -16.5,63 -5.4,10.5 -8.8,14 -11.4,11.6 -2.3,-2.1 -8.1,-16.2 -8.1,-19.8 0,-1.3 -1.2,-5 -2.6,-8.3s-3.6,-9.8 -4.8,-14.5c-1.3,-4.7 -3.2,-10.3 -4.3,-12.5s-2.4,-5.1 -2.8,-6.5 -2.5,-6.3 -4.7,-10.9c-5.7,-12.2 -8.5,-21.6 -9.3,-30.6 -0.8,-9.7 -1.8,-13.7 -5.6,-23.8 -1.6,-4.3 -3.6,-12.2 -4.4,-17.5s-2.2,-14.4 -3.1,-20.2c-1.7,-12.1 -2.5,-15.3 -6.4,-27 -3.6,-10.8 -8.2,-25.5 -11,-34.6 -3.6,-12.1 -4,-12.2 -8.9,-0.3 -5.7,14.1 -12.9,36.3 -14.6,45.2 -2.9,15.6 -8.1,40.7 -10.5,50.7 -1,4.1 -2.6,11.5 -3.5,16.5 -0.9,4.9 -3.2,12.8 -5.1,17.5 -5.4,12.9 -7.3,18 -9.4,24 -9.8,29.2 -25.8,73.1 -27.6,75.8 -2.4,3.7 -7.1,2.7 -11,-2.5 -4.5,-5.9 -7.6,-14.7 -13.9,-39.3 -3,-11.8 -6.6,-25.6 -8,-30.5 -4.8,-16.8 -10.5,-38.9 -15,-58.5 -2.4,-10.7 -5.2,-22.4 -6.1,-26 -1.6,-6.7 -4.5,-19.2 -8.8,-38.5 -1.4,-6.1 -3.2,-15.5 -4.1,-21s-2.2,-12.9 -3,-16.5 -1.9,-10.1 -2.5,-14.5 -2,-11.2 -3.1,-15.2c-1.1,-3.9 -2.4,-10.2 -3,-14 -0.5,-3.7 -1.2,-8.2 -1.5,-10 -1.6,-8.9 29.9,-30.1 58.6,-39.6 37.3,-12.2 56.4,-15.9 83.7,-16.1 11.7,-0.1 21.6,-0.5 22,-1 0.4,-0.4 2.8,-0.5 5.3,-0.2s7.5,0.8 11.3,1.1m146.9,111.2c22.3,23 22.4,98.5 0.3,144.8 -2.9,6 -6.2,13.9 -7.4,17.3 -8.3,24.4 -39.3,60.8 -44.6,52.2 -0.7,-1.1 4,-17.4 5.9,-20.5 2.2,-3.5 5.2,-17.2 6.1,-27.5 0.8,-9.2 3,-20.1 6.1,-30 1.3,-4.1 2.6,-9.5 3,-12s2.2,-10.2 4,-17.2 4,-17.8 4.8,-24 2.2,-14.6 3.1,-18.7c1.5,-7.1 2.4,-12.1 6,-35.6 0.8,-5.5 2.4,-12.7 3.5,-15.9 1.1,-3.3 2,-8.3 2,-11.1 0,-8.1 0.9,-8.3 7.2,-1.8m-361.5,3.8c4.9,8.5 8.8,18.1 12.8,31 4.9,16.2 7.7,23.9 11,30.5 5.6,11 11.7,32.9 16.4,58.5 1.1,6 2.9,15.3 4.1,20.5 3.8,17.3 3,56.1 -1.2,61.6 -7.8,9.9 -33,-7.3 -47.1,-32.1 -1.9,-3.3 -5.5,-9.4 -8,-13.5 -5.1,-8.2 -14.5,-30 -18.4,-42.5 -4.3,-13.7 -1.7,-66.3 4,-82C68.9,219.9 83.6,193 86,193c0.3,0 2.4,3.4 4.7,7.5m191,108.1c1.2,3.2 3.1,9.5 4.2,13.9s3.5,13.2 5.2,19.5c1.8,6.3 3.5,14.2 3.9,17.5 0.5,3.3 1.7,9.1 2.8,13 3.6,12.4 10.3,35.8 12.2,43 7.6,27.7 -17.3,46.3 -52.2,39 -4,-0.9 -8.3,-1.3 -9.6,-1 -3,0.7 -8.1,-2.4 -11.6,-7l-2.7,-3.5 4,-8.6c2.2,-4.7 4.5,-11.3 5.2,-14.7 0.6,-3.4 1.9,-8.2 2.9,-10.7 2.3,-6 6.2,-20.6 9.5,-36 6.4,-29.5 9.3,-40.2 14.3,-51.6 1.7,-3.8 3.7,-9.2 4.6,-11.9 0.9,-2.8 1.9,-5.6 2.1,-6.3 0.9,-2.6 3,-0.5 5.2,5.4"/></svg></span>
+                  <span class="proto-info">
+                    <span class="proto-title">ru • amneziawg 1.5</span>
+                    <span class="proto-detail">прямой маршрут</span>
+                    <span class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></span>
+                  </span>
+                  <span class="proto-selected-mark">выбрано</span>
+                </button>
                 <div class="proto-row" data-route-key="ru-awg" data-route-tag="route:RU:AWG" data-action-route="ru-awg" role="button" tabindex="0">
                   <div class="proto-icon-box"><svg viewBox="0 0 568 568" width="18" height="18" fill="#FB7185"><path d="M472.8,24.2c-4.1,5.6 -9.5,14.9 -12.9,22.8 -2.9,6.6 -8.2,16.3 -16.3,29.8 -4.8,8 -14.3,8.9 -20.7,2.1 -2.6,-2.8 -8.9,-18.2 -8.9,-21.8 0,-7.2 -11,-8.5 -23,-2.7 -9.5,4.6 -12.6,4.6 -27,-0.5 -22.2,-7.8 -37.2,-11.8 -52,-13.9 -3.9,-0.6 -10.2,-1.5 -14,-2 -17.1,-2.4 -71,-0.1 -85,3.7 -12.1,3.3 -37.4,15.4 -54.9,26.3 -11.1,6.9 -13.4,8 -17.3,8 -4.5,0 -4.7,0.1 -12.2,9 -7.3,8.5 -16.2,16.8 -17.1,15.9 -0.2,-0.3 -0.9,-3.6 -1.5,-7.4 -2.3,-15.1 -12,-40.1 -20.3,-52.5 -1.8,-2.6 -3.7,-5.5 -4.3,-6.5 -1.6,-2.9 -3.2,-1 -5.4,6.4 -2.2,7.2 -2.5,16.5 -2.1,72.9 0.2,22.8 0,23.5 -10.7,37.1 -15.5,19.6 -29.9,54.7 -32.7,79.6 -0.8,7.1 -2.4,21.8 -3.7,32.5 -3.6,31.1 -3.5,35.3 1.4,53 1.1,4.1 3.1,11.4 4.4,16.1 1.2,4.8 4.4,13.3 7,19 2.5,5.7 5.9,13.6 7.4,17.5 12.3,30.9 53.6,76.9 79.9,89.1 23.9,11 29.5,15.2 34.1,25.4 1.4,2.9 4,8.3 5.8,11.9 1.9,3.6 6.7,14.3 10.8,23.8 18.9,44 22.8,45.4 29.8,11.1 7.3,-36.1 12.4,-39.7 49.9,-35.4 14.5,1.6 16.1,1.6 30.2,0 36.7,-4.1 35.8,-4.5 42.5,16.5 1.6,5.2 3,11.1 3,13.2s1.2,6.8 2.7,10.5c9.1,23.2 19,22.8 26.9,-0.9 1.5,-4.6 3.5,-9.4 4.4,-10.8s4.5,-8.1 7.9,-15c3.3,-6.9 7.8,-14.6 9.9,-17.2 16.9,-21.2 46.1,-47.9 73.6,-67.3 6.5,-4.6 17.5,-17.5 21.3,-24.9 1.4,-2.8 5.6,-9.7 9.3,-15.3 7.6,-11.4 12.1,-23.6 16.5,-44.6 1.4,-7.1 4,-15.3 6.4,-20.7 8.8,-19.7 11.5,-41.1 6.7,-51.6 -5.8,-12.5 -9.5,-53.5 -6.6,-71.9 2.1,-13.3 2.8,-25.5 1.9,-29.1 -1.1,-3.7 -9.1,-8.4 -14.4,-8.4 -8.9,0 -23.5,-15.2 -23.5,-24.4 0,-0.8 -2.2,-5.8 -5,-11 -5.6,-10.7 -5.8,-12.1 -3,-23.5 4.9,-19.7 8.3,-73 4.8,-75.9 -1.3,-1 -1.9,-0.7 -4,2M305.3,85.5c15.4,1.2 29.5,5.6 47.1,14.6 9.5,5 20.1,8.9 24.1,8.9 4.2,0 35.9,20.9 38,25.1 1.9,3.6 1.9,7.6 0,13 -0.9,2.4 -1.3,5.4 -1,6.6s0,4.4 -0.6,7c-2.5,11.2 -4,21.7 -4.9,35.8 -0.6,8.2 -1.9,20.2 -3.1,26.5 -1.1,6.3 -2.6,16.2 -3.3,22 -1.7,13.4 -4.1,25.4 -7,35.5 -4.2,14.1 -7.4,26.9 -8,31.5 -0.4,2.5 -2,9.9 -3.5,16.5 -1.6,6.6 -3.5,16.3 -4.1,21.5 -2.7,21.7 -10.3,50.7 -16.5,63 -5.4,10.5 -8.8,14 -11.4,11.6 -2.3,-2.1 -8.1,-16.2 -8.1,-19.8 0,-1.3 -1.2,-5 -2.6,-8.3s-3.6,-9.8 -4.8,-14.5c-1.3,-4.7 -3.2,-10.3 -4.3,-12.5s-2.4,-5.1 -2.8,-6.5 -2.5,-6.3 -4.7,-10.9c-5.7,-12.2 -8.5,-21.6 -9.3,-30.6 -0.8,-9.7 -1.8,-13.7 -5.6,-23.8 -1.6,-4.3 -3.6,-12.2 -4.4,-17.5s-2.2,-14.4 -3.1,-20.2c-1.7,-12.1 -2.5,-15.3 -6.4,-27 -3.6,-10.8 -8.2,-25.5 -11,-34.6 -3.6,-12.1 -4,-12.2 -8.9,-0.3 -5.7,14.1 -12.9,36.3 -14.6,45.2 -2.9,15.6 -8.1,40.7 -10.5,50.7 -1,4.1 -2.6,11.5 -3.5,16.5 -0.9,4.9 -3.2,12.8 -5.1,17.5 -5.4,12.9 -7.3,18 -9.4,24 -9.8,29.2 -25.8,73.1 -27.6,75.8 -2.4,3.7 -7.1,2.7 -11,-2.5 -4.5,-5.9 -7.6,-14.7 -13.9,-39.3 -3,-11.8 -6.6,-25.6 -8,-30.5 -4.8,-16.8 -10.5,-38.9 -15,-58.5 -2.4,-10.7 -5.2,-22.4 -6.1,-26 -1.6,-6.7 -4.5,-19.2 -8.8,-38.5 -1.4,-6.1 -3.2,-15.5 -4.1,-21s-2.2,-12.9 -3,-16.5 -1.9,-10.1 -2.5,-14.5 -2,-11.2 -3.1,-15.2c-1.1,-3.9 -2.4,-10.2 -3,-14 -0.5,-3.7 -1.2,-8.2 -1.5,-10 -1.6,-8.9 29.9,-30.1 58.6,-39.6 37.3,-12.2 56.4,-15.9 83.7,-16.1 11.7,-0.1 21.6,-0.5 22,-1 0.4,-0.4 2.8,-0.5 5.3,-0.2s7.5,0.8 11.3,1.1m146.9,111.2c22.3,23 22.4,98.5 0.3,144.8 -2.9,6 -6.2,13.9 -7.4,17.3 -8.3,24.4 -39.3,60.8 -44.6,52.2 -0.7,-1.1 4,-17.4 5.9,-20.5 2.2,-3.5 5.2,-17.2 6.1,-27.5 0.8,-9.2 3,-20.1 6.1,-30 1.3,-4.1 2.6,-9.5 3,-12s2.2,-10.2 4,-17.2 4,-17.8 4.8,-24 2.2,-14.6 3.1,-18.7c1.5,-7.1 2.4,-12.1 6,-35.6 0.8,-5.5 2.4,-12.7 3.5,-15.9 1.1,-3.3 2,-8.3 2,-11.1 0,-8.1 0.9,-8.3 7.2,-1.8m-361.5,3.8c4.9,8.5 8.8,18.1 12.8,31 4.9,16.2 7.7,23.9 11,30.5 5.6,11 11.7,32.9 16.4,58.5 1.1,6 2.9,15.3 4.1,20.5 3.8,17.3 3,56.1 -1.2,61.6 -7.8,9.9 -33,-7.3 -47.1,-32.1 -1.9,-3.3 -5.5,-9.4 -8,-13.5 -5.1,-8.2 -14.5,-30 -18.4,-42.5 -4.3,-13.7 -1.7,-66.3 4,-82C68.9,219.9 83.6,193 86,193c0.3,0 2.4,3.4 4.7,7.5m191,108.1c1.2,3.2 3.1,9.5 4.2,13.9s3.5,13.2 5.2,19.5c1.8,6.3 3.5,14.2 3.9,17.5 0.5,3.3 1.7,9.1 2.8,13 3.6,12.4 10.3,35.8 12.2,43 7.6,27.7 -17.3,46.3 -52.2,39 -4,-0.9 -8.3,-1.3 -9.6,-1 -3,0.7 -8.1,-2.4 -11.6,-7l-2.7,-3.5 4,-8.6c2.2,-4.7 4.5,-11.3 5.2,-14.7 0.6,-3.4 1.9,-8.2 2.9,-10.7 2.3,-6 6.2,-20.6 9.5,-36 6.4,-29.5 9.3,-40.2 14.3,-51.6 1.7,-3.8 3.7,-9.2 4.6,-11.9 0.9,-2.8 1.9,-5.6 2.1,-6.3 0.9,-2.6 3,-0.5 5.2,5.4"/></svg></div>
                   <div class="proto-info">
-                    <span class="proto-title">ru • amneziawg 3.1 (speed)</span>
+                    <span class="proto-title">ru • amneziawg 3.1</span>
                     <span class="proto-detail">прямой · amneziawg</span>
                     <div class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span style="opacity:0.4;">·</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></div>
                   </div>
@@ -4862,10 +5175,28 @@
                   </div>
                   <span class="proto-selected-mark">выбрано</span>
                 </div>
+                <button type="button" class="proto-row" data-route-key="fi-anytls" data-route-tag="route:FI:ANYTLS" hidden data-action-route="fi-anytls">
+                  <span class="proto-icon-box" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="#74D8E8" d="M12,1 L22,6 V13 L18,20 L12,23 L6,20 L2,13 V6 Z M12,4 L5,8 V12 L8,17 L12,20 L16,17 L19,12 V8 Z M8,9 H16 V12 H13.5 V17 H10.5 V12 H8 Z"/></svg></span>
+                  <span class="proto-info">
+                    <span class="proto-title">fi • anytls</span>
+                    <span class="proto-detail">tls</span>
+                    <span class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span style="opacity:0.4;">·</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></span>
+                  </span>
+                  <span class="proto-selected-mark">выбрано</span>
+                </button>
+                <button type="button" class="proto-row" data-route-key="fi-awg15" data-action-route="fi-awg15" hidden>
+                  <span class="proto-icon-box" aria-hidden="true"><svg viewBox="0 0 568 568" width="18" height="18" fill="#E9F1FC"><path d="M472.8,24.2c-4.1,5.6 -9.5,14.9 -12.9,22.8 -2.9,6.6 -8.2,16.3 -16.3,29.8 -4.8,8 -14.3,8.9 -20.7,2.1 -2.6,-2.8 -8.9,-18.2 -8.9,-21.8 0,-7.2 -11,-8.5 -23,-2.7 -9.5,4.6 -12.6,4.6 -27,-0.5 -22.2,-7.8 -37.2,-11.8 -52,-13.9 -3.9,-0.6 -10.2,-1.5 -14,-2 -17.1,-2.4 -71,-0.1 -85,3.7 -12.1,3.3 -37.4,15.4 -54.9,26.3 -11.1,6.9 -13.4,8 -17.3,8 -4.5,0 -4.7,0.1 -12.2,9 -7.3,8.5 -16.2,16.8 -17.1,15.9 -0.2,-0.3 -0.9,-3.6 -1.5,-7.4 -2.3,-15.1 -12,-40.1 -20.3,-52.5 -1.8,-2.6 -3.7,-5.5 -4.3,-6.5 -1.6,-2.9 -3.2,-1 -5.4,6.4 -2.2,7.2 -2.5,16.5 -2.1,72.9 0.2,22.8 0,23.5 -10.7,37.1 -15.5,19.6 -29.9,54.7 -32.7,79.6 -0.8,7.1 -2.4,21.8 -3.7,32.5 -3.6,31.1 -3.5,35.3 1.4,53 1.1,4.1 3.1,11.4 4.4,16.1 1.2,4.8 4.4,13.3 7,19 2.5,5.7 5.9,13.6 7.4,17.5 12.3,30.9 53.6,76.9 79.9,89.1 23.9,11 29.5,15.2 34.1,25.4 1.4,2.9 4,8.3 5.8,11.9 1.9,3.6 6.7,14.3 10.8,23.8 18.9,44 22.8,45.4 29.8,11.1 7.3,-36.1 12.4,-39.7 49.9,-35.4 14.5,1.6 16.1,1.6 30.2,0 36.7,-4.1 35.8,-4.5 42.5,16.5 1.6,5.2 3,11.1 3,13.2s1.2,6.8 2.7,10.5c9.1,23.2 19,22.8 26.9,-0.9 1.5,-4.6 3.5,-9.4 4.4,-10.8s4.5,-8.1 7.9,-15c3.3,-6.9 7.8,-14.6 9.9,-17.2 16.9,-21.2 46.1,-47.9 73.6,-67.3 6.5,-4.6 17.5,-17.5 21.3,-24.9 1.4,-2.8 5.6,-9.7 9.3,-15.3 7.6,-11.4 12.1,-23.6 16.5,-44.6 1.4,-7.1 4,-15.3 6.4,-20.7 8.8,-19.7 11.5,-41.1 6.7,-51.6 -5.8,-12.5 -9.5,-53.5 -6.6,-71.9 2.1,-13.3 2.8,-25.5 1.9,-29.1 -1.1,-3.7 -9.1,-8.4 -14.4,-8.4 -8.9,0 -23.5,-15.2 -23.5,-24.4 0,-0.8 -2.2,-5.8 -5,-11 -5.6,-10.7 -5.8,-12.1 -3,-23.5 4.9,-19.7 8.3,-73 4.8,-75.9 -1.3,-1 -1.9,-0.7 -4,2M305.3,85.5c15.4,1.2 29.5,5.6 47.1,14.6 9.5,5 20.1,8.9 24.1,8.9 4.2,0 35.9,20.9 38,25.1 1.9,3.6 1.9,7.6 0,13 -0.9,2.4 -1.3,5.4 -1,6.6s0,4.4 -0.6,7c-2.5,11.2 -4,21.7 -4.9,35.8 -0.6,8.2 -1.9,20.2 -3.1,26.5 -1.1,6.3 -2.6,16.2 -3.3,22 -1.7,13.4 -4.1,25.4 -7,35.5 -4.2,14.1 -7.4,26.9 -8,31.5 -0.4,2.5 -2,9.9 -3.5,16.5 -1.6,6.6 -3.5,16.3 -4.1,21.5 -2.7,21.7 -10.3,50.7 -16.5,63 -5.4,10.5 -8.8,14 -11.4,11.6 -2.3,-2.1 -8.1,-16.2 -8.1,-19.8 0,-1.3 -1.2,-5 -2.6,-8.3s-3.6,-9.8 -4.8,-14.5c-1.3,-4.7 -3.2,-10.3 -4.3,-12.5s-2.4,-5.1 -2.8,-6.5 -2.5,-6.3 -4.7,-10.9c-5.7,-12.2 -8.5,-21.6 -9.3,-30.6 -0.8,-9.7 -1.8,-13.7 -5.6,-23.8 -1.6,-4.3 -3.6,-12.2 -4.4,-17.5s-2.2,-14.4 -3.1,-20.2c-1.7,-12.1 -2.5,-15.3 -6.4,-27 -3.6,-10.8 -8.2,-25.5 -11,-34.6 -3.6,-12.1 -4,-12.2 -8.9,-0.3 -5.7,14.1 -12.9,36.3 -14.6,45.2 -2.9,15.6 -8.1,40.7 -10.5,50.7 -1,4.1 -2.6,11.5 -3.5,16.5 -0.9,4.9 -3.2,12.8 -5.1,17.5 -5.4,12.9 -7.3,18 -9.4,24 -9.8,29.2 -25.8,73.1 -27.6,75.8 -2.4,3.7 -7.1,2.7 -11,-2.5 -4.5,-5.9 -7.6,-14.7 -13.9,-39.3 -3,-11.8 -6.6,-25.6 -8,-30.5 -4.8,-16.8 -10.5,-38.9 -15,-58.5 -2.4,-10.7 -5.2,-22.4 -6.1,-26 -1.6,-6.7 -4.5,-19.2 -8.8,-38.5 -1.4,-6.1 -3.2,-15.5 -4.1,-21s-2.2,-12.9 -3,-16.5 -1.9,-10.1 -2.5,-14.5 -2,-11.2 -3.1,-15.2c-1.1,-3.9 -2.4,-10.2 -3,-14 -0.5,-3.7 -1.2,-8.2 -1.5,-10 -1.6,-8.9 29.9,-30.1 58.6,-39.6 37.3,-12.2 56.4,-15.9 83.7,-16.1 11.7,-0.1 21.6,-0.5 22,-1 0.4,-0.4 2.8,-0.5 5.3,-0.2s7.5,0.8 11.3,1.1m146.9,111.2c22.3,23 22.4,98.5 0.3,144.8 -2.9,6 -6.2,13.9 -7.4,17.3 -8.3,24.4 -39.3,60.8 -44.6,52.2 -0.7,-1.1 4,-17.4 5.9,-20.5 2.2,-3.5 5.2,-17.2 6.1,-27.5 0.8,-9.2 3,-20.1 6.1,-30 1.3,-4.1 2.6,-9.5 3,-12s2.2,-10.2 4,-17.2 4,-17.8 4.8,-24 2.2,-14.6 3.1,-18.7c1.5,-7.1 2.4,-12.1 6,-35.6 0.8,-5.5 2.4,-12.7 3.5,-15.9 1.1,-3.3 2,-8.3 2,-11.1 0,-8.1 0.9,-8.3 7.2,-1.8m-361.5,3.8c4.9,8.5 8.8,18.1 12.8,31 4.9,16.2 7.7,23.9 11,30.5 5.6,11 11.7,32.9 16.4,58.5 1.1,6 2.9,15.3 4.1,20.5 3.8,17.3 3,56.1 -1.2,61.6 -7.8,9.9 -33,-7.3 -47.1,-32.1 -1.9,-3.3 -5.5,-9.4 -8,-13.5 -5.1,-8.2 -14.5,-30 -18.4,-42.5 -4.3,-13.7 -1.7,-66.3 4,-82C68.9,219.9 83.6,193 86,193c0.3,0 2.4,3.4 4.7,7.5m191,108.1c1.2,3.2 3.1,9.5 4.2,13.9s3.5,13.2 5.2,19.5c1.8,6.3 3.5,14.2 3.9,17.5 0.5,3.3 1.7,9.1 2.8,13 3.6,12.4 10.3,35.8 12.2,43 7.6,27.7 -17.3,46.3 -52.2,39 -4,-0.9 -8.3,-1.3 -9.6,-1 -3,0.7 -8.1,-2.4 -11.6,-7l-2.7,-3.5 4,-8.6c2.2,-4.7 4.5,-11.3 5.2,-14.7 0.6,-3.4 1.9,-8.2 2.9,-10.7 2.3,-6 6.2,-20.6 9.5,-36 6.4,-29.5 9.3,-40.2 14.3,-51.6 1.7,-3.8 3.7,-9.2 4.6,-11.9 0.9,-2.8 1.9,-5.6 2.1,-6.3 0.9,-2.6 3,-0.5 5.2,5.4"/></svg></span>
+                  <span class="proto-info">
+                    <span class="proto-title">fi • amneziawg 1.5</span>
+                    <span class="proto-detail">прямой маршрут</span>
+                    <span class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></span>
+                  </span>
+                  <span class="proto-selected-mark">выбрано</span>
+                </button>
                 <div class="proto-row" data-route-key="fi-awg" data-route-tag="route:FI:AWG" data-action-route="fi-awg" role="button" tabindex="0">
                   <div class="proto-icon-box"><svg viewBox="0 0 568 568" width="18" height="18" fill="#FB7185"><path d="M472.8,24.2c-4.1,5.6 -9.5,14.9 -12.9,22.8 -2.9,6.6 -8.2,16.3 -16.3,29.8 -4.8,8 -14.3,8.9 -20.7,2.1 -2.6,-2.8 -8.9,-18.2 -8.9,-21.8 0,-7.2 -11,-8.5 -23,-2.7 -9.5,4.6 -12.6,4.6 -27,-0.5 -22.2,-7.8 -37.2,-11.8 -52,-13.9 -3.9,-0.6 -10.2,-1.5 -14,-2 -17.1,-2.4 -71,-0.1 -85,3.7 -12.1,3.3 -37.4,15.4 -54.9,26.3 -11.1,6.9 -13.4,8 -17.3,8 -4.5,0 -4.7,0.1 -12.2,9 -7.3,8.5 -16.2,16.8 -17.1,15.9 -0.2,-0.3 -0.9,-3.6 -1.5,-7.4 -2.3,-15.1 -12,-40.1 -20.3,-52.5 -1.8,-2.6 -3.7,-5.5 -4.3,-6.5 -1.6,-2.9 -3.2,-1 -5.4,6.4 -2.2,7.2 -2.5,16.5 -2.1,72.9 0.2,22.8 0,23.5 -10.7,37.1 -15.5,19.6 -29.9,54.7 -32.7,79.6 -0.8,7.1 -2.4,21.8 -3.7,32.5 -3.6,31.1 -3.5,35.3 1.4,53 1.1,4.1 3.1,11.4 4.4,16.1 1.2,4.8 4.4,13.3 7,19 2.5,5.7 5.9,13.6 7.4,17.5 12.3,30.9 53.6,76.9 79.9,89.1 23.9,11 29.5,15.2 34.1,25.4 1.4,2.9 4,8.3 5.8,11.9 1.9,3.6 6.7,14.3 10.8,23.8 18.9,44 22.8,45.4 29.8,11.1 7.3,-36.1 12.4,-39.7 49.9,-35.4 14.5,1.6 16.1,1.6 30.2,0 36.7,-4.1 35.8,-4.5 42.5,16.5 1.6,5.2 3,11.1 3,13.2s1.2,6.8 2.7,10.5c9.1,23.2 19,22.8 26.9,-0.9 1.5,-4.6 3.5,-9.4 4.4,-10.8s4.5,-8.1 7.9,-15c3.3,-6.9 7.8,-14.6 9.9,-17.2 16.9,-21.2 46.1,-47.9 73.6,-67.3 6.5,-4.6 17.5,-17.5 21.3,-24.9 1.4,-2.8 5.6,-9.7 9.3,-15.3 7.6,-11.4 12.1,-23.6 16.5,-44.6 1.4,-7.1 4,-15.3 6.4,-20.7 8.8,-19.7 11.5,-41.1 6.7,-51.6 -5.8,-12.5 -9.5,-53.5 -6.6,-71.9 2.1,-13.3 2.8,-25.5 1.9,-29.1 -1.1,-3.7 -9.1,-8.4 -14.4,-8.4 -8.9,0 -23.5,-15.2 -23.5,-24.4 0,-0.8 -2.2,-5.8 -5,-11 -5.6,-10.7 -5.8,-12.1 -3,-23.5 4.9,-19.7 8.3,-73 4.8,-75.9 -1.3,-1 -1.9,-0.7 -4,2M305.3,85.5c15.4,1.2 29.5,5.6 47.1,14.6 9.5,5 20.1,8.9 24.1,8.9 4.2,0 35.9,20.9 38,25.1 1.9,3.6 1.9,7.6 0,13 -0.9,2.4 -1.3,5.4 -1,6.6s0,4.4 -0.6,7c-2.5,11.2 -4,21.7 -4.9,35.8 -0.6,8.2 -1.9,20.2 -3.1,26.5 -1.1,6.3 -2.6,16.2 -3.3,22 -1.7,13.4 -4.1,25.4 -7,35.5 -4.2,14.1 -7.4,26.9 -8,31.5 -0.4,2.5 -2,9.9 -3.5,16.5 -1.6,6.6 -3.5,16.3 -4.1,21.5 -2.7,21.7 -10.3,50.7 -16.5,63 -5.4,10.5 -8.8,14 -11.4,11.6 -2.3,-2.1 -8.1,-16.2 -8.1,-19.8 0,-1.3 -1.2,-5 -2.6,-8.3s-3.6,-9.8 -4.8,-14.5c-1.3,-4.7 -3.2,-10.3 -4.3,-12.5s-2.4,-5.1 -2.8,-6.5 -2.5,-6.3 -4.7,-10.9c-5.7,-12.2 -8.5,-21.6 -9.3,-30.6 -0.8,-9.7 -1.8,-13.7 -5.6,-23.8 -1.6,-4.3 -3.6,-12.2 -4.4,-17.5s-2.2,-14.4 -3.1,-20.2c-1.7,-12.1 -2.5,-15.3 -6.4,-27 -3.6,-10.8 -8.2,-25.5 -11,-34.6 -3.6,-12.1 -4,-12.2 -8.9,-0.3 -5.7,14.1 -12.9,36.3 -14.6,45.2 -2.9,15.6 -8.1,40.7 -10.5,50.7 -1,4.1 -2.6,11.5 -3.5,16.5 -0.9,4.9 -3.2,12.8 -5.1,17.5 -5.4,12.9 -7.3,18 -9.4,24 -9.8,29.2 -25.8,73.1 -27.6,75.8 -2.4,3.7 -7.1,2.7 -11,-2.5 -4.5,-5.9 -7.6,-14.7 -13.9,-39.3 -3,-11.8 -6.6,-25.6 -8,-30.5 -4.8,-16.8 -10.5,-38.9 -15,-58.5 -2.4,-10.7 -5.2,-22.4 -6.1,-26 -1.6,-6.7 -4.5,-19.2 -8.8,-38.5 -1.4,-6.1 -3.2,-15.5 -4.1,-21s-2.2,-12.9 -3,-16.5 -1.9,-10.1 -2.5,-14.5 -2,-11.2 -3.1,-15.2c-1.1,-3.9 -2.4,-10.2 -3,-14 -0.5,-3.7 -1.2,-8.2 -1.5,-10 -1.6,-8.9 29.9,-30.1 58.6,-39.6 37.3,-12.2 56.4,-15.9 83.7,-16.1 11.7,-0.1 21.6,-0.5 22,-1 0.4,-0.4 2.8,-0.5 5.3,-0.2s7.5,0.8 11.3,1.1m146.9,111.2c22.3,23 22.4,98.5 0.3,144.8 -2.9,6 -6.2,13.9 -7.4,17.3 -8.3,24.4 -39.3,60.8 -44.6,52.2 -0.7,-1.1 4,-17.4 5.9,-20.5 2.2,-3.5 5.2,-17.2 6.1,-27.5 0.8,-9.2 3,-20.1 6.1,-30 1.3,-4.1 2.6,-9.5 3,-12s2.2,-10.2 4,-17.2 4,-17.8 4.8,-24 2.2,-14.6 3.1,-18.7c1.5,-7.1 2.4,-12.1 6,-35.6 0.8,-5.5 2.4,-12.7 3.5,-15.9 1.1,-3.3 2,-8.3 2,-11.1 0,-8.1 0.9,-8.3 7.2,-1.8m-361.5,3.8c4.9,8.5 8.8,18.1 12.8,31 4.9,16.2 7.7,23.9 11,30.5 5.6,11 11.7,32.9 16.4,58.5 1.1,6 2.9,15.3 4.1,20.5 3.8,17.3 3,56.1 -1.2,61.6 -7.8,9.9 -33,-7.3 -47.1,-32.1 -1.9,-3.3 -5.5,-9.4 -8,-13.5 -5.1,-8.2 -14.5,-30 -18.4,-42.5 -4.3,-13.7 -1.7,-66.3 4,-82C68.9,219.9 83.6,193 86,193c0.3,0 2.4,3.4 4.7,7.5m191,108.1c1.2,3.2 3.1,9.5 4.2,13.9s3.5,13.2 5.2,19.5c1.8,6.3 3.5,14.2 3.9,17.5 0.5,3.3 1.7,9.1 2.8,13 3.6,12.4 10.3,35.8 12.2,43 7.6,27.7 -17.3,46.3 -52.2,39 -4,-0.9 -8.3,-1.3 -9.6,-1 -3,0.7 -8.1,-2.4 -11.6,-7l-2.7,-3.5 4,-8.6c2.2,-4.7 4.5,-11.3 5.2,-14.7 0.6,-3.4 1.9,-8.2 2.9,-10.7 2.3,-6 6.2,-20.6 9.5,-36 6.4,-29.5 9.3,-40.2 14.3,-51.6 1.7,-3.8 3.7,-9.2 4.6,-11.9 0.9,-2.8 1.9,-5.6 2.1,-6.3 0.9,-2.6 3,-0.5 5.2,5.4"/></svg></div>
                   <div class="proto-info">
-                    <span class="proto-title">fi • amneziawg 3.1 (speed)</span>
+                    <span class="proto-title">fi • amneziawg 3.1</span>
                     <span class="proto-detail">прямой · amneziawg</span>
                     <div class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span style="opacity:0.4;">·</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></div>
                   </div>
@@ -4938,10 +5269,28 @@
                   </div>
                   <span class="proto-selected-mark">выбрано</span>
                 </div>
+                <button type="button" class="proto-row" data-route-key="it-anytls" data-route-tag="route:IT:ANYTLS" hidden data-action-route="it-anytls">
+                  <span class="proto-icon-box" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="#74D8E8" d="M12,1 L22,6 V13 L18,20 L12,23 L6,20 L2,13 V6 Z M12,4 L5,8 V12 L8,17 L12,20 L16,17 L19,12 V8 Z M8,9 H16 V12 H13.5 V17 H10.5 V12 H8 Z"/></svg></span>
+                  <span class="proto-info">
+                    <span class="proto-title">it • anytls</span>
+                    <span class="proto-detail">tls</span>
+                    <span class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span style="opacity:0.4;">·</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></span>
+                  </span>
+                  <span class="proto-selected-mark">выбрано</span>
+                </button>
+                <button type="button" class="proto-row" data-route-key="it-awg15" data-action-route="it-awg15" hidden>
+                  <span class="proto-icon-box" aria-hidden="true"><svg viewBox="0 0 568 568" width="18" height="18" fill="#E9F1FC"><path d="M472.8,24.2c-4.1,5.6 -9.5,14.9 -12.9,22.8 -2.9,6.6 -8.2,16.3 -16.3,29.8 -4.8,8 -14.3,8.9 -20.7,2.1 -2.6,-2.8 -8.9,-18.2 -8.9,-21.8 0,-7.2 -11,-8.5 -23,-2.7 -9.5,4.6 -12.6,4.6 -27,-0.5 -22.2,-7.8 -37.2,-11.8 -52,-13.9 -3.9,-0.6 -10.2,-1.5 -14,-2 -17.1,-2.4 -71,-0.1 -85,3.7 -12.1,3.3 -37.4,15.4 -54.9,26.3 -11.1,6.9 -13.4,8 -17.3,8 -4.5,0 -4.7,0.1 -12.2,9 -7.3,8.5 -16.2,16.8 -17.1,15.9 -0.2,-0.3 -0.9,-3.6 -1.5,-7.4 -2.3,-15.1 -12,-40.1 -20.3,-52.5 -1.8,-2.6 -3.7,-5.5 -4.3,-6.5 -1.6,-2.9 -3.2,-1 -5.4,6.4 -2.2,7.2 -2.5,16.5 -2.1,72.9 0.2,22.8 0,23.5 -10.7,37.1 -15.5,19.6 -29.9,54.7 -32.7,79.6 -0.8,7.1 -2.4,21.8 -3.7,32.5 -3.6,31.1 -3.5,35.3 1.4,53 1.1,4.1 3.1,11.4 4.4,16.1 1.2,4.8 4.4,13.3 7,19 2.5,5.7 5.9,13.6 7.4,17.5 12.3,30.9 53.6,76.9 79.9,89.1 23.9,11 29.5,15.2 34.1,25.4 1.4,2.9 4,8.3 5.8,11.9 1.9,3.6 6.7,14.3 10.8,23.8 18.9,44 22.8,45.4 29.8,11.1 7.3,-36.1 12.4,-39.7 49.9,-35.4 14.5,1.6 16.1,1.6 30.2,0 36.7,-4.1 35.8,-4.5 42.5,16.5 1.6,5.2 3,11.1 3,13.2s1.2,6.8 2.7,10.5c9.1,23.2 19,22.8 26.9,-0.9 1.5,-4.6 3.5,-9.4 4.4,-10.8s4.5,-8.1 7.9,-15c3.3,-6.9 7.8,-14.6 9.9,-17.2 16.9,-21.2 46.1,-47.9 73.6,-67.3 6.5,-4.6 17.5,-17.5 21.3,-24.9 1.4,-2.8 5.6,-9.7 9.3,-15.3 7.6,-11.4 12.1,-23.6 16.5,-44.6 1.4,-7.1 4,-15.3 6.4,-20.7 8.8,-19.7 11.5,-41.1 6.7,-51.6 -5.8,-12.5 -9.5,-53.5 -6.6,-71.9 2.1,-13.3 2.8,-25.5 1.9,-29.1 -1.1,-3.7 -9.1,-8.4 -14.4,-8.4 -8.9,0 -23.5,-15.2 -23.5,-24.4 0,-0.8 -2.2,-5.8 -5,-11 -5.6,-10.7 -5.8,-12.1 -3,-23.5 4.9,-19.7 8.3,-73 4.8,-75.9 -1.3,-1 -1.9,-0.7 -4,2M305.3,85.5c15.4,1.2 29.5,5.6 47.1,14.6 9.5,5 20.1,8.9 24.1,8.9 4.2,0 35.9,20.9 38,25.1 1.9,3.6 1.9,7.6 0,13 -0.9,2.4 -1.3,5.4 -1,6.6s0,4.4 -0.6,7c-2.5,11.2 -4,21.7 -4.9,35.8 -0.6,8.2 -1.9,20.2 -3.1,26.5 -1.1,6.3 -2.6,16.2 -3.3,22 -1.7,13.4 -4.1,25.4 -7,35.5 -4.2,14.1 -7.4,26.9 -8,31.5 -0.4,2.5 -2,9.9 -3.5,16.5 -1.6,6.6 -3.5,16.3 -4.1,21.5 -2.7,21.7 -10.3,50.7 -16.5,63 -5.4,10.5 -8.8,14 -11.4,11.6 -2.3,-2.1 -8.1,-16.2 -8.1,-19.8 0,-1.3 -1.2,-5 -2.6,-8.3s-3.6,-9.8 -4.8,-14.5c-1.3,-4.7 -3.2,-10.3 -4.3,-12.5s-2.4,-5.1 -2.8,-6.5 -2.5,-6.3 -4.7,-10.9c-5.7,-12.2 -8.5,-21.6 -9.3,-30.6 -0.8,-9.7 -1.8,-13.7 -5.6,-23.8 -1.6,-4.3 -3.6,-12.2 -4.4,-17.5s-2.2,-14.4 -3.1,-20.2c-1.7,-12.1 -2.5,-15.3 -6.4,-27 -3.6,-10.8 -8.2,-25.5 -11,-34.6 -3.6,-12.1 -4,-12.2 -8.9,-0.3 -5.7,14.1 -12.9,36.3 -14.6,45.2 -2.9,15.6 -8.1,40.7 -10.5,50.7 -1,4.1 -2.6,11.5 -3.5,16.5 -0.9,4.9 -3.2,12.8 -5.1,17.5 -5.4,12.9 -7.3,18 -9.4,24 -9.8,29.2 -25.8,73.1 -27.6,75.8 -2.4,3.7 -7.1,2.7 -11,-2.5 -4.5,-5.9 -7.6,-14.7 -13.9,-39.3 -3,-11.8 -6.6,-25.6 -8,-30.5 -4.8,-16.8 -10.5,-38.9 -15,-58.5 -2.4,-10.7 -5.2,-22.4 -6.1,-26 -1.6,-6.7 -4.5,-19.2 -8.8,-38.5 -1.4,-6.1 -3.2,-15.5 -4.1,-21s-2.2,-12.9 -3,-16.5 -1.9,-10.1 -2.5,-14.5 -2,-11.2 -3.1,-15.2c-1.1,-3.9 -2.4,-10.2 -3,-14 -0.5,-3.7 -1.2,-8.2 -1.5,-10 -1.6,-8.9 29.9,-30.1 58.6,-39.6 37.3,-12.2 56.4,-15.9 83.7,-16.1 11.7,-0.1 21.6,-0.5 22,-1 0.4,-0.4 2.8,-0.5 5.3,-0.2s7.5,0.8 11.3,1.1m146.9,111.2c22.3,23 22.4,98.5 0.3,144.8 -2.9,6 -6.2,13.9 -7.4,17.3 -8.3,24.4 -39.3,60.8 -44.6,52.2 -0.7,-1.1 4,-17.4 5.9,-20.5 2.2,-3.5 5.2,-17.2 6.1,-27.5 0.8,-9.2 3,-20.1 6.1,-30 1.3,-4.1 2.6,-9.5 3,-12s2.2,-10.2 4,-17.2 4,-17.8 4.8,-24 2.2,-14.6 3.1,-18.7c1.5,-7.1 2.4,-12.1 6,-35.6 0.8,-5.5 2.4,-12.7 3.5,-15.9 1.1,-3.3 2,-8.3 2,-11.1 0,-8.1 0.9,-8.3 7.2,-1.8m-361.5,3.8c4.9,8.5 8.8,18.1 12.8,31 4.9,16.2 7.7,23.9 11,30.5 5.6,11 11.7,32.9 16.4,58.5 1.1,6 2.9,15.3 4.1,20.5 3.8,17.3 3,56.1 -1.2,61.6 -7.8,9.9 -33,-7.3 -47.1,-32.1 -1.9,-3.3 -5.5,-9.4 -8,-13.5 -5.1,-8.2 -14.5,-30 -18.4,-42.5 -4.3,-13.7 -1.7,-66.3 4,-82C68.9,219.9 83.6,193 86,193c0.3,0 2.4,3.4 4.7,7.5m191,108.1c1.2,3.2 3.1,9.5 4.2,13.9s3.5,13.2 5.2,19.5c1.8,6.3 3.5,14.2 3.9,17.5 0.5,3.3 1.7,9.1 2.8,13 3.6,12.4 10.3,35.8 12.2,43 7.6,27.7 -17.3,46.3 -52.2,39 -4,-0.9 -8.3,-1.3 -9.6,-1 -3,0.7 -8.1,-2.4 -11.6,-7l-2.7,-3.5 4,-8.6c2.2,-4.7 4.5,-11.3 5.2,-14.7 0.6,-3.4 1.9,-8.2 2.9,-10.7 2.3,-6 6.2,-20.6 9.5,-36 6.4,-29.5 9.3,-40.2 14.3,-51.6 1.7,-3.8 3.7,-9.2 4.6,-11.9 0.9,-2.8 1.9,-5.6 2.1,-6.3 0.9,-2.6 3,-0.5 5.2,5.4"/></svg></span>
+                  <span class="proto-info">
+                    <span class="proto-title">it • amneziawg 1.5</span>
+                    <span class="proto-detail">прямой маршрут</span>
+                    <span class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></span>
+                  </span>
+                  <span class="proto-selected-mark">выбрано</span>
+                </button>
                 <div class="proto-row" data-route-key="it-awg" data-route-tag="route:IT:AWG" data-action-route="it-awg" role="button" tabindex="0">
                   <div class="proto-icon-box"><svg viewBox="0 0 568 568" width="18" height="18" fill="#FB7185"><path d="M472.8,24.2c-4.1,5.6 -9.5,14.9 -12.9,22.8 -2.9,6.6 -8.2,16.3 -16.3,29.8 -4.8,8 -14.3,8.9 -20.7,2.1 -2.6,-2.8 -8.9,-18.2 -8.9,-21.8 0,-7.2 -11,-8.5 -23,-2.7 -9.5,4.6 -12.6,4.6 -27,-0.5 -22.2,-7.8 -37.2,-11.8 -52,-13.9 -3.9,-0.6 -10.2,-1.5 -14,-2 -17.1,-2.4 -71,-0.1 -85,3.7 -12.1,3.3 -37.4,15.4 -54.9,26.3 -11.1,6.9 -13.4,8 -17.3,8 -4.5,0 -4.7,0.1 -12.2,9 -7.3,8.5 -16.2,16.8 -17.1,15.9 -0.2,-0.3 -0.9,-3.6 -1.5,-7.4 -2.3,-15.1 -12,-40.1 -20.3,-52.5 -1.8,-2.6 -3.7,-5.5 -4.3,-6.5 -1.6,-2.9 -3.2,-1 -5.4,6.4 -2.2,7.2 -2.5,16.5 -2.1,72.9 0.2,22.8 0,23.5 -10.7,37.1 -15.5,19.6 -29.9,54.7 -32.7,79.6 -0.8,7.1 -2.4,21.8 -3.7,32.5 -3.6,31.1 -3.5,35.3 1.4,53 1.1,4.1 3.1,11.4 4.4,16.1 1.2,4.8 4.4,13.3 7,19 2.5,5.7 5.9,13.6 7.4,17.5 12.3,30.9 53.6,76.9 79.9,89.1 23.9,11 29.5,15.2 34.1,25.4 1.4,2.9 4,8.3 5.8,11.9 1.9,3.6 6.7,14.3 10.8,23.8 18.9,44 22.8,45.4 29.8,11.1 7.3,-36.1 12.4,-39.7 49.9,-35.4 14.5,1.6 16.1,1.6 30.2,0 36.7,-4.1 35.8,-4.5 42.5,16.5 1.6,5.2 3,11.1 3,13.2s1.2,6.8 2.7,10.5c9.1,23.2 19,22.8 26.9,-0.9 1.5,-4.6 3.5,-9.4 4.4,-10.8s4.5,-8.1 7.9,-15c3.3,-6.9 7.8,-14.6 9.9,-17.2 16.9,-21.2 46.1,-47.9 73.6,-67.3 6.5,-4.6 17.5,-17.5 21.3,-24.9 1.4,-2.8 5.6,-9.7 9.3,-15.3 7.6,-11.4 12.1,-23.6 16.5,-44.6 1.4,-7.1 4,-15.3 6.4,-20.7 8.8,-19.7 11.5,-41.1 6.7,-51.6 -5.8,-12.5 -9.5,-53.5 -6.6,-71.9 2.1,-13.3 2.8,-25.5 1.9,-29.1 -1.1,-3.7 -9.1,-8.4 -14.4,-8.4 -8.9,0 -23.5,-15.2 -23.5,-24.4 0,-0.8 -2.2,-5.8 -5,-11 -5.6,-10.7 -5.8,-12.1 -3,-23.5 4.9,-19.7 8.3,-73 4.8,-75.9 -1.3,-1 -1.9,-0.7 -4,2M305.3,85.5c15.4,1.2 29.5,5.6 47.1,14.6 9.5,5 20.1,8.9 24.1,8.9 4.2,0 35.9,20.9 38,25.1 1.9,3.6 1.9,7.6 0,13 -0.9,2.4 -1.3,5.4 -1,6.6s0,4.4 -0.6,7c-2.5,11.2 -4,21.7 -4.9,35.8 -0.6,8.2 -1.9,20.2 -3.1,26.5 -1.1,6.3 -2.6,16.2 -3.3,22 -1.7,13.4 -4.1,25.4 -7,35.5 -4.2,14.1 -7.4,26.9 -8,31.5 -0.4,2.5 -2,9.9 -3.5,16.5 -1.6,6.6 -3.5,16.3 -4.1,21.5 -2.7,21.7 -10.3,50.7 -16.5,63 -5.4,10.5 -8.8,14 -11.4,11.6 -2.3,-2.1 -8.1,-16.2 -8.1,-19.8 0,-1.3 -1.2,-5 -2.6,-8.3s-3.6,-9.8 -4.8,-14.5c-1.3,-4.7 -3.2,-10.3 -4.3,-12.5s-2.4,-5.1 -2.8,-6.5 -2.5,-6.3 -4.7,-10.9c-5.7,-12.2 -8.5,-21.6 -9.3,-30.6 -0.8,-9.7 -1.8,-13.7 -5.6,-23.8 -1.6,-4.3 -3.6,-12.2 -4.4,-17.5s-2.2,-14.4 -3.1,-20.2c-1.7,-12.1 -2.5,-15.3 -6.4,-27 -3.6,-10.8 -8.2,-25.5 -11,-34.6 -3.6,-12.1 -4,-12.2 -8.9,-0.3 -5.7,14.1 -12.9,36.3 -14.6,45.2 -2.9,15.6 -8.1,40.7 -10.5,50.7 -1,4.1 -2.6,11.5 -3.5,16.5 -0.9,4.9 -3.2,12.8 -5.1,17.5 -5.4,12.9 -7.3,18 -9.4,24 -9.8,29.2 -25.8,73.1 -27.6,75.8 -2.4,3.7 -7.1,2.7 -11,-2.5 -4.5,-5.9 -7.6,-14.7 -13.9,-39.3 -3,-11.8 -6.6,-25.6 -8,-30.5 -4.8,-16.8 -10.5,-38.9 -15,-58.5 -2.4,-10.7 -5.2,-22.4 -6.1,-26 -1.6,-6.7 -4.5,-19.2 -8.8,-38.5 -1.4,-6.1 -3.2,-15.5 -4.1,-21s-2.2,-12.9 -3,-16.5 -1.9,-10.1 -2.5,-14.5 -2,-11.2 -3.1,-15.2c-1.1,-3.9 -2.4,-10.2 -3,-14 -0.5,-3.7 -1.2,-8.2 -1.5,-10 -1.6,-8.9 29.9,-30.1 58.6,-39.6 37.3,-12.2 56.4,-15.9 83.7,-16.1 11.7,-0.1 21.6,-0.5 22,-1 0.4,-0.4 2.8,-0.5 5.3,-0.2s7.5,0.8 11.3,1.1m146.9,111.2c22.3,23 22.4,98.5 0.3,144.8 -2.9,6 -6.2,13.9 -7.4,17.3 -8.3,24.4 -39.3,60.8 -44.6,52.2 -0.7,-1.1 4,-17.4 5.9,-20.5 2.2,-3.5 5.2,-17.2 6.1,-27.5 0.8,-9.2 3,-20.1 6.1,-30 1.3,-4.1 2.6,-9.5 3,-12s2.2,-10.2 4,-17.2 4,-17.8 4.8,-24 2.2,-14.6 3.1,-18.7c1.5,-7.1 2.4,-12.1 6,-35.6 0.8,-5.5 2.4,-12.7 3.5,-15.9 1.1,-3.3 2,-8.3 2,-11.1 0,-8.1 0.9,-8.3 7.2,-1.8m-361.5,3.8c4.9,8.5 8.8,18.1 12.8,31 4.9,16.2 7.7,23.9 11,30.5 5.6,11 11.7,32.9 16.4,58.5 1.1,6 2.9,15.3 4.1,20.5 3.8,17.3 3,56.1 -1.2,61.6 -7.8,9.9 -33,-7.3 -47.1,-32.1 -1.9,-3.3 -5.5,-9.4 -8,-13.5 -5.1,-8.2 -14.5,-30 -18.4,-42.5 -4.3,-13.7 -1.7,-66.3 4,-82C68.9,219.9 83.6,193 86,193c0.3,0 2.4,3.4 4.7,7.5m191,108.1c1.2,3.2 3.1,9.5 4.2,13.9s3.5,13.2 5.2,19.5c1.8,6.3 3.5,14.2 3.9,17.5 0.5,3.3 1.7,9.1 2.8,13 3.6,12.4 10.3,35.8 12.2,43 7.6,27.7 -17.3,46.3 -52.2,39 -4,-0.9 -8.3,-1.3 -9.6,-1 -3,0.7 -8.1,-2.4 -11.6,-7l-2.7,-3.5 4,-8.6c2.2,-4.7 4.5,-11.3 5.2,-14.7 0.6,-3.4 1.9,-8.2 2.9,-10.7 2.3,-6 6.2,-20.6 9.5,-36 6.4,-29.5 9.3,-40.2 14.3,-51.6 1.7,-3.8 3.7,-9.2 4.6,-11.9 0.9,-2.8 1.9,-5.6 2.1,-6.3 0.9,-2.6 3,-0.5 5.2,5.4"/></svg></div>
                   <div class="proto-info">
-                    <span class="proto-title">it • amneziawg 3.1 (speed)</span>
+                    <span class="proto-title">it • amneziawg 3.1</span>
                     <span class="proto-detail">прямой · amneziawg</span>
                     <div class="proto-telemetry"><span class="metric-k">отклик:</span> <span class="metric-v" data-metric-latency>—</span> <span style="opacity:0.4;">·</span> <span class="metric-k">скорость:</span> <span class="metric-v" data-metric-speed>—</span></div>
                   </div>
@@ -5228,6 +5577,49 @@
       <div id="in-app-modal-content" style="text-align: left;"></div>
     </div>
   </div>
+
+  <!-- Strategy finder -->
+  <dialog id="local-strategies-dialog" class="ls-dialog" closedby="any" aria-labelledby="ls-modal-title">
+    <header class="ls-header">
+      <div>
+        <h1 id="ls-modal-title" class="ls-title">подбор стратегии</h1>
+        <p id="ls-modal-note" class="ls-note"></p>
+      </div>
+      <form method="dialog">
+        <button id="ls-close-x" class="ls-close" type="submit" aria-label="закрыть">×</button>
+      </form>
+    </header>
+    <div class="ls-status">
+      <div class="ls-status-row">
+        <p id="ls-status-text" role="status"></p>
+        <div class="ls-status-meta">
+          <span id="ls-status-count" hidden></span>
+          <span id="ls-status-percent" hidden>0%</span>
+        </div>
+      </div>
+      <progress id="ls-progress-track" class="ls-progress-track" aria-label="прогресс замера" value="0" hidden></progress>
+    </div>
+    <div id="ls-list" class="ls-list" role="region" aria-label="результаты замера" tabindex="0">
+      <table class="ls-table" aria-labelledby="ls-modal-title">
+        <colgroup><col><col span="2"><col><col></colgroup>
+        <thead>
+          <tr>
+            <th id="ls-strategy-heading" scope="col">стратегия</th>
+            <th scope="col"><span class="ls-service-heading"><svg viewBox="0 0 16 12" aria-hidden="true" focusable="false"><rect x="1" y="1.5" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M6.5 3.5v5l4-2.5z" fill="currentColor"/></svg><span>youtube</span></span></th>
+            <th scope="col"><span class="ls-service-heading"><svg viewBox="0 0 16 12" aria-hidden="true" focusable="false"><path d="M4 2.1a14 14 0 0 1 8 0l1 1.4a7 7 0 0 1 1.5 1l-.8 4.2a8 8 0 0 1-3.1 1.3l-.9-1.2a6 6 0 0 0 1.2-.5 8 8 0 0 1-4.8 0 6 6 0 0 0 1.2.5l-.9 1.2a8 8 0 0 1-3.1-1.3l-.8-4.2a7 7 0 0 1 1.5-1z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><circle cx="6" cy="5.8" r=".65" fill="currentColor"/><circle cx="10" cy="5.8" r=".65" fill="currentColor"/></svg><span>discord</span></span></th>
+            <th scope="col"><span class="ls-service-heading"><svg viewBox="0 0 16 12" aria-hidden="true" focusable="false"><path d="M3.3 9.7h9.1a2.1 2.1 0 0 0 .2-4.2A4 4 0 0 0 5 4.1a2.8 2.8 0 0 0-1.7 5.6Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.1 8.2h5.8" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg><span>cloudflare</span></span></th>
+            <th id="ls-ping-heading" scope="col">ping</th>
+          </tr>
+        </thead>
+        <tbody id="ls-results"></tbody>
+      </table>
+    </div>
+    <footer class="ls-footer">
+      <button id="ls-btn-stop" type="button" disabled>стоп</button>
+      <button id="ls-btn-measure" type="button" autofocus>подобрать автоматически</button>
+      <button id="ls-btn-apply" class="ls-btn-primary" type="button">применить</button>
+    </footer>
+  </dialog>
 
   <div class="motion-toast" id="toast"></div>
   <div id="deytt-hud-toast" class="routes-toast-hud" popover="manual" aria-hidden="true">
@@ -6388,21 +6780,6 @@
         }
       }
 
-      // Live update Home Screen metrics if active or during auto-select probe
-      if (stage === "complete" && latency != null) {
-        const homeLat = document.getElementById("home-latency");
-        const homeSpd = document.getElementById("home-speed");
-        const homeMeasureBtn = document.getElementById("home-measure");
-        if (homeLat && (homeLat.textContent === "—" || activeRouteKey === "auto")) {
-          homeLat.textContent = latency;
-          document.getElementById("home-latency-unit")?.removeAttribute("hidden");
-        }
-        if (homeSpd && speedMbps != null && (homeSpd.textContent === "—" || activeRouteKey === "auto")) {
-          homeSpd.textContent = speedMbps;
-          document.getElementById("home-speed-unit")?.removeAttribute("hidden");
-        }
-        if (homeMeasureBtn) homeMeasureBtn.classList.remove("is-measuring");
-      }
     };
 
     let currentSubscriptionKey = "";
@@ -6617,6 +6994,10 @@
         const el = document.querySelector(selector);
         if (el) el.textContent = text;
       };
+      const setIdText = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+      };
       const setIdTitle = (id, title) => {
         const el = document.getElementById(id);
         if (el) el.title = title;
@@ -6653,6 +7034,9 @@
         setSelText('#card-route-auto .quick-select-title', t("автоподбор", "auto-select"));
         setSelText('#card-route-auto .quick-select-sub', t("выберем доступный узел", "picks the best available node"));
         setSelText('#card-route-ru-de .quick-select-title', t("lte · белые списки", "lte · allowlist"));
+        setSelText('#card-route-zapret .quick-select-title', t("запрет", "zapret"));
+        setSelText('#card-route-zapret .quick-select-sub', t("локальный обход dpi · без смены ip", "local dpi bypass · keeps ip"));
+        setIdText('btn-local-strategies', t("стратегии", "strategies"));
 
         const countryNames = {
           nl: t("нидерланды", "netherlands"),
@@ -6669,10 +7053,10 @@
         stageRoutes.querySelectorAll('.proto-row[data-route-key$="-awg"] .proto-detail').forEach(el => {
           el.textContent = t("прямой · amneziawg", "direct · amneziawg");
         });
-        stageRoutes.querySelectorAll('.proto-row:not([data-route-key^="ru-"]):not([data-route-key$="-awg"]):not([data-route-key$="-hy2"]):not([data-route-key$="-tuic"]) .proto-detail').forEach(el => {
+        stageRoutes.querySelectorAll('.proto-row:not([data-route-key^="ru-"]):not([data-route-key$="-awg"]):not([data-route-key$="-hy2"]):not([data-route-key$="-tuic"]):not([data-route-key$="-anytls"]):not([data-route-key$="-awg15"]) .proto-detail').forEach(el => {
           el.textContent = t("каскадный маршрут", "cascade route");
         });
-        stageRoutes.querySelectorAll('.proto-row[data-route-key^="ru-"]:not([data-route-key$="-awg"]) .proto-detail, .proto-row[data-route-key$="-hy2"] .proto-detail, .proto-row[data-route-key$="-tuic"] .proto-detail').forEach(el => {
+        stageRoutes.querySelectorAll('.proto-row[data-route-key^="ru-"]:not([data-route-key$="-awg"]):not([data-route-key$="-anytls"]):not([data-route-key$="-awg15"]) .proto-detail, .proto-row[data-route-key$="-hy2"] .proto-detail, .proto-row[data-route-key$="-tuic"] .proto-detail').forEach(el => {
           el.textContent = t("прямой маршрут", "direct route");
         });
         stageRoutes.querySelectorAll(".proto-telemetry").forEach(tel => {
@@ -6683,7 +7067,7 @@
         stageRoutes.querySelectorAll(".proto-selected-mark").forEach(el => {
           el.textContent = t("выбрано", "selected");
         });
-        stageRoutes.querySelectorAll(".btn-select-route").forEach(btn => {
+        stageRoutes.querySelectorAll(".btn-select-route[data-action-route]").forEach(btn => {
           const isSel = btn.closest(".is-selected") || btn.classList.contains("is-selected");
           btn.textContent = isSel ? t("активен ✓", "active ✓") : t("выбрать", "select");
         });
@@ -6870,9 +7254,11 @@
     let currentRouteCatalog = [];
     const routeProtocolKey = route => {
       const protocol = String(route.protocol || route.protocolName || "").toLowerCase();
-      if (protocol.includes("awg") || protocol.includes("amnezia")) return "awg";
+      if (protocol === "awg15") return "awg15";
+      if (protocol === "awg31" || protocol.includes("amnezia")) return "awg";
       if (protocol.includes("hysteria") || protocol.includes("hy2")) return "hy2";
       if (protocol.includes("tuic")) return "tuic";
+      if (protocol === "anytls") return "anytls";
       if (protocol.includes("trojan")) return "trojan";
       if (protocol.includes("vless")) return "vless";
       return "";
@@ -6882,6 +7268,7 @@
       const direct = routes.find(route => String(route.id || "").toLowerCase() === value || String(route.tag || "").toLowerCase() === value);
       if (direct) return direct;
       if (value === "auto") return routes.find(route => route.countryCode === "AUTO");
+      if (value === "local:zapret" || value === "zapret") return routes.find(route => route.id === "local:zapret" || route.protocol === "LOCAL");
       if (value === "ru-de" || value === "lte" || value === "route:de:lte") return routes.find(route => route.protocol === "LTE" || route.id === "route:DE:LTE" || route.tag === "route:DE:LTE" || route.id === "ru-de" || route.countryCode === "RU-DE" || route.countryCode === "EU");
       const [country, protocol] = value.split("-");
       return routes.find(route => {
@@ -6944,19 +7331,39 @@
         if (!rows.length) return;
         const route = routeForCard(rows[0], routes);
         const name = accordion.querySelector(".country-name");
-        if (name && route?.countryName) name.textContent = route.countryName;
+        const enCountryFallback = { nl: "netherlands", de: "germany", ru: "russia", fi: "finland", it: "italy" };
+        const en = document.documentElement.lang === "en";
+        const cKey = (accordion.dataset.countryKey || "").toLowerCase();
+        if (name) {
+          if (en && enCountryFallback[cKey]) name.textContent = enCountryFallback[cKey];
+          else if (route?.countryName) name.textContent = route.countryName;
+        }
         const selected = rows.some(row => routeForCard(row, routes)?.isSelected === true);
+        const summary = accordion.querySelector(".country-protos-summary");
+        if (summary) {
+          const names = rows.map(row => routeForCard(row, routes)?.protocolName?.toLowerCase()).filter(Boolean);
+          summary.textContent = [...new Set(names)].join(" · ");
+        }
         accordion.classList.toggle("is-selected", selected);
         updateCountryRankings(accordion);
       });
-      const selected = routes.find(route => route.isSelected === true);
-      if (selected) activeRouteKey = selected.countryCode === "AUTO" ? "auto" :
-        (selected.protocol === "LTE" || selected.countryCode === "RU-DE" || selected.countryCode === "EU" || selected.id === "route:DE:LTE") ? "ru-de" : `${String(selected.countryCode).toLowerCase()}-${routeProtocolKey(selected)}`;
+      document.querySelectorAll(".quick-select-card").forEach(card => {
+        const route = routeForCard(card, routes);
+        setRouteCardVisible(card, !!route);
+        if (!route) return;
+        const isCurrent = route.isSelected === true;
+        card.classList.toggle("is-selected", isCurrent);
+        const en = document.documentElement.lang === "en";
+        const btn = card.querySelector(".btn-select-route[data-action-route]");
+        if (btn) btn.textContent = isCurrent ? (en ? "active ✓" : "активен ✓") : (en ? "select" : "выбрать");
+      });
     };
 
     // Routes Selection & Syncing with Globe (Authentic Routes from WindowsRouteCatalog)
     const routeDetails = {
       auto: { flag: "✦", country: "", city: "автоподбор" },
+      "local:zapret": { flag: "", country: "", city: "запрет" },
+      "zapret": { flag: "", country: "", city: "запрет" },
       "ru-de": { flag: "🇪🇺", country: "европа", city: "lte • белые списки" },
       "lte": { flag: "🇪🇺", country: "европа", city: "lte • белые списки" },
       nl: { flag: "🇳🇱", country: "нидерланды", city: "амстердам" },
@@ -6991,25 +7398,35 @@
       "it-awg": { flag: "🇮🇹", country: "италия", city: "amneziawg3.1" }
     };
 
-    let activeRouteKey = "auto";
-
     function selectRoute(key) {
-      activeRouteKey = key;
       postHost('route:select:' + key);
+      const en = document.documentElement.lang === "en";
       const route = routeForUiKey(key);
       const data = routeDetails[key] || routeDetails.auto;
-      const countryName = route?.countryName || data.country;
-      const routeName = route?.protocolName || data.city;
+      const countryName = key === "local:zapret" || key === "zapret"
+        ? (en ? "zapret" : "запрет")
+        : (route?.countryName || data.country);
+      const routeName = key === "local:zapret" || key === "zapret"
+        ? (en ? "zapret" : "запрет")
+        : key === "auto"
+          ? (en ? "auto-select" : "автоподбор")
+          : key === "ru-de" || key === "lte"
+            ? (en ? "lte • allowlist" : "lte • белые списки")
+            : (route?.protocolName || data.city);
       const routeCountryCode = String(route?.countryCode || (key === "ru-de" ? "RU-DE" : key.split("-")[0]) || "").toUpperCase();
-      const hasRouteProtocol = route ? Boolean(routeProtocolKey(route)) : /^(nl|de|ru|fi|it)-(vless|hy2|trojan|tuic|awg)$/.test(key);
-      const compactProtocol = hasRouteProtocol ? data.city : "";
+      const hasRouteProtocol = route ? Boolean(routeProtocolKey(route)) : /^(nl|de|ru|fi|it)-(vless|hy2|trojan|tuic|anytls|awg15|awg)$/.test(key);
+      const compactProtocol = hasRouteProtocol ? (routeDetails[key]?.city || route?.protocolName || "") : "";
 
       function setSelectedFlag(element) {
         if (!element) return;
         const code = /^(NL|DE|RU|FI|IT|RU-DE|EU)$/.test(routeCountryCode) ? routeCountryCode : "";
         element.dataset.country = code;
         element.classList.toggle("is-generic", !code);
-        element.innerHTML = (code && code !== "AUTO") ? getFlagSvg(code, 44, 30) : '<svg viewBox="0 0 24 24" width="22" height="22" stroke="#64E9FF" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>';
+        if (key === "local:zapret" || key === "zapret") {
+          element.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" stroke="#38BDF8" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/><path d="M9.5 12.5l1.7 1.7 3.3-3.7"/></svg>';
+        } else {
+          element.innerHTML = (code && code !== "AUTO") ? getFlagSvg(code, 44, 30) : '<svg viewBox="0 0 24 24" width="22" height="22" stroke="#64E9FF" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>';
+        }
         element.setAttribute("aria-label", code);
       }
 
@@ -7023,11 +7440,12 @@
         homeCountry.hidden = key === "auto" || !countryName;
       }
       if (homeCity) homeCity.textContent = routeName;
-      const en = document.documentElement.lang === "en";
       const homeRouteSubtitle = document.getElementById("home-route-subtitle");
       if (homeRouteSubtitle) {
         if (key === "auto") {
           homeRouteSubtitle.innerHTML = `<span class="route-accent-tag">auto</span> <span style="opacity:0.4;">·</span> <span>${en ? "picks the fastest european exit" : "выбирает самый быстрый европейский выход"}</span>`;
+        } else if (key === "local:zapret" || key === "zapret") {
+          homeRouteSubtitle.textContent = en ? "local dpi bypass · keeps ip" : "локальный обход dpi · без смены ip";
         } else if (key === "ru-de") {
           homeRouteSubtitle.textContent = en ? "russian ingress and european exit" : "российский вход и европейский выход";
         } else {
@@ -7055,17 +7473,18 @@
       document.querySelectorAll("[data-route-key]").forEach(card => {
         const isCurrent = card.dataset.routeKey === key;
         card.classList.toggle("is-selected", isCurrent);
-        const btn = card.querySelector(".btn-select-route");
+        const btn = card.querySelector(".btn-select-route[data-action-route]") || card.querySelector(".btn-select-route");
         if (btn) btn.textContent = isCurrent ? (en ? "active ✓" : "активен ✓") : (en ? "select" : "выбрать");
       });
 
       // Notify atlas with region code
-      const atlasKey = key.includes("-") && key !== "ru-de" ? key.split("-")[0] : key;
+      const atlasKey = (key === "local:zapret" || key === "zapret") ? "local:zapret" : (key.includes("-") && key !== "ru-de" ? key.split("-")[0] : key);
       if (typeof window.deyttSetMapRoute === "function") {
         window.deyttSetMapRoute(atlasKey);
       }
 
-      showToast(en ? `route selected: ${routeName}` : `выбран маршрут: ${routeName}`);
+      const displayRouteName = (key === "local:zapret" || key === "zapret") ? (en ? "zapret" : "запрет") : routeName;
+      showToast(en ? `route selected: ${displayRouteName}` : `выбран маршрут: ${displayRouteName}`);
     }
 
     window.deyttSelectRouteFromAtlas = function(key) {
@@ -7080,11 +7499,20 @@
       });
     });
 
-    document.querySelectorAll(".smart-route-row").forEach(row => {
-      row.addEventListener("click", () => {
+    document.querySelectorAll(".smart-route-row, .quick-select-card").forEach(row => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("button")) return;
         if (row.dataset.routeKey) selectRoute(row.dataset.routeKey);
       });
     });
+
+    const btnLocalStrategies = document.getElementById("btn-local-strategies");
+    if (btnLocalStrategies) {
+      btnLocalStrategies.addEventListener("click", (e) => {
+        e.stopPropagation();
+        postHost("local:strategies");
+      });
+    }
 
     // Country Accordion Expand / Collapse with Realtime Backend Probing
     document.querySelectorAll(".country-accordion-header").forEach(header => {
@@ -7197,23 +7625,24 @@
 
       // Значение важнее статуса подключения: измеренные данные остаются на экране
       // до перезамера, спиннер — только когда измерять ещё нечего.
-      const isMeasuring = state.measuring === true || state.latency === "…" || state.speed === "…";
       const hasLatencyValue = state.latency != null && state.latency !== "" && state.latency !== "—" && state.latency !== "…";
       const hasSpeedValue = state.speed != null && state.speed !== "" && state.speed !== "—" && state.speed !== "…";
       const latencyEl = document.getElementById("home-latency");
       const latencyUnit = document.getElementById("home-latency-unit");
       if (latencyEl) {
+        latencyEl.setAttribute("aria-busy", String(state.latency === "…"));
+        latencyEl.title = state.latencyError || "";
         if (hasLatencyValue) {
           latencyEl.classList.remove("is-empty");
           latencyEl.textContent = state.latency;
           if (latencyUnit) latencyUnit.hidden = false;
-        } else if (state.latency === "…" || isMeasuring) {
+        } else if (state.latency === "…") {
           latencyEl.classList.add("is-empty");
           latencyEl.innerHTML = typeof getSpokeSpinnerSvg === "function" ? getSpokeSpinnerSvg(24) : "…";
           if (latencyUnit) latencyUnit.hidden = true;
         } else {
           latencyEl.classList.remove("is-empty");
-          latencyEl.textContent = "—";
+          latencyEl.textContent = state.latencyError || "—";
           if (latencyUnit) latencyUnit.hidden = true;
         }
       }
@@ -7221,17 +7650,19 @@
       const speedEl = document.getElementById("home-speed");
       const speedUnit = document.getElementById("home-speed-unit");
       if (speedEl) {
+        speedEl.setAttribute("aria-busy", String(state.speed === "…"));
+        speedEl.title = state.speedError || "";
         if (hasSpeedValue) {
           speedEl.classList.remove("is-empty");
           speedEl.textContent = state.speed;
           if (speedUnit) speedUnit.hidden = false;
-        } else if (state.speed === "…" || isMeasuring) {
+        } else if (state.speed === "…") {
           speedEl.classList.add("is-empty");
           speedEl.innerHTML = typeof getSpokeSpinnerSvg === "function" ? getSpokeSpinnerSvg(24) : "…";
           if (speedUnit) speedUnit.hidden = true;
         } else {
           speedEl.classList.remove("is-empty");
-          speedEl.textContent = "—";
+          speedEl.textContent = state.speedError || "—";
           if (speedUnit) speedUnit.hidden = true;
         }
       }
@@ -7239,9 +7670,8 @@
       const enMode = document.documentElement.lang === "en";
       const homeRouteSubtitle = document.getElementById("home-route-subtitle");
       const isAutoRoute = state.country === "автоподбор" || state.country === "auto-select" || state.country === "auto";
-      if (homeRouteSubtitle && (!isAutoRoute || state.statusTone === "error")) {
-        if (state.message) homeRouteSubtitle.textContent = state.message;
-        else if (isGood) homeRouteSubtitle.textContent = enMode ? "secure tunnel active" : "защищенный туннель активен";
+      if (homeRouteSubtitle && !isAutoRoute && state.statusTone !== "error" && isGood) {
+        homeRouteSubtitle.textContent = enMode ? "secure tunnel active" : "защищенный туннель активен";
       }
 
       if (window.deyttMapAtlas) {
@@ -7910,6 +8340,221 @@
         });
       });
     };
+
+    (function initLocalStrategiesDialog() {
+      const dialog = document.getElementById("local-strategies-dialog");
+      const titleEl = document.getElementById("ls-modal-title");
+      const noteEl = document.getElementById("ls-modal-note");
+      const statusTextEl = document.getElementById("ls-status-text");
+      const statusCountEl = document.getElementById("ls-status-count");
+      const statusPercentEl = document.getElementById("ls-status-percent");
+      const progressTrack = document.getElementById("ls-progress-track");
+      const listEl = document.getElementById("ls-list");
+      const resultsEl = document.getElementById("ls-results");
+      const strategyHeading = document.getElementById("ls-strategy-heading");
+      const pingHeading = document.getElementById("ls-ping-heading");
+      const closeBtn = document.getElementById("ls-close-x");
+      const stopBtn = document.getElementById("ls-btn-stop");
+      const measureBtn = document.getElementById("ls-btn-measure");
+      const applyBtn = document.getElementById("ls-btn-apply");
+      const expandedIds = new Set();
+      const services = ["youtube", "discord", "cloudflare"];
+      let currentState;
+
+      dialog.addEventListener("close", () => postHost("local:strategies:close"));
+      stopBtn.addEventListener("click", () => {
+        if (currentState.measuring) postHost("local:strategies:cancel");
+      });
+      measureBtn.addEventListener("click", () => {
+        if (!currentState.measuring) postHost("local:strategies:start");
+      });
+      applyBtn.addEventListener("click", () => {
+        const { selectedStrategy, recommendedStrategy, activeStrategy } = currentState;
+        postHost("local:strategies:apply:" + (selectedStrategy || recommendedStrategy || activeStrategy));
+        dialog.close();
+      });
+
+      function renderState(state) {
+        currentState = state;
+        const en = (state.language || document.documentElement.lang) === "en";
+        const t = (ru, english) => en ? english : ru;
+        const formatPing = ms => Number.isFinite(ms) ? ms + t(" мс", " ms") : "—";
+
+        titleEl.textContent = t("подбор стратегии", "strategy finder");
+        noteEl.textContent = state.note || t("доступность по http. видео и голос проверьте отдельно", "reachability over http. test video and voice separately");
+        closeBtn.setAttribute("aria-label", t("закрыть", "close"));
+        listEl.setAttribute("aria-label", t("результаты замера", "measurement results"));
+        strategyHeading.textContent = t("стратегия", "strategy");
+        pingHeading.setAttribute("aria-label", t("средний ping", "average ping"));
+
+        const message = state.message || "";
+        if (statusTextEl.textContent !== message) statusTextEl.textContent = message;
+        const total = state.totalCount;
+        const checked = state.checkedCount;
+        const showProgress = total > 0;
+        statusCountEl.hidden = statusPercentEl.hidden = progressTrack.hidden = !showProgress;
+        statusCountEl.textContent = checked + " / " + total;
+        statusPercentEl.textContent = (showProgress ? Math.floor(checked * 100 / total) : 0) + "%";
+        progressTrack.setAttribute("aria-label", t("прогресс замера", "measurement progress"));
+        progressTrack.max = Math.max(total, 1);
+        progressTrack.value = checked;
+
+        stopBtn.textContent = t("стоп", "stop");
+        stopBtn.disabled = !state.measuring;
+        measureBtn.textContent = t("подобрать автоматически", "find best strategy");
+        measureBtn.disabled = state.measuring;
+        const selectedId = state.selectedStrategy || state.recommendedStrategy || state.activeStrategy;
+        const selectedLabel = selectedId?.toLowerCase();
+        applyBtn.disabled = state.measuring || state.canApply === false || !selectedId;
+        applyBtn.textContent = t("применить", "apply") + (selectedLabel ? " " + selectedLabel : "");
+
+        const addChecking = cell => {
+          cell.dataset.state = "checking";
+          cell.setAttribute("aria-label", t("проверяется", "checking"));
+          const spinner = document.createElement("span");
+          spinner.className = "ls-status-spinner";
+          spinner.setAttribute("aria-hidden", "true");
+          cell.append(spinner);
+        };
+        const addFailure = cell => {
+          cell.dataset.state = "failed";
+          cell.textContent = t("× нет", "× fail");
+        };
+        const addProbeStatus = (cell, value, checking, failed = false) => {
+          if (value === "ok") {
+            cell.dataset.state = "ok";
+            cell.textContent = "✓ ok";
+          } else if (value === "unsupported") {
+            cell.dataset.state = "unsupported";
+            cell.textContent = t("н/п", "n/a");
+          } else if (value || failed) {
+            addFailure(cell);
+          } else if (checking) {
+            addChecking(cell);
+          } else {
+            cell.textContent = "—";
+          }
+        };
+
+        const {scrollTop, scrollLeft} = listEl;
+        const focus = resultsEl.contains(document.activeElement) ? document.activeElement.dataset : {};
+        let nextFocus;
+        const fragment = document.createDocumentFragment();
+        for (const [index, item] of state.strategies.entries()) {
+          const selected = item.id === selectedId;
+          const name = item.id.toLowerCase();
+          const resources = item.resources || [];
+          const row = document.createElement("tr");
+          row.className = "ls-row";
+          row.dataset.strategy = item.id;
+          row.classList.toggle("is-selected", selected);
+          fragment.append(row);
+
+          const strategy = document.createElement("th");
+          strategy.scope = "row";
+          row.append(strategy);
+          const controls = document.createElement("div");
+          controls.className = "ls-strategy";
+          strategy.append(controls);
+          const select = document.createElement("button");
+          select.type = "button";
+          select.textContent = name;
+          select.dataset.strategy = item.id;
+          select.dataset.strategyAction = "select";
+          select.setAttribute("aria-pressed", String(selected));
+          select.addEventListener("click", () => postHost("local:strategies:select:" + item.id));
+          controls.append(select);
+          if (item.id === focus.strategy) nextFocus = select;
+
+          if (item.recommended || item.active) {
+            const note = document.createElement("span");
+            note.className = "ls-row-note";
+            note.textContent = item.recommended ? t("луч.", "best") : t("актив.", "active");
+            controls.append(note);
+          }
+
+          const checking = state.measuring && item.state === "running";
+          for (const service of services) {
+            const http = resources.find(resource => resource.name === service)?.http;
+            const cell = row.insertCell();
+            addProbeStatus(cell, http, checking, item.state === "failed");
+          }
+          const pings = resources.map(resource => resource.ms).filter(Number.isFinite);
+          const average = pings.length ? Math.round(pings.reduce((sum, ms) => sum + ms, 0) / pings.length) : null;
+          const pingCell = row.insertCell();
+          if (average !== null) pingCell.textContent = formatPing(average);
+          else if (checking) addChecking(pingCell);
+          else if (item.state === "complete" || item.state === "failed") addFailure(pingCell);
+          else pingCell.textContent = "—";
+
+          if (resources.length === 0) continue;
+          const details = document.createElement("tr");
+          details.className = "ls-detail-row";
+          details.id = "ls-details-" + index;
+          details.hidden = !expandedIds.has(item.id);
+          fragment.append(details);
+
+          const expand = document.createElement("button");
+          expand.className = "ls-expand";
+          expand.type = "button";
+          expand.dataset.strategy = item.id;
+          expand.dataset.strategyAction = "details";
+          expand.setAttribute("aria-label", t("детали проверки ", "check details for ") + name);
+          expand.setAttribute("aria-controls", details.id);
+          expand.setAttribute("aria-expanded", String(!details.hidden));
+          expand.addEventListener("click", () => {
+            details.hidden = !details.hidden;
+            expand.setAttribute("aria-expanded", String(!details.hidden));
+            if (details.hidden) expandedIds.delete(item.id);
+            else expandedIds.add(item.id);
+          });
+          controls.append(expand);
+          if (item.id === focus.strategy && focus.strategyAction === "details") nextFocus = expand;
+
+          const detailCell = details.insertCell();
+          detailCell.colSpan = row.cells.length;
+          const table = document.createElement("table");
+          table.className = "ls-diagnostic-table";
+          table.setAttribute("aria-label", t("результаты для ", "results for ") + name);
+          detailCell.append(table);
+          const header = table.createTHead().insertRow();
+          for (const label of [t("ресурс", "resource"), "http", "tls 1.2", "tls 1.3", "ping"]) {
+            const th = document.createElement("th");
+            th.scope = "col";
+            th.textContent = label;
+            header.append(th);
+          }
+          const body = table.createTBody();
+          for (const resource of resources) {
+            const detailRow = body.insertRow();
+            const th = document.createElement("th");
+            th.scope = "row";
+            th.textContent = resource.name;
+            detailRow.append(th);
+            for (const value of [resource.http, resource.tls12, resource.tls13]) {
+              addProbeStatus(detailRow.insertCell(), value, checking);
+            }
+            const ping = detailRow.insertCell();
+            if (Number.isFinite(resource.ms)) ping.textContent = formatPing(resource.ms);
+            else if (checking) addChecking(ping);
+            else if (item.state === "complete" || item.state === "failed") addFailure(ping);
+            else ping.textContent = "—";
+          }
+        }
+        resultsEl.replaceChildren(fragment);
+        nextFocus?.focus({preventScroll: true});
+        listEl.scrollTop = scrollTop;
+        listEl.scrollLeft = scrollLeft;
+      }
+
+      window.deyttOpenLocalStrategiesModal = function (state) {
+        renderState(state);
+        if (!dialog.open) dialog.showModal();
+      };
+      window.deyttSetLocalStrategiesState = function (state) {
+        if (dialog.open) renderState(state);
+      };
+    })();
     document.getElementById("row-setting-probe")?.addEventListener("click", handleProbeMethodClick);
     document.getElementById("btn-setting-probe")?.addEventListener("click", (e) => { e.stopPropagation(); handleProbeMethodClick(); });
 

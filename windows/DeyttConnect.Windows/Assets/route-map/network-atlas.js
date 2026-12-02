@@ -82,9 +82,22 @@
       nodes: ["moscow", "de"], links: [["moscow", "de"]],
       steps: [["вы", "устройство"], ["ru", "вход · москва"], ["de", "выход · франкфурт"], ["web", "интернет"]],
       description: "трафик сначала входит в точку в москве, затем идёт внутри сети во франкфурт и выходит в интернет из германии."
+    },
+    "local:zapret": {
+      title: "запрет",
+      eyebrow: "локальный обход",
+      nodes: [], links: [],
+      steps: [["вы", "устройство"], ["запрет", "локальный фильтр dpi"], ["web", "прямой интернет"]],
+      description: "трафик остаётся с вашим обычным ip и модифицируется локально на устройстве без удалённого vpn-сервера."
     }
   };
   const EN_COPY = {
+    "запрет": "zapret",
+    "локальный обход": "local bypass",
+    "локальный фильтр dpi": "local dpi filter",
+    "прямой интернет": "direct internet",
+    "иркутск": "Irkutsk",
+    "irkutsk": "Irkutsk",
     "москва": "Moscow",
     "уфа": "Ufa",
     "амстердам": "Amsterdam",
@@ -152,6 +165,12 @@
       eyebrow: "double route",
       steps: [["you", "device"], ["ru", "entry · Moscow"], ["de", "exit · Frankfurt"], ["web", "internet"]],
       description: "Traffic first enters through Moscow, then travels inside the network to Frankfurt and exits in Germany."
+    },
+    "local:zapret": {
+      title: "Zapret",
+      eyebrow: "local dpi bypass",
+      steps: [["you", "device"], ["zapret", "local dpi filter"], ["web", "direct internet"]],
+      description: "Traffic stays on your regular IP and is modified locally on the device to bypass DPI without a remote tunnel."
     }
   };
 
@@ -1231,8 +1250,16 @@
       }
     }
 
+    isLocalBypass() {
+      return this.route === "local:zapret" || (this.trafficActive && this.autoExitRouteKey === "local:zapret");
+    }
+
     drawRoutes(colors) {
       this.routeHitSegments = [];
+      if (this.isLocalBypass()) {
+        this.drawLocalBypassShield(colors);
+        return;
+      }
       const links = this.routeLinks();
       if (!links.length) return;
       const streams = this.trafficStreams(colors).filter((stream) =>
@@ -1240,11 +1267,96 @@
       links.forEach((link) => streams.forEach((stream) => this.drawArc(link[0], link[1], stream)));
     }
 
+    drawLocalBypassShield(colors) {
+      const point = this.userLocation
+        ? this.projectLocation(this.userLocation, 1.008)
+        : { x: this.centerX, y: this.centerY, z: 1 };
+      if (!point || point.z <= 0.015) return;
+      const context = this.context;
+      const active = this.trafficActive;
+      const baseColor = active ? "#34D399" : "#38BDF8";
+      context.save();
+      context.beginPath();
+      context.arc(point.x, point.y, 17, 0, TAU);
+      context.strokeStyle = baseColor;
+      context.globalAlpha = active ? 0.55 : 0.34;
+      context.lineWidth = 1.6;
+      context.stroke();
+
+      context.setLineDash([4, 4]);
+      context.beginPath();
+      context.arc(point.x, point.y, 29, 0, TAU);
+      context.strokeStyle = baseColor;
+      context.globalAlpha = active ? 0.42 : 0.22;
+      context.lineWidth = 1.2;
+      context.stroke();
+      context.setLineDash([]);
+
+      const streams = this.trafficStreams(colors);
+      const angles = [-0.65, 0.35, 2.35];
+      streams.forEach((stream, index) => {
+        const angle = angles[index % angles.length];
+        const endX = point.x + Math.cos(angle) * 44;
+        const endY = point.y + Math.sin(angle) * 44;
+        const ctrlX = point.x + Math.cos(angle - 0.35) * 28;
+        const ctrlY = point.y + Math.sin(angle - 0.35) * 28;
+        context.beginPath();
+        context.moveTo(point.x, point.y);
+        context.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
+        context.strokeStyle = stream.color;
+        context.globalAlpha = active ? 0.55 : 0.25;
+        context.lineWidth = 1.5;
+        context.stroke();
+      });
+      context.restore();
+    }
+
     drawTraffic(colors, time) {
       this.packetHits = [];
-      const links = this.routeLinks();
       const streams = this.trafficStreams(colors).filter((stream) =>
         this.inspectingStream == null || stream.id === this.inspectingStream);
+
+      if (this.isLocalBypass()) {
+        const point = this.userLocation
+          ? this.projectLocation(this.userLocation, 1.008)
+          : { x: this.centerX, y: this.centerY, z: 1 };
+        if (!point || point.z <= 0.015) return;
+        const context = this.context;
+        const elapsed = Math.max(0, time - this.trafficStartedAt);
+        if (!this.reducedMotion.matches) {
+          const wave = (elapsed / 2200) % 1;
+          context.save();
+          context.globalAlpha = (1 - wave) * 0.45;
+          context.beginPath();
+          context.arc(point.x, point.y, 12 + wave * 34, 0, TAU);
+          context.strokeStyle = "#34D399";
+          context.lineWidth = 2;
+          context.stroke();
+          context.restore();
+        }
+        const angles = [-0.65, 0.35, 2.35];
+        streams.forEach((stream, streamIndex) => {
+          const angle = angles[streamIndex % angles.length];
+          const endX = point.x + Math.cos(angle) * 44;
+          const endY = point.y + Math.sin(angle) * 44;
+          const ctrlX = point.x + Math.cos(angle - 0.35) * 28;
+          const ctrlY = point.y + Math.sin(angle - 0.35) * 28;
+          const phase = this.reducedMotion.matches ? 0.6 : ((elapsed / (stream.duration * 0.72) + stream.phase) % 1);
+          const count = this.reducedMotion.matches ? 1 : 2;
+          for (let packet = 0; packet < count; packet += 1) {
+            const p = (phase + packet * 0.5) % 1;
+            const amount = stream.direction === "reverse" ? 1 - p : p;
+            const inv = 1 - amount;
+            const x = inv * inv * point.x + 2 * inv * amount * ctrlX + amount * amount * endX;
+            const y = inv * inv * point.y + 2 * inv * amount * ctrlY + amount * amount * endY;
+            this.drawPacketDot(x, y, stream, packet === 0, 0.92);
+            this.packetHits.push({ x, y, stream, fromKey: "user", toKey: "user", sequence: packet + 1, hop: 0, noOrigin: false });
+          }
+        });
+        return;
+      }
+
+      const links = this.routeLinks();
 
       if (!links.length) {
         // Without location consent, keep the user's origin private. Show the
@@ -1796,6 +1908,7 @@
       this.projectedNodes = {};
       this.activeLabelsThisFrame = new Set();
       LOCATION_ORDER.forEach((key) => {
+        if (this.trafficActive && this.isLocalBypass()) return;
         if (this.isLocationAvailable(key)) this.drawNode(key, LOCATIONS[key], colors, "server");
       });
       if (this.userLocation) this.drawNode("user", this.userLocation, colors, "user");
@@ -1972,8 +2085,10 @@
       // pixels change on this canvas; no full globe bitmap copy per frame.
       if ((this.autoSelecting || this.trafficActive) && !this.reducedMotion.matches) {
         const selecting = this.autoSelecting && this.route === "auto";
-        const keys = (selecting ? ROUTES.auto.nodes : this.activeRouteNodeKeys())
-          .filter(key => this.availableLocationKeys.has(key));
+        const keys = this.isLocalBypass()
+          ? (this.userLocation ? ["user"] : [])
+          : (selecting ? ROUTES.auto.nodes : this.activeRouteNodeKeys())
+              .filter(key => this.availableLocationKeys.has(key));
         keys.forEach((key, index) => {
           const pulse = ((time || performance.now()) / (selecting ? 1600 : 2600) + index * .23) % 1;
           const point = this.projectedNodes[key];
@@ -1981,7 +2096,7 @@
           this.context.save();
           this.context.globalAlpha = Math.sin(pulse * Math.PI) * (selecting ? .85 : .55);
           this.context.beginPath(); this.context.arc(point.x, point.y, 6 + pulse * (selecting ? 13 : 10), 0, TAU);
-          this.context.strokeStyle = colors.node; this.context.lineWidth = 3.8; this.context.stroke();
+          this.context.strokeStyle = this.isLocalBypass() ? "#34D399" : colors.node; this.context.lineWidth = 3.8; this.context.stroke();
           this.context.strokeStyle = colors.nodeCore; this.context.lineWidth = 2; this.context.stroke();
           this.context.restore();
         });
@@ -2218,28 +2333,47 @@
     }
 
     focusRoute() {
-      const focusNodes = this.variant === "observatory"
-        ? LOCATION_ORDER
-        : this.trafficActive
-          ? this.activeRouteNodeKeys()
-        : this.route === "auto" && this.activeRouteNodeKeys().length
-          ? this.activeRouteNodeKeys()
-          : ROUTES[this.route].nodes;
+      const localBypass = this.isLocalBypass();
+      const focusNodes = localBypass
+        ? []
+        : this.variant === "observatory"
+          ? LOCATION_ORDER
+          : this.trafficActive
+            ? this.activeRouteNodeKeys()
+          : this.route === "auto" && this.activeRouteNodeKeys().length
+            ? this.activeRouteNodeKeys()
+            : (ROUTES[this.route] || ROUTES.auto).nodes;
       const routeNodes = focusNodes
         .filter((key) => this.isLocationAvailable(key));
-      const locations = routeNodes.map((key) => LOCATIONS[key]);
+      const routeLocations = routeNodes.map((key) => LOCATIONS[key]);
+      const locations = routeLocations.slice();
       if (this.userLocation) locations.push(this.userLocation);
-      if (!locations.length) return;
+      if (!locations.length) {
+        if (!localBypass) return;
+        locations.push({ lat: 54, lon: 68 });
+      }
       const originKey = this.userLocation
         ? Math.round(this.userLocation.lat * 5) / 5 + ":" + Math.round(this.userLocation.lon * 5) / 5
         : "none";
-      const focusSignature = this.variant + "|" + routeNodes.join(",") + "|" + originKey;
+      const focusSignature = this.variant + "|" + (localBypass ? "local:zapret" : routeNodes.join(",")) + "|" + originKey;
       if (focusSignature === this.lastFocusSignature) return;
       this.lastFocusSignature = focusSignature;
+      const routeVectors = routeLocations.map((location) => vector(location.lat, location.lon));
+      let center;
+      if (this.userLocation && routeVectors.length && this.variant !== "observatory") {
+        // Give user location equal hemisphere weight so distant cities (e.g. Siberia) stay visible alongside multi-node EU routes.
+        const routeCentroid = normalize(routeVectors.reduce(function (total, point) {
+          return { x: total.x + point.x, y: total.y + point.y, z: total.z + point.z };
+        }, { x: 0, y: 0, z: 0 }));
+        const userVector = vector(this.userLocation.lat, this.userLocation.lon);
+        center = normalize({ x: routeCentroid.x + userVector.x, y: routeCentroid.y + userVector.y, z: routeCentroid.z + userVector.z });
+      } else {
+        const vectors = locations.map((location) => vector(location.lat, location.lon));
+        center = normalize(vectors.reduce(function (total, point) {
+          return { x: total.x + point.x, y: total.y + point.y, z: total.z + point.z };
+        }, { x: 0, y: 0, z: 0 }));
+      }
       const vectors = locations.map((location) => vector(location.lat, location.lon));
-      const center = normalize(vectors.reduce(function (total, point) {
-        return { x: total.x + point.x, y: total.y + point.y, z: total.z + point.z };
-      }, { x: 0, y: 0, z: 0 }));
       const maxAngle = Math.max.apply(Math, vectors.map((point) => Math.acos(clamp(dot(point, center), -1, 1))));
       const target = locationFromVector(center);
       this.targetLat = clamp(target.lat - (this.options.routeFocusLatitudeOffset || 0), -62, 72);
@@ -2247,7 +2381,7 @@
       // Desktop opens on the selected segment; wheel zoom reveals the whole globe.
       // Other clients retain the established Android/site framing.
       if (Number.isFinite(this.options.routeFocusMinZoom)) {
-        const singleNode = routeNodes.length === 1 && !this.userLocation;
+        const singleNode = (routeNodes.length === 1 && !this.userLocation) || (localBypass && this.userLocation);
         const fitRadius = Math.min(this.width, this.height) * (this.options.routeFocusFill || .39);
         const fitZoom = fitRadius / Math.max(this.radius * Math.sin(maxAngle), this.radius * .055);
         const minZoom = this.options.routeFocusMinZoom;

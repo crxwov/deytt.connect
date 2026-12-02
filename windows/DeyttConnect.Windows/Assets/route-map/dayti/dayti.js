@@ -189,12 +189,17 @@ measure.addEventListener('click', () => {
 function onPresentation(event) {
   const state = event.detail;
   if (pet.hidden || !state || typeof state !== 'object') return;
+  const en = document.documentElement.lang === 'en';
   if (state.status) {
     const key = [state.status, state.statusTone, state.city].join('|');
     if (key !== lastStatus) {
       lastStatus = key;
       const location = state.city ? ` · ${state.city}` : '';
-      const comment = state.statusTone === 'good' ? '. можно выдохнуть' : state.statusTone === 'error' || state.statusTone === 'bad' ? '. давай проверим, что случилось' : '. я пока подожду';
+      const comment = state.statusTone === 'good'
+        ? (en ? '. all clear' : '. можно выдохнуть')
+        : state.statusTone === 'error' || state.statusTone === 'bad'
+          ? (en ? '. let us check what happened' : '. давай проверим, что случилось')
+          : (en ? '. standing by' : '. я пока подожду');
       say(`${String(state.status).toLowerCase()}${location}${comment}`, true);
     }
   }
@@ -205,9 +210,11 @@ function onPresentation(event) {
   if (state.measuring === false || Number.isFinite(speed) || Number.isFinite(latency)) {
     pendingMeasure = false;
     const parts = [];
-    if (Number.isFinite(speed) && speed >= 0) parts.push(`${speed.toLocaleString('ru-RU')} мбит/с`);
-    if (Number.isFinite(latency) && latency >= 0) parts.push(`отклик ${latency.toLocaleString('ru-RU')} мс`);
-    say(parts.length ? `замер готов: ${parts.join(' · ')}` : 'замер не получился. попробуем ещё?', true);
+    if (Number.isFinite(speed) && speed >= 0) parts.push(`${speed.toLocaleString(en ? 'en-US' : 'ru-RU')} ${en ? 'Mbps' : 'мбит/с'}`);
+    if (Number.isFinite(latency) && latency >= 0) parts.push(en ? `ping ${latency.toLocaleString('en-US')} ms` : `отклик ${latency.toLocaleString('ru-RU')} мс`);
+    say(parts.length
+      ? (en ? `check complete: ${parts.join(' · ')}` : `замер готов: ${parts.join(' · ')}`)
+      : (en ? 'check did not complete. try again?' : 'замер не получился. попробуем ещё?'), true);
   }
 }
 window.addEventListener('deytt:home-presentation', onPresentation);

@@ -32,4 +32,43 @@ public sealed class RouteGlobeWebViewItalyTests
         var route = new WindowsRoute(routeId, routeId, "IT", "италия", "🇮🇹", protocol, "amneziawg");
         Assert.Equal("it", RouteGlobeWebView.RouteKeyFor(route.Id, new[] { route }));
     }
+
+    [Fact]
+    public void LocalZapretRouteKeyIsPreserved()
+    {
+        var route = new WindowsRoute("local:zapret", "local:zapret", "LOCAL", "запрет", "", "LOCAL", "запрет");
+        Assert.Equal("local:zapret", RouteGlobeWebView.RouteKeyFor(route.Id));
+        Assert.Equal("local:zapret", RouteGlobeWebView.RouteKeyFor(route.Id, new[] { route }));
+    }
+
+    [Fact]
+    public void MapSelectionResolvesLteAndLocalZapretAndProbeExcludesNonTunnelRoutes()
+    {
+        var routes = new[]
+        {
+            new WindowsRoute("auto", "автоподбор", "AUTO", "Автоподбор", "✦", "AUTO", "Автоподбор"),
+            new WindowsRoute("local:zapret", "local:zapret", "LOCAL", "запрет", "", "LOCAL", "запрет"),
+            new WindowsRoute("route:DE:LTE", "route:DE:LTE", "EU", "Европа", "🇪🇺", "LTE", "lte"),
+            new WindowsRoute("route:NL:VLESS", "route:NL:VLESS", "NL", "Нидерланды", "🇳🇱", "VLESS", "vless"),
+        };
+        Assert.Equal("route:DE:LTE", Views.MainWindow.ResolveMapRoute(routes, "ru-de")?.Id);
+        Assert.Equal("local:zapret", Views.MainWindow.ResolveMapRoute(routes, "local:zapret")?.Id);
+        Assert.Equal(new[] { "route:NL:VLESS" }, Views.MainWindow.FilterProbeableRouteTags(routes,
+            new[] { "local:zapret", "route:DE:LTE", "route:NL:VLESS" }));
+    }
+
+    [Fact]
+    public void EnglishLocalizationCoversCountriesZapretAndDiagnostics()
+    {
+        var nl = new WindowsRoute("route:NL:VLESS", "route:NL:VLESS", "NL", "Нидерланды", "🇳🇱", "VLESS", "VLESS", Detail: "ws");
+        var zapret = new WindowsRoute("local:zapret", "local:zapret", "LOCAL", "запрет", "", "LOCAL", "запрет", Detail: "локальный обход dpi · без смены ip");
+
+        Assert.Equal("netherlands", WindowsRouteCatalog.FormatCountryName(nl, english: true));
+        Assert.Equal("zapret", WindowsRouteCatalog.FormatRouteTitle(zapret, english: true));
+        Assert.Equal("local dpi bypass · keeps ip", WindowsRouteCatalog.FormatRouteDetail(zapret, english: true));
+        Assert.Equal("zapret · keeps ip", Views.MainWindow.LocalizeDiagnosticText("запрет · без смены ip", english: true));
+        Assert.Equal("external zapret is running. stop it and try again",
+            Views.MainWindow.LocalizeDiagnosticText("обнаружен сторонний zapret. остановите его и повторите подключение", english: true));
+        Assert.Equal("запрет · без смены ip", Views.MainWindow.LocalizeDiagnosticText("запрет · без смены ip", english: false));
+    }
 }

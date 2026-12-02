@@ -18,7 +18,7 @@ internal static class TunnelProfileBuilder
         ("IT", "Италия"),
     ];
 
-    private static readonly string[] Protocols = ["VLESS", "TROJAN", "HYSTERIA2", "TUIC"];
+    private static readonly string[] Protocols = ["VLESS", "TROJAN", "HYSTERIA2", "TUIC", "ANYTLS"];
     private static readonly HashSet<string> DomainOnlyKeys =
         ["domain", "domain_suffix", "domain_keyword", "domain_regex"];
 
@@ -35,7 +35,7 @@ internal static class TunnelProfileBuilder
         string[] countries = ["DE", "FI", "IT", "NL"];
         var candidates = countries.SelectMany(country => Protocols.Select(protocol => $"route:{country}:{protocol}"))
             .Where(tag => byTag.TryGetValue(tag, out var outbound) &&
-                          ReadString(outbound, "type") is "vless" or "trojan" or "hysteria2" or "tuic" &&
+                          ReadString(outbound, "type") is "vless" or "trojan" or "hysteria2" or "tuic" or "anytls" &&
                           string.IsNullOrEmpty(ReadString(outbound, "detour")))
             .ToArray();
         if (candidates.Length == 0)
@@ -286,18 +286,7 @@ internal static class TunnelProfileBuilder
         var inboundRules = new JsonArray();
         foreach (var endpoint in endpoints)
         {
-            inbounds.Add(new JsonObject
-            {
-                ["type"] = "mixed",
-                ["tag"] = endpoint.InboundTag,
-                ["listen"] = "127.0.0.1",
-                ["listen_port"] = endpoint.Port,
-                ["users"] = new JsonArray(new JsonObject
-                {
-                    ["username"] = endpoint.Username,
-                    ["password"] = endpoint.Password,
-                }),
-            });
+            inbounds.Add(CreateProbeInbound(endpoint));
             if (endpoint.AwgConfig is not null)
             {
                 var awg = endpointArray.OfType<JsonObject>().Single(node =>
@@ -331,6 +320,41 @@ internal static class TunnelProfileBuilder
         root.Remove("deytt");
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
     }
+
+    internal static string AddConnectedProbe(string profile, ProbeRouteEndpoint probe, string outbound)
+    {
+        var root = JsonNode.Parse(profile)!.AsObject();
+        root["inbounds"]!.AsArray().Add(CreateProbeInbound(probe));
+        var rules = root["route"]!["rules"]!.AsArray();
+        rules.Insert(0, new JsonObject
+        {
+            ["inbound"] = new JsonArray(probe.InboundTag),
+            ["action"] = "route",
+            ["outbound"] = outbound,
+        });
+        if (probe.AwgConfig is not null)
+        {
+            var awg = root["endpoints"]!.AsArray().OfType<JsonObject>()
+                .Single(endpoint => ReadString(endpoint, "tag") == outbound);
+            var resolve = CreateAwgResolveRule(awg);
+            resolve["inbound"] = new JsonArray(probe.InboundTag);
+            rules.Insert(0, resolve);
+        }
+        return root.ToJsonString();
+    }
+
+    private static JsonObject CreateProbeInbound(ProbeRouteEndpoint endpoint) => new()
+    {
+        ["type"] = "mixed",
+        ["tag"] = endpoint.InboundTag,
+        ["listen"] = "127.0.0.1",
+        ["listen_port"] = endpoint.Port,
+        ["users"] = new JsonArray(new JsonObject
+        {
+            ["username"] = endpoint.Username,
+            ["password"] = endpoint.Password,
+        }),
+    };
 
     private static JsonObject CreateAwgResolveRule(JsonObject endpoint)
     {

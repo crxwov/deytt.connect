@@ -69,10 +69,125 @@ try {
     for(let i=0;i<75;i++){if(await evaluate(expression))return;await delay(100);}
     throw Error('Timed out: '+expression);
   };
+  const pressEnter = async () => {
+    const key = {key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13};
+    await cdp('Input.dispatchKeyEvent', {...key, type: 'rawKeyDown'});
+    await cdp('Input.dispatchKeyEvent', {...key, type: 'char', text: '\r', unmodifiedText: '\r'});
+    await cdp('Input.dispatchKeyEvent', {...key, type: 'keyUp'});
+  };
   await cdp('Runtime.enable'); await cdp('Page.enable');
   await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:820,deviceScaleFactor:1,mobile:false});
   await cdp('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/?profile=windows`});
   await waitFor('Boolean(window.deyttMapAtlas && window.deyttSetProfileData)');
+  await waitFor('Boolean(window.deyttOpenLocalStrategiesModal)');
+  await evaluate("window.qaMessages=[];window.invokeCSharpAction=value=>window.qaMessages.push(value);");
+  const strategyIds = Array.from({length: 22}, (_, index) => 'ALT' + (index + 1));
+  const idleFinder = {
+    language: 'ru', activeStrategy: 'ALT1', selectedStrategy: 'ALT1', totalCount: strategyIds.length,
+    checkedCount: 0, canApply: true, message: 'запустите подбор',
+    strategies: strategyIds.map(id => ({id, state: 'pending', active: id === 'ALT1', resources: []})),
+  };
+  const idleRows = idleFinder.strategies;
+  const runningFinder = {
+    ...idleFinder, measuring: true, canApply: false, checkedCount: 1, message: 'проверяем ALT2',
+    strategies: [
+      {...idleRows[0], state: 'complete', resources: [
+        {name: 'youtube', http: 'ok', tls12: 'ok', tls13: 'ssl', ms: 12},
+        {name: 'discord', http: 'error', ms: 42},
+        {name: 'cloudflare', http: 'unsupported', tls12: 'unsupported', tls13: 'unsupported', ms: null},
+      ]},
+      {...idleRows[1], state: 'running', resources: [{name: 'youtube', http: 'ok', ms: null}]},
+      ...idleRows.slice(2),
+    ],
+  };
+  const updateFinder = state => evaluate('window.deyttSetLocalStrategiesState(' + JSON.stringify(state) + ')');
+  const finderActions = () => evaluate("window.qaMessages.filter(message => message.startsWith('local:strategies:'))");
+  await evaluate('window.deyttOpenLocalStrategiesModal(' + JSON.stringify(idleFinder) + ')');
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('#ls-list > table thead th')].map(cell => [cell.textContent, cell.scope])"),
+    ['стратегия', 'youtube', 'discord', 'cloudflare', 'ping'].map(label => [label, 'col']));
+  assert.equal(await evaluate('document.querySelectorAll("#ls-list thead th svg[aria-hidden=true]").length'), 3, 'service headings use monochrome marks');
+  assert.equal(await evaluate('document.querySelector("#ls-btn-stop").disabled'), true, 'Stop is disabled while idle');
+  assert.deepEqual(await evaluate("(() => { const p = document.querySelector('#ls-progress-track'); return [p.hidden, p.value, p.max, document.querySelector('#ls-status-percent').textContent]; })()"),
+    [false, 0, strategyIds.length, '0%'], 'idle state shows a real zero progress');
+  assert.equal(await evaluate('document.activeElement.id'), 'ls-btn-measure');
+  await evaluate('document.querySelector("#ls-btn-measure").click()');
+  await updateFinder(runningFinder);
+  assert.deepEqual(await evaluate("(() => { const p = document.querySelector('#ls-progress-track'); return [p.hidden, p.value, p.max, document.querySelector('#ls-btn-apply').disabled, document.querySelector('#ls-btn-stop').disabled, document.querySelector('#ls-btn-measure').disabled]; })()"),
+    [false, 1, strategyIds.length, true, false, true]);
+  assert.deepEqual(await evaluate("[...document.querySelector('tr[data-strategy=\"ALT1\"]').cells].slice(1).map(cell => cell.textContent)"), ['✓ ok', '× нет', 'н/п', '27 мс']);
+  assert.deepEqual(await evaluate("(() => { const c = document.querySelector('tr[data-strategy=\"ALT1\"]').cells[3]; return [c.textContent, c.dataset.state]; })()"),
+    ['н/п', 'unsupported'], 'unsupported service probes remain distinct');
+  assert.deepEqual(await evaluate("[...document.querySelector('tr[data-strategy=\"ALT3\"]').cells].slice(1).map(cell => cell.textContent)"),
+    ['—', '—', '—', '—'], 'pending probes use neutral dashes');
+  assert.deepEqual(await evaluate("[...document.querySelector('tr[data-strategy=\"ALT2\"]').cells].slice(1).map(cell => cell.dataset.state || 'pending')"),
+    ['ok', 'checking', 'checking', 'checking']);
+  assert.equal(await evaluate("document.querySelectorAll('tr[data-strategy=\"ALT2\"] .ls-status-spinner').length"), 3, 'running checks use animated indicators');
+  const detailsButton = "document.querySelector('tr[data-strategy=\"ALT1\"] button[aria-controls]')";
+  await cdp('Page.bringToFront');
+  await cdp('Emulation.setFocusEmulationEnabled', {enabled: true});
+  await evaluate(detailsButton + '.focus()');
+  await pressEnter();
+  await waitFor(detailsButton + ".getAttribute('aria-expanded') === 'true'");
+  const detailTable = 'document.getElementById(' + detailsButton + ".getAttribute('aria-controls')).querySelector('table')";
+  assert.deepEqual(await evaluate('Array.from(' + detailTable + '.tBodies[0].rows[0].cells, cell => cell.textContent)'),
+    ['youtube', '✓ ok', '✓ ok', '× нет', '12 мс']);
+  assert.deepEqual(await evaluate("(() => { const r = Array.from(" + detailTable + ".tBodies[0].rows).find(row => row.cells[0].textContent === 'cloudflare'); return Array.from(r.cells, cell => cell.textContent); })()"),
+    ['cloudflare', 'н/п', 'н/п', 'н/п', '× нет']);
+  await updateFinder({...runningFinder, message: 'идёт замер'});
+  assert.equal(await evaluate('document.activeElement === ' + detailsButton), true, 'progress updates retain keyboard focus');
+  assert.equal(await evaluate(detailsButton + ".getAttribute('aria-expanded')"), 'true', 'progress updates retain expanded details');
+  await evaluate('document.querySelector("#ls-btn-measure").click()');
+  await evaluate('document.querySelector("#ls-btn-stop").click()');
+  const stoppedFinder = {
+    ...runningFinder, measuring: false, canApply: true, message: 'замер остановлен',
+    strategies: [runningFinder.strategies[0], ...idleRows.slice(1)],
+  };
+  await updateFinder(stoppedFinder);
+  assert.deepEqual(await evaluate("[document.querySelector('#ls-btn-stop').disabled, document.querySelector('#ls-btn-measure').disabled]"),
+    [true, false], 'stopped state re-enables Find best');
+
+  await cdp('Emulation.setDeviceMetricsOverride', {width:390,height:360,deviceScaleFactor:1,mobile:false});
+  const finderLayout = () => evaluate("(() => { const d = document.querySelector('#local-strategies-dialog'), list = document.querySelector('#ls-list'); return [d.querySelector('header').getBoundingClientRect().top, d.querySelector('footer').getBoundingClientRect().bottom, list.querySelector('thead').getBoundingClientRect().top, list.scrollTop, d.scrollTop, list.clientHeight < list.scrollHeight, list.clientWidth >= list.scrollWidth]; })()");
+  const beforeScroll = await finderLayout();
+  await evaluate('document.querySelector("#ls-list").scrollTop = 500');
+  const afterScroll = await finderLayout();
+  assert.deepEqual(afterScroll.slice(0, 3), beforeScroll.slice(0, 3), 'dialog header, table headings and footer stay in view');
+  assert.deepEqual(afterScroll.slice(3), [500, 0, true, true], 'only the results list scrolls in the compact viewport');
+  for (const theme of ['dark', 'light', 'legacy']) {
+    await evaluate("window.deyttSetMapTheme('" + theme + "')");
+    const palette = await evaluate(`(() => {
+      const dialog = getComputedStyle(document.querySelector('#local-strategies-dialog'));
+      const heading = getComputedStyle(document.querySelector('#ls-list thead th'));
+      return [dialog.backgroundColor, dialog.color, heading.backgroundColor, heading.color];
+    })()`);
+    const grays = palette.map(color => color.match(/\d+/g).map(Number));
+    assert.ok(grays.every(rgb => rgb.every(channel => channel === rgb[0])), theme + ' finder uses neutral colors');
+    const [surface, text, headingSurface, headingText] = grays.map(([channel]) => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    for (const [background, foreground] of [[surface, text], [headingSurface, headingText]]) {
+      assert.ok((Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05) >= 4.5,
+        theme + ' finder text meets 4.5:1 contrast');
+    }
+  }
+  await evaluate("window.deyttSetMapTheme('dark')");
+  await evaluate("document.querySelector('tr[data-strategy=\"ALT3\"] button').click()");
+  assert.deepEqual(await finderActions(), ['local:strategies:start', 'local:strategies:cancel', 'local:strategies:select:ALT3']);
+  await updateFinder({...stoppedFinder, selectedStrategy: 'ALT3'});
+  assert.equal((await finderLayout())[3], 500, 'a state update preserves the scroll position');
+  assert.equal(await evaluate('document.querySelector("#ls-btn-apply").textContent'), 'применить alt3');
+  await evaluate('document.querySelector("#ls-btn-apply").click()');
+  await waitFor("window.qaMessages.includes('local:strategies:close')");
+  assert.deepEqual(await finderActions().then(actions => actions.slice(3)), ['local:strategies:apply:ALT3', 'local:strategies:close']);
+  assert.equal(await evaluate('document.querySelector("#local-strategies-dialog").open'), false);
+  await evaluate('window.deyttOpenLocalStrategiesModal(' + JSON.stringify({...idleFinder, language: 'en'}) + ')');
+  assert.equal(await evaluate('document.querySelector("#ls-strategy-heading").textContent'), 'strategy');
+  await evaluate('document.querySelector("#ls-close-x").click()');
+  await waitFor("window.qaMessages.filter(message => message === 'local:strategies:close').length === 2");
+  assert.equal(await evaluate('document.querySelector("#local-strategies-dialog").open'), false);
+  await cdp('Emulation.setDeviceMetricsOverride', {width:1280,height:820,deviceScaleFactor:1,mobile:false});
+  checks.push('local strategy finder: table, true progress and ping, keyboard disclosure, scroll and host actions');
   await evaluate(`window.qaMessages=[];window.invokeCSharpAction=value=>window.qaMessages.push(value);window.deyttSetMapReducedMotion(true);window.deyttSetMapLocations(['nl','de','fi','ru','it']);window.deyttSetMapUserLocation(54.7388,55.9721,{city:'уфа',country:'RU'});`);
   await evaluate(`const flags=document.createElement('div');flags.id='qa-flags';flags.innerHTML=['NL','DE','RU','FI','IT','NL','DE'].map(code=>window.getFlagSvg(code)).join('');document.body.append(flags);`);
   assert.equal(await evaluate(`(()=>{const ids=[...document.querySelectorAll('clipPath[id]')].map(element=>element.id);return ids.length-new Set(ids).size;})()`),0,'flag SVG IDs must be unique');
@@ -132,12 +247,9 @@ try {
   assert.notEqual(dates[0],dates[1],'plans must have independent expiry');
   assert.equal(await evaluate(`document.querySelectorAll('.device-group').length`),2);
   assert.equal(await evaluate(`document.querySelectorAll('.device-group[open]').length`),0);
-  await cdp('Page.bringToFront');await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
   await evaluate(`document.querySelector('.device-group summary').focus()`);
   assert.equal(await evaluate(`document.activeElement.tagName`),'SUMMARY','accordion receives keyboard focus');
-  await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-  await cdp('Input.dispatchKeyEvent',{type:'char',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});
-  await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await pressEnter();
   await waitFor(`document.querySelector('.device-group').open`);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.device-group')].map(element=>element.open)`),[true,false]);
   await send(fixture);
