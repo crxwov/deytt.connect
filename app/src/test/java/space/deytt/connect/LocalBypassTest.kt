@@ -5,6 +5,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LocalBypassTest {
+    @Test fun everyStrategySplitsYouTubeClientHelloBeforeSelectingItsRegularRules() {
+        for ((name, args) in LocalBypassProfile.strategies) {
+            val fallback = args.indexOf("--auto=none")
+            assertTrue(name, fallback > 0)
+            assertEquals("--hosts", args.first())
+            assertTrue(name, args[1].startsWith(":youtube.com googlevideo.com "))
+            assertEquals("-r0+sm", args[fallback - 1])
+            assertTrue(name, args.size > fallback + 1)
+        }
+    }
+    @Test fun quickProbeChecksOnlyTheRequiredHosts() {
+        assertEquals(listOf("www.youtube.com", "redirector.googlevideo.com", "i.ytimg.com",
+            "discord.com", "www.cloudflare.com"), LocalStrategyProbe.targets.map { it.second })
+    }
+
+    @Test fun youtubeWebsiteAndVideoAccessOutrankDiscordAndFastControls() {
+        fun result(strategy: String, vararg names: String) = LocalStrategyResult(strategy, "complete",
+            names.map { LocalResourceResult(it, true, 10, null) })
+        val websiteAndDiscord = result("split", "youtube", "discord", "cloudflare")
+        val video = result("yt-record", "youtube", "youtube video redirect")
+        assertEquals("yt-record", LocalStrategyProbe.recommend(listOf(websiteAndDiscord, video), "split"))
+    }
+
     @Test fun httpErrorCountsAsResponseButNotAsAvailabilityOrAverage() {
         val result = LocalStrategyResult("split", "complete", listOf(
             LocalResourceResult("youtube", true, 40, null, 200),
@@ -61,6 +84,11 @@ class LocalBypassTest {
         assertFalse(profile.toString().contains("deytt.space"))
         assertFalse(profile.toString().contains("urltest"))
         assertEquals("local", profile.getJSONObject("dns").getJSONArray("servers").getJSONObject(0).getString("type"))
+        val quic = profile.getJSONObject("route").getJSONArray("rules").getJSONObject(2)
+        assertEquals("reject", quic.getString("action"))
+        assertEquals("udp", quic.getString("network"))
+        assertEquals("quic", quic.getString("protocol"))
+        assertTrue(quic.getJSONArray("domain_suffix").toString().contains("\"googlevideo.com\""))
     }
     @Test fun recommendationRequiresSuccessAndPrefersCurrentOnTie() {
         fun result(strategy: String, success: Boolean, time: Long) = LocalStrategyResult(strategy, "complete",

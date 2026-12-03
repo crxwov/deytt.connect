@@ -51,7 +51,7 @@ private data class StrategyRowViews(
 )
 
 internal object LocalStrategyDialog {
-    private val DETAIL_COLUMNS = floatArrayOf(1.7f, .75f, .95f, .95f, .75f)
+    private val DETAIL_COLUMNS = floatArrayOf(1.7f, .85f, .95f, .95f)
 
     fun show(host: MainActivity) {
         fun copy(ru: String, en: String) = if (AppLanguage.current(host) == AppLanguage.EN) en else ru
@@ -244,7 +244,7 @@ internal object LocalStrategyDialog {
             val detailHeader = LinearLayout(host).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(host.dp(2), host.dp(4), host.dp(2), host.dp(4))
-                val labels = listOf(copy("ресурс", "resource"), "http", "tls 1.2", "tls 1.3", "ping")
+                val labels = listOf(copy("ресурс", "resource"), "http", "tls 1.3", "http ping")
                 labels.forEachIndexed { index, label ->
                     column(this, host.mono(label, 10f, DeyttUi.MUTED).apply {
                         gravity = if (index == 0) Gravity.CENTER_VERTICAL else Gravity.CENTER
@@ -259,7 +259,7 @@ internal object LocalStrategyDialog {
                     gravity = Gravity.CENTER_VERTICAL
                     contentDescription = resourceName
                 }
-                val detailCells = listOf(newCell(), newCell(), newCell(), newCell())
+                val detailCells = listOf(newCell(), newCell(), newCell())
                 val detailLine = LinearLayout(host).apply {
                     gravity = Gravity.CENTER_VERTICAL
                     minimumHeight = host.dp(32)
@@ -414,7 +414,7 @@ internal object LocalStrategyDialog {
                     val measured = result.resources.associateBy { it.name }
                     row.detailRows.forEach { detail ->
                         val resource = measured[detail.name]
-                        listOf(resource?.http, resource?.tls12, resource?.tls13).forEachIndexed { index, raw ->
+                        listOf(resource?.http, resource?.tls13).forEachIndexed { index, raw ->
                             val state = LocalStrategyPresentation.fieldState(result.state, raw)
                             val text = when {
                                 state == LocalStrategyCellState.OK && index == 0 && resource?.httpStatus != null ->
@@ -435,9 +435,9 @@ internal object LocalStrategyDialog {
                             result.state == "pending" -> LocalStrategyCellState.PENDING
                             else -> LocalStrategyCellState.FAILED
                         }
-                        updateCell(detail.cells[3], resourcePingState,
+                        updateCell(detail.cells[2], resourcePingState,
                             resourcePing?.let { copy("$it мс", "$it ms") } ?: stateLabel(resourcePingState))
-                        detail.cells[3].root.contentDescription = copy(
+                        detail.cells[2].root.contentDescription = copy(
                             resourcePing?.let { "ping: $it миллисекунд" }
                                 ?: "ping: ${stateDescription(resourcePingState)}",
                             resourcePing?.let { "ping: $it milliseconds" }

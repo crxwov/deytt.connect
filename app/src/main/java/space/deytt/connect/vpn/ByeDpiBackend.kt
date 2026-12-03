@@ -6,6 +6,7 @@ import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.ParcelFileDescriptor
 import android.system.Os
+import android.system.OsConstants
 import java.io.Closeable
 import java.io.File
 import java.net.InetSocketAddress
@@ -35,15 +36,17 @@ class ByeDpiBackend private constructor(
             runCatching { process.inputStream.close() }
             runCatching { process.errorStream.close() }
             runCatching { process.outputStream.close() }
+            runCatching { Os.shutdown(binding.fileDescriptor, OsConstants.SHUT_RDWR) }
             runCatching { server.close() }
             runCatching { binding.close() }
-            worker.join(2200)
             socketPath.delete()
+            worker.join(2200)
         }
     }
 
     companion object {
         private fun alive(process: Process): Boolean = try { process.exitValue(); false } catch (_: IllegalThreadStateException) { true }
+        @Synchronized
         fun start(context: Context, strategy: String, protect: (Int) -> Boolean, current: () -> Unit): ByeDpiBackend {
             val arguments = LocalBypassProfile.strategies[strategy] ?: error("неизвестная стратегия ByeDPI")
             val port = ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
@@ -94,9 +97,10 @@ class ByeDpiBackend private constructor(
             } catch (error: Throwable) {
                 process?.destroy()
                 closed.set(true)
+                runCatching { Os.shutdown(binding.fileDescriptor, OsConstants.SHUT_RDWR) }
                 runCatching { server.close() }; runCatching { binding.close() }
-                worker.join(2200)
                 path.delete()
+                worker.join(2200)
                 throw error
             }
         }

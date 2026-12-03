@@ -3,8 +3,12 @@ package space.deytt.connect
 internal enum class LocalStrategyCellState { OK, FAILED, CHECKING, PENDING, UNSUPPORTED }
 
 internal object LocalStrategyPresentation {
-    fun serviceState(result: LocalStrategyResult, target: String): LocalStrategyCellState =
-        fieldState(result.state, result.resources.firstOrNull { it.name == target }?.http)
+    fun serviceState(result: LocalStrategyResult, target: String): LocalStrategyCellState {
+        val state = fieldState(result.state, result.resources.firstOrNull { it.name == target }?.http)
+        if (target != LocalStrategyProbe.YOUTUBE || state != LocalStrategyCellState.OK) return state
+        val video = result.resources.firstOrNull { it.name == LocalStrategyProbe.YOUTUBE_VIDEO }
+        return fieldState(result.state, video?.http)
+    }
 
     fun fieldState(strategyState: String, value: String?): LocalStrategyCellState = when {
         value == "ok" -> LocalStrategyCellState.OK

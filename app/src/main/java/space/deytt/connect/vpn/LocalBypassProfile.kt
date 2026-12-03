@@ -6,9 +6,14 @@ import org.json.JSONObject
 object LocalBypassProfile {
     const val ROUTE_ID = "local:zapret"
     const val DEFAULT_STRATEGY = "split"
+    private val youtubeDomains = listOf("youtube.com", "googlevideo.com", "ytimg.com", "youtu.be", "youtubei.googleapis.com", "youtube-nocookie.com")
+    private val youtubeHosts = listOf("--hosts", youtubeDomains.joinToString(" ", prefix = ":"))
+    private val youtubeTlsRecord = listOf("-s1", "-r0+sm")
     fun hasActiveSubscription(hasProfile: Boolean, expiresAtSeconds: Long?, nowSeconds: Long, accountActive: Boolean? = null): Boolean =
         hasProfile && (accountActive ?: (expiresAtSeconds != null && expiresAtSeconds > nowSeconds))
     val strategies = linkedMapOf(
+        "youtube-tls-record" to listOf("-s1"),
+        "youtube-sni-split" to listOf("-s1"),
         "split" to listOf("--split", "1"),
         "disorder" to listOf("--disorder", "1"),
         "disorder-tls" to listOf("--disorder", "1", "--tlsrec", "1+s"),
@@ -19,7 +24,10 @@ object LocalBypassProfile {
         "sni-disorder" to listOf("--disorder", "1+s", "--split", "50+s"),
         "tls-record" to listOf("--tlsrec", "3+s"),
         "adaptive" to listOf("-o1", "-a1", "-At,r,s,c", "-s1", "-s5+s", "-s10+s", "-s15+s", "-s20+s", "-r1+s", "-a1"),
-    )
+    ).mapValues { (strategy, otherHosts) ->
+        val youtube = if (strategy == "youtube-sni-split") listOf("-s1", "-s1+s", "-r0+sm") else youtubeTlsRecord
+        youtubeHosts + youtube + "--auto=none" + otherHosts
+    }
 
     fun build(port: Int): String {
         require(port in 1..65535)
@@ -36,7 +44,10 @@ object LocalBypassProfile {
             .put("route", JSONObject().put("auto_detect_interface", true)
                 .put("default_domain_resolver", "physical")
                 .put("rules", JSONArray().put(JSONObject().put("action", "sniff"))
-                    .put(JSONObject().put("protocol", "dns").put("action", "hijack-dns")))
+                    .put(JSONObject().put("protocol", "dns").put("action", "hijack-dns"))
+                    // YouTube clients can retry over TCP and use the selected TLS strategy.
+                    .put(JSONObject().put("network", "udp").put("protocol", "quic")
+                        .put("domain_suffix", JSONArray(youtubeDomains)).put("action", "reject").put("no_drop", true)))
                 .put("final", "local-byedpi")).toString()
     }
 }

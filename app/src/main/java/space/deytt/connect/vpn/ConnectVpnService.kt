@@ -1100,26 +1100,12 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         var failure: String? = null
         try {
             requireLocalSubscription(operationId)
-            for (strategy in LocalBypassProfile.strategies.keys) {
-                ensureCurrent(operationId); LocalStrategyProbe.ensureCurrent()
-                LocalStrategyProbe.row(LocalStrategyResult(strategy, "running", emptyList()))
-                try {
-                    val backend = ByeDpiBackend.start(this, strategy, this::protect) {
-                        ensureCurrent(operationId); LocalStrategyProbe.ensureCurrent()
-                    }
-                    synchronized(this) {
-                        try { ensureCurrent(operationId); LocalStrategyProbe.ensureCurrent(); localBypass = backend }
-                        catch (error: Throwable) { backend.close(); throw error }
-                    }
-                    val results = LocalStrategyProbe.measure(backend.port) { LocalStrategyProbe.resource(strategy, it) }
+            LocalStrategyProbe.measure { strategy ->
+                ByeDpiBackend.start(this, strategy, this::protect) {
                     ensureCurrent(operationId); LocalStrategyProbe.ensureCurrent()
-                    LocalStrategyProbe.row(LocalStrategyResult(strategy, "complete", results))
-                } catch (error: Exception) {
-                    ensureCurrent(operationId); LocalStrategyProbe.ensureCurrent()
-                    LocalStrategyProbe.row(LocalStrategyResult(strategy, "complete",
-                        listOf(LocalResourceResult("engine", false, null, error.message))))
-                } finally { synchronized(this) { localBypass?.close(); localBypass = null } }
+                }
             }
+            ensureCurrent(operationId)
             success = true
         } catch (error: Exception) {
             failure = if (error is LocalBypassException) error.message else "замер остановлен. повторите проверку"
