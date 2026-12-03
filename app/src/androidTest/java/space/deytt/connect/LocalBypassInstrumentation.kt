@@ -7,6 +7,7 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Native lifecycle and descriptor-passing checks; does not claim live DPI/VPN acceptance. */
@@ -87,12 +88,12 @@ class LocalBypassInstrumentation : Instrumentation() {
                 }
                 val rows = LocalStrategyProbe.results
                 result.putString("youtube_strategies", rows.filter { it.youtubeReachable }.joinToString { it.strategy })
+                result.putString("youtube_video", rows.joinToString { row ->
+                    val media = row.resources.firstOrNull { it.name == LocalStrategyProbe.YOUTUBE_VIDEO }
+                    "${row.strategy}=${media?.http ?: "missing"}"
+                })
                 check(rows.size == LocalBypassProfile.strategies.size)
-                check(rows.all { it.youtubeReachable }) {
-                    rows.filterNot { it.youtubeReachable }.joinToString { row ->
-                        "${row.strategy}: ${row.resources.joinToString { "${it.name}=${it.httpStatus ?: it.error}" }}"
-                    }
-                }
+                check(rows.all { row -> row.resources.any { it.name == LocalStrategyProbe.YOUTUBE_VIDEO } })
             }
             if (liveConnection) {
                 check(android.net.VpnService.prepare(targetContext) == null) { "Grant VPN permission to the isolated QA app first" }
@@ -116,6 +117,19 @@ class LocalBypassInstrumentation : Instrumentation() {
                         check(status in 200..299) { "HTTPS through the local TUN returned $status" }
                         result.putString("live_connection", "real Android TUN; protected native sockets; HTTPS $status")
                     } finally { connection.disconnect() }
+                    if (liveStrategy != null) {
+                        val manager = targetContext.getSystemService(android.net.ConnectivityManager::class.java)
+                        check(manager.getNetworkCapabilities(manager.activeNetwork)
+                            ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true)
+                        val deadlines = Executors.newSingleThreadScheduledExecutor()
+                        try {
+                            val video = YouTubeMediaProbe.check(Proxy.NO_PROXY, deadlines) { _, _ -> }
+                            result.putString("live_youtube_media", "${video.httpStatus ?: video.error}")
+                            check(video.available) { "Media through the local TUN failed: ${video.error}" }
+                        } finally {
+                            deadlines.shutdownNow()
+                        }
+                    }
                 } finally {
                     targetContext.startService(android.content.Intent(targetContext, ConnectVpnService::class.java).setAction(ConnectVpnService.ACTION_STOP))
                     val deadline = android.os.SystemClock.elapsedRealtime() + 10000

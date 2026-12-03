@@ -8,9 +8,13 @@ class LocalStrategyPresentationTest {
     @Test
     fun serviceCellsExposeOkFailedUnsupportedCheckingAndPendingStates() {
         assertEquals(LocalStrategyCellState.OK, LocalStrategyPresentation.serviceState(
-            result("complete", sample("youtube", "ok"), sample("youtube video redirect", "ok")), "youtube"))
+            result("complete", sample("youtube", "ok"), sample(LocalStrategyProbe.YOUTUBE_VIDEO, "ok")), "youtube"))
         assertEquals(LocalStrategyCellState.FAILED, LocalStrategyPresentation.serviceState(
-            result("complete", sample("youtube", "ok"), sample("youtube video redirect", "timeout")), "youtube"))
+            result("complete", sample("youtube", "ok"), sample(LocalStrategyProbe.YOUTUBE_VIDEO, "timeout")), "youtube"))
+        assertEquals(LocalStrategyCellState.UNVERIFIED, LocalStrategyPresentation.serviceState(
+            result("complete", sample("youtube", "ok"), sample(LocalStrategyProbe.YOUTUBE_VIDEO, "unverified")), "youtube"))
+        assertEquals(LocalStrategyCellState.FAILED, LocalStrategyPresentation.serviceState(
+            result("complete", sample("youtube", "ok"), sample("youtube video redirect", "ok")), "youtube"))
         assertEquals(LocalStrategyCellState.CHECKING, LocalStrategyPresentation.serviceState(
             result("running", sample("youtube", "ok")), "youtube"))
         assertEquals(LocalStrategyCellState.FAILED, LocalStrategyPresentation.serviceState(

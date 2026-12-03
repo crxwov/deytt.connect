@@ -5,26 +5,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LocalBypassTest {
-    @Test fun everyStrategySplitsYouTubeClientHelloBeforeSelectingItsRegularRules() {
+    @Test fun redirectorResponseCannotConfirmVideoPlayback() {
+        val noVideo = LocalStrategyResult("split", "complete", listOf(
+            LocalResourceResult("youtube", true, 20, null, 200, "ok"),
+            LocalResourceResult("youtube video redirect", true, 20, null, 404, "ok"),
+        ))
+        assertFalse(noVideo.youtubeReachable)
+        assertNull(LocalStrategyProbe.recommend(listOf(noVideo), noVideo.strategy))
+    }
+
+    @Test fun everyStrategyHasYouTubeRulesBeforeSelectingItsRegularRules() {
         for ((name, args) in LocalBypassProfile.strategies) {
             val fallback = args.indexOf("--auto=none")
             assertTrue(name, fallback > 0)
             assertEquals("--hosts", args.first())
             assertTrue(name, args[1].startsWith(":youtube.com googlevideo.com "))
-            assertEquals("-r0+sm", args[fallback - 1])
             assertTrue(name, args.size > fallback + 1)
         }
+        assertTrue(LocalBypassProfile.strategies.getValue("youtube-oob-record").contains("-r-5+se"))
+        assertTrue(LocalBypassProfile.strategies.getValue(LocalBypassProfile.DEFAULT_STRATEGY).contains("-r-5+se"))
+        assertTrue(LocalBypassProfile.strategies.getValue("youtube-disoob").contains("-q1+s"))
     }
     @Test fun quickProbeChecksOnlyTheRequiredHosts() {
-        assertEquals(listOf("www.youtube.com", "redirector.googlevideo.com", "i.ytimg.com",
-            "discord.com", "www.cloudflare.com"), LocalStrategyProbe.targets.map { it.second })
+        assertEquals(listOf("www.youtube.com", "discord.com", "www.cloudflare.com"),
+            LocalStrategyProbe.targets.map { it.second })
+        assertTrue(LocalStrategyProbe.YOUTUBE_VIDEO in LocalStrategyProbe.detailNames)
     }
 
     @Test fun youtubeWebsiteAndVideoAccessOutrankDiscordAndFastControls() {
         fun result(strategy: String, vararg names: String) = LocalStrategyResult(strategy, "complete",
             names.map { LocalResourceResult(it, true, 10, null) })
         val websiteAndDiscord = result("split", "youtube", "discord", "cloudflare")
-        val video = result("yt-record", "youtube", "youtube video redirect")
+        val video = result("yt-record", "youtube", LocalStrategyProbe.YOUTUBE_VIDEO)
         assertEquals("yt-record", LocalStrategyProbe.recommend(listOf(websiteAndDiscord, video), "split"))
     }
 
@@ -56,7 +68,7 @@ class LocalBypassTest {
         val controls = LocalStrategyResult("split", "complete", listOf("google", "gstatic", "cloudflare").map {
             LocalResourceResult(it, true, 10, null)
         })
-        val service = LocalStrategyResult("disorder", "complete", listOf(LocalResourceResult("youtube", true, 100, null)))
+        val service = LocalStrategyResult("disorder", "complete", listOf(LocalResourceResult("discord", true, 100, null)))
         assertEquals("disorder", LocalStrategyProbe.recommend(listOf(controls, service), "split"))
         assertNull(LocalStrategyProbe.recommend(listOf(controls), "split"))
         val assets = LocalStrategyResult("fake", "complete", listOf("youtube image", "youtube short", "discord cdn").map {
@@ -87,12 +99,12 @@ class LocalBypassTest {
         val quic = profile.getJSONObject("route").getJSONArray("rules").getJSONObject(2)
         assertEquals("reject", quic.getString("action"))
         assertEquals("udp", quic.getString("network"))
-        assertEquals("quic", quic.getString("protocol"))
+        assertEquals(443, quic.getInt("port"))
         assertTrue(quic.getJSONArray("domain_suffix").toString().contains("\"googlevideo.com\""))
     }
     @Test fun recommendationRequiresSuccessAndPrefersCurrentOnTie() {
         fun result(strategy: String, success: Boolean, time: Long) = LocalStrategyResult(strategy, "complete",
-            listOf(LocalResourceResult("youtube", success, time, null)))
+            listOf(LocalResourceResult("discord", success, time, null)))
         assertNull(LocalStrategyProbe.recommend(listOf(result("split", false, 1)), "split"))
         assertEquals("split", LocalStrategyProbe.recommend(listOf(result("oob", true, 10), result("split", true, 10)), "split"))
         assertEquals("oob", LocalStrategyProbe.recommend(listOf(result("oob", true, 5), result("split", true, 10)), "split"))

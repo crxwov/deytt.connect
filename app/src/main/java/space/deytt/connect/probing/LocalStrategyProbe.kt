@@ -12,12 +12,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.HttpsURLConnection
 
 data class LocalResourceResult(val name: String, val available: Boolean, val millis: Long?, val error: String?, val httpStatus: Int? = null, val http: String? = null, val tls13: String? = null)
 data class LocalStrategyResult(val strategy: String, val state: String, val resources: List<LocalResourceResult>) {
     val successes: Int get() = resources.count { it.available }
     val httpResponses: Int get() = resources.count { it.httpStatus != null }
-    val primarySuccesses: Int get() = resources.count { it.available && it.name in setOf("youtube", "discord") }
+    val primarySuccesses: Int get() = resources.count { it.available && it.name == "discord" } +
+        if (youtubeReachable) 1 else 0
     val serviceSuccesses: Int get() = resources.count { it.available && (it.name.startsWith("youtube") || it.name.startsWith("discord")) }
     val youtubeReachable: Boolean get() = resources.any { it.name == LocalStrategyProbe.YOUTUBE && it.available } &&
         resources.any { it.name == LocalStrategyProbe.YOUTUBE_VIDEO && it.available }
@@ -27,12 +29,13 @@ data class LocalStrategyResult(val strategy: String, val state: String, val reso
 
 object LocalStrategyProbe {
     const val YOUTUBE = "youtube"
-    const val YOUTUBE_VIDEO = "youtube video redirect"
+    const val YOUTUBE_VIDEO = "youtube video"
     private const val PARALLEL_STRATEGIES = 6
     private const val CONNECT_TIMEOUT_MS = 2_000
     private const val PROBE_TIMEOUT_MS = 4_000
     private val lock = Any()
     private val sockets = mutableSetOf<Socket>()
+    private val videoConnections = mutableSetOf<HttpsURLConnection>()
     @Volatile var running = false
         private set
     @Volatile var results: List<LocalStrategyResult> = emptyList()
@@ -46,20 +49,26 @@ object LocalStrategyProbe {
     private val cancelled = AtomicBoolean(false)
     val targets = listOf(
         YOUTUBE to "www.youtube.com",
-        YOUTUBE_VIDEO to "redirector.googlevideo.com",
-        "youtube image" to "i.ytimg.com",
         "discord" to "discord.com",
         "cloudflare" to "www.cloudflare.com",
     )
+    val detailNames = targets.map { it.first } + YOUTUBE_VIDEO
 
     fun prepare() = synchronized(lock) {
         check(!running)
         cancelled.set(false); results = emptyList(); completed = false; failure = null; running = true
         generation++
     }
-    fun cancel() = synchronized(lock) {
-        cancelled.set(true)
-        sockets.toList().forEach { runCatching { it.close() } }
+    fun cancel() = cancel(generation)
+
+    private fun cancel(scan: Long) {
+        val activeVideo = synchronized(lock) {
+            if (scan != generation) return
+            cancelled.set(true)
+            sockets.toList().forEach { runCatching { it.close() } }
+            videoConnections.toList()
+        }
+        activeVideo.forEach { runCatching { it.disconnect() } }
     }
     fun ensureCurrent() { check(!cancelled.get() && !Thread.currentThread().isInterrupted) { "замер отменён" } }
     private fun ensureCurrent(scan: Long) {
@@ -88,18 +97,29 @@ object LocalStrategyProbe {
     fun measure(openBackend: (String) -> ByeDpiBackend) {
         val scan = generation
         val strategies = Executors.newFixedThreadPool(PARALLEL_STRATEGIES)
-        val probes = Executors.newFixedThreadPool(PARALLEL_STRATEGIES * targets.size)
+        val probes = Executors.newFixedThreadPool(PARALLEL_STRATEGIES * detailNames.size)
         val deadlines = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
         try {
             strategies.invokeAll(LocalBypassProfile.strategies.keys.map { strategy -> Callable {
                 row(LocalStrategyResult(strategy, "running", emptyList()), scan)
                 val resources = try {
                     openBackend(strategy).use { backend ->
-                        probes.invokeAll(targets.map { (name, host) -> Callable {
+                        val checks = targets.map { (name, host) -> Callable {
                             checkHttps(backend.port, name, host, deadlines, scan).also {
                                 resource(strategy, it, scan)
                             }
-                        } }).map { it.get() }
+                        } } + Callable {
+                            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", backend.port))
+                            YouTubeMediaProbe.check(proxy, deadlines) { connection, active ->
+                                synchronized(lock) {
+                                    if (active) {
+                                        ensureCurrent(scan)
+                                        videoConnections.add(connection)
+                                    } else videoConnections.remove(connection)
+                                }
+                            }.copy(tls13 = "—").also { resource(strategy, it, scan) }
+                        }
+                        probes.invokeAll(checks).map { it.get() }
                     }
                 } catch (error: Exception) {
                     ensureCurrent(scan)
@@ -108,7 +128,7 @@ object LocalStrategyProbe {
                 row(LocalStrategyResult(strategy, "complete", resources), scan)
             } }).forEach { it.get() }
         } catch (error: Exception) {
-            synchronized(lock) { if (scan == generation) cancel() }
+            cancel(scan)
             throw error
         } finally {
             strategies.shutdownNow()
@@ -149,8 +169,7 @@ object LocalStrategyProbe {
                 }
                 val status = line.toString().takeIf { it.startsWith("HTTP/") }
                     ?.split(' ', limit = 3)?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 100..599 }
-                val available = status in 200..399 ||
-                    (status == 404 && (name == YOUTUBE_VIDEO || name == "youtube image"))
+                val available = status in 200..399
                 val error = if (available) null else "http ${status ?: "неверный ответ"}"
                 return LocalResourceResult(name, available, status?.let { SystemClock.elapsedRealtime() - started },
                     error, status, error ?: "ok", tls13)

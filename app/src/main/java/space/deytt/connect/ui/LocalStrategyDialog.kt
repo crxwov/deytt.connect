@@ -97,6 +97,7 @@ internal object LocalStrategyDialog {
             LocalStrategyCellState.CHECKING -> ""
             LocalStrategyCellState.PENDING -> "—"
             LocalStrategyCellState.UNSUPPORTED -> copy("н/п", "n/a")
+            LocalStrategyCellState.UNVERIFIED -> copy("нет замера", "untested")
         }
 
         fun stateDescription(state: LocalStrategyCellState): String = when (state) {
@@ -105,6 +106,7 @@ internal object LocalStrategyDialog {
             LocalStrategyCellState.CHECKING -> copy("проверяется", "checking")
             LocalStrategyCellState.PENDING -> copy("ожидает проверки", "pending")
             LocalStrategyCellState.UNSUPPORTED -> copy("не поддерживается", "unsupported")
+            LocalStrategyCellState.UNVERIFIED -> copy("видео не проверено", "video unverified")
         }
 
         fun updateCell(cell: StrategyCellViews, state: LocalStrategyCellState, value: String? = null) {
@@ -195,7 +197,7 @@ internal object LocalStrategyDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val strategyRows = linkedMapOf<String, StrategyRowViews>()
-        val detailNames = LocalStrategyProbe.targets.map { it.first }
+        val detailNames = LocalStrategyProbe.detailNames
 
         strategies.forEach { strategy ->
             val cells = listOf(newCell(), newCell(), newCell(), newCell())
@@ -521,7 +523,12 @@ internal object LocalStrategyDialog {
                             refreshSelection()
                             finish(
                                 LocalStrategyProbe.failure
-                                    ?: best?.let { copy("лучшая стратегия: $it", "best strategy: $it") }
+                                    ?: best?.let {
+                                        if (results.any { row -> row.strategy == best && row.youtubeReachable })
+                                            copy("лучшая стратегия: $it", "best strategy: $it")
+                                        else copy("для discord: $it · видео youtube не подтверждено",
+                                            "for discord: $it · youtube video unverified")
+                                    }
                                     ?: copy("подходящая стратегия не найдена", "no working strategy found"),
                                 best == null,
                             )
