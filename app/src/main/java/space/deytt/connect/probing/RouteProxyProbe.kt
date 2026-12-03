@@ -163,17 +163,30 @@ object RouteProxyProbe {
         require(username.isNotBlank() && password.isNotBlank()) { "Не заданы локальные данные проверки" }
         val selected = ProfileRoutes.select(config, routeTag)
         val root = JSONObject(selected)
-        val inbound = JSONObject()
-            .put("type", "mixed")
-            .put("tag", PROBE_INBOUND)
-            .put("listen", "127.0.0.1")
-            .put("listen_port", port)
-            .put("users", JSONArray().put(
-                JSONObject().put("username", username).put("password", password),
+        // A standalone diagnostic core must not create a device TUN.
+        root.put("inbounds", JSONArray().put(authenticatedInbound(PROBE_INBOUND, RouteProbeSession(port, username, password))))
+        return root.toString()
+    }
+
+    private fun authenticatedInbound(tag: String, session: RouteProbeSession): JSONObject =
+        JSONObject().put("type", "mixed").put("tag", tag).put("listen", "127.0.0.1")
+            .put("listen_port", session.port).put("users", JSONArray().put(
+                JSONObject().put("username", session.username).put("password", session.password),
             ))
-        // The diagnostic core routes a single authenticated loopback proxy and
-        // must never create a device TUN or expose subscription inbounds.
-        root.put("inbounds", JSONArray().put(inbound))
+
+    internal fun withHealthCheck(config: String, session: RouteProbeSession): String {
+        val root = JSONObject(config)
+        val inbounds = root.getJSONArray("inbounds")
+        val tag = "deytt-health-${session.port}"
+        inbounds.put(authenticatedInbound(tag, session))
+        val route = root.getJSONObject("route")
+        val outbound = route.optString("final").ifBlank { root.getJSONArray("outbounds").getJSONObject(0).getString("tag") }
+        // Verify the selected outbound even when subscription rules bypass the test hostname.
+        val rules = JSONArray().put(JSONObject().put("inbound", JSONArray().put(tag))
+            .put("action", "route").put("outbound", outbound))
+        val existing = route.optJSONArray("rules")
+        repeat(existing?.length() ?: 0) { rules.put(existing!!.get(it)) }
+        route.put("rules", rules)
         return root.toString()
     }
 
@@ -192,10 +205,7 @@ object RouteProxyProbe {
         val rules = JSONArray()
         sessions.entries.forEachIndexed { index, (tag, session) ->
             val inboundTag = "$PROBE_INBOUND-$index"
-            inbounds.put(JSONObject().put("type", "mixed").put("tag", inboundTag)
-                .put("listen", "127.0.0.1").put("listen_port", session.port)
-                .put("users", JSONArray().put(JSONObject()
-                    .put("username", session.username).put("password", session.password))))
+            inbounds.put(authenticatedInbound(inboundTag, session))
             rules.put(JSONObject().put("inbound", JSONArray().put(inboundTag))
                 .put("action", "route").put("outbound", tag))
         }

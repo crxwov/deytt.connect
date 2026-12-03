@@ -56,6 +56,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.HttpsURLConnection
@@ -92,6 +94,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         private val FALLBACK_CARRIER_DNS = arrayOf("1.1.1.1", "8.8.8.8")
         private const val CANARY_TIMEOUT_MILLIS = 6_000
         private const val CANARY_BUDGET_MILLIS = 36_000L
+        private const val HEALTH_INTERVAL_SECONDS = 30L
+        private const val HEALTH_RECHECK_SECONDS = 5L
+        private const val HEALTH_MAX_RETRY_SECONDS = 60L
+        private const val NETWORK_CHANGE_SETTLE_SECONDS = 2L
         const val STATE_PREFS = "vpn_state"
         const val STATE_STATUS = "status"
         const val STATE_ERROR = "error"
@@ -120,7 +126,16 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         }
     }
 
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = ScheduledThreadPoolExecutor(1).apply {
+        setExecuteExistingDelayedTasksAfterShutdownPolicy(false)
+        setRemoveOnCancelPolicy(true)
+    }
+    private var healthSession: RouteProbeSession? = null
+    private var healthCheck: ScheduledFuture<*>? = null
+    private var monitoredRoute: SelectedRoute? = null
+    @Volatile private var appUsesTunnel = true
+    private var healthFailures = 0
+    private var healthRetrySeconds = HEALTH_RECHECK_SECONDS
     private val openFluxExecutor = Executors.newSingleThreadExecutor()
     private val openFluxLeaseExecutor = Executors.newSingleThreadExecutor()
     private val canaryTimeoutExecutor = Executors.newSingleThreadScheduledExecutor()
@@ -135,7 +150,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     @Volatile private var activeCanary: HttpsURLConnection? = null
     @Volatile private var previousVpnNetworks: Set<android.net.Network> = emptySet()
     private var activeRuntimeConfig: String? = null
-    private var started = false
+    @Volatile private var started = false
     private var routeProbeOnly = false
     @Volatile private var activeRouteProbeRequestId: String? = null
     private var notificationText = "Запуск deytt./connect"
@@ -171,6 +186,14 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     private val networkBridge by lazy {
         AndroidNetworkBridge(this) { network ->
             applyUnderlyingNetworks(network)
+            val operationId = operation.get()
+            if (runtimeRunning && !executor.isShutdown) runCatching {
+                executor.execute {
+                    if (operation.get() == operationId && healthCheck != null) {
+                        monitoredRoute?.let { scheduleHealthCheck(operationId, it, NETWORK_CHANGE_SETTLE_SECONDS) }
+                    }
+                }
+            }
         }
     }
 
@@ -254,8 +277,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             }
             operation.incrementAndGet()
             publishStatus(VpnPhase.STOPPING, "Отключаем соединение…")
-            stopTunnel()
-            stopSelf()
+            executor.execute {
+                stopTunnel()
+                stopSelf()
+            }
             return START_NOT_STICKY
         }
         if (!started) {
@@ -291,12 +316,21 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         if (probing) {
             routeProbeCancellation?.cancel()
             probeWorkers?.shutdownNow()
-        } else stopTunnel()
+        } else {
+            executor.execute {
+                stopTunnel()
+                openFluxExecutor.shutdownNow()
+                openFluxLeaseExecutor.shutdownNow()
+                canaryTimeoutExecutor.shutdownNow()
+            }
+        }
         probeWorkers?.shutdownNow()
-        if (probing) executor.shutdown() else executor.shutdownNow()
-        openFluxExecutor.shutdownNow()
-        openFluxLeaseExecutor.shutdownNow()
-        canaryTimeoutExecutor.shutdownNow()
+        if (probing) {
+            openFluxExecutor.shutdownNow()
+            openFluxLeaseExecutor.shutdownNow()
+            canaryTimeoutExecutor.shutdownNow()
+        }
+        executor.shutdown()
         super.onDestroy()
     }
 
@@ -722,13 +756,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, service: IBinder) = Unit
 
-            override fun onServiceDisconnected(name: ComponentName) {
-                synchronized(this@ConnectVpnService) {
-                    if (xrayConnection === this && operation.get() == operationId && runtimeRunning) {
-                        fail("служба xray отключилась. подключитесь снова.")
-                    }
-                }
-            }
+            override fun onServiceDisconnected(name: ComponentName) = Unit
 
             override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
         }
@@ -746,10 +774,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         CdnLteXrayController.stop(this)
     }
 
-    private fun startTunnel(operationId: Long) {
+    private fun startTunnel(operationId: Long, recoveryRoute: SelectedRoute? = null) {
         var pendingOpenFlux: OpenFluxProxyBackend? = null
         try {
-            val selected = SelectedRouteStore(this).read()
+            val selected = recoveryRoute ?: SelectedRouteStore(this).read()
             if (selected.engine == TunnelEngine.LOCAL) {
                 startLocalBypass(operationId)
                 return
@@ -765,10 +793,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             } else null
             val config = SubscriptionStore(this).readCurrent()
                 ?: if (parsedAwg != null) defaultAwgBaseConfig() else null
-            if (config == null) {
-                fail("Нет сохранённой подписки")
-                return
-            }
+            checkNotNull(config) { "Нет сохранённой подписки" }
             // Endpoint hostname resolution must not hold the lifecycle lock:
             // Android calls stop/revoke on its main thread.
             val awgUserspace = parsedAwg?.toAwgUserspaceString()
@@ -854,7 +879,8 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                     } ?: selectedConfig
                     SplitTunnelProfile.apply(routedConfig, customDomains, customPackages, splitMode)
                 }
-                val runtimeConfig = runtimeConfig(routed)
+                val health = if (openFluxProfile == null) RouteProxyProbe.newSession() else null
+                val runtimeConfig = runtimeConfig(health?.let { RouteProxyProbe.withHealthCheck(routed, it) } ?: routed)
                 ProfileValidator.validate(runtimeConfig)
                 setupLibbox()
                 val server = CommandServer(this, this)
@@ -862,11 +888,17 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 server.start()
                 server.startOrReloadService(runtimeConfig, OverrideOptions().apply { autoRedirect = false })
                 activeRuntimeConfig = runtimeConfig
+                healthSession = health
                 observeAutoRoute()
             }
             ensureCurrent(operationId)
+            if (recoveryRoute == null) publishStatus(VpnPhase.CHECKING, "Проверяем соединение…")
+            verifyTunnel(operationId, openFluxOwner)
             synchronized(this) {
                 ensureCurrent(operationId)
+                openFluxProxy?.let {
+                    check(it.isConnected() && it.bytesSent() > 0 && it.bytesReceived() > 0) { "Маршрут обхода не передаёт трафик" }
+                }
                 updateNotification(formatConnectedNotificationText())
                 publishStatus(VpnPhase.CONNECTED, "Подключено")
                 if (openFluxProfile != null) {
@@ -884,35 +916,90 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                     }
                 }
             }
-            executor.execute {
-                try {
-                    verifyTunnel(operationId, openFluxOwner)
-                    synchronized(this) {
-                        ensureCurrent(operationId)
-                        openFluxProxy?.let {
-                            check(it.isConnected() && it.bytesSent() > 0 && it.bytesReceived() > 0) { "Маршрут обхода не передаёт трафик" }
-                            Log.i(TAG, "OpenFlux carrier verified sent=${it.bytesSent()} received=${it.bytesReceived()}")
-                        }
-                    }
-                    Log.i(TAG, "VPN service verified successfully")
-                } catch (error: Throwable) {
-                    if (error is InterruptedException) return@execute
-                    Log.w(TAG, "Background tunnel verification failed", error)
-                    synchronized(this) {
-                        if (operation.get() == operationId && runtimeRunning) {
-                            fail(errorMessage(error, "Маршрут не прошёл проверку"))
-                        }
-                    }
-                }
-            }
+            healthFailures = 0
+            healthRetrySeconds = HEALTH_RECHECK_SECONDS
+            if (healthSession != null) scheduleHealthCheck(operationId, selected, HEALTH_INTERVAL_SECONDS)
             Log.i(TAG, "VPN service started")
         } catch (error: Throwable) {
             runCatching { pendingOpenFlux?.close() }
-            Log.e(TAG, "Unable to start VPN", error)
-            if (operation.get() == operationId) {
-                fail(errorMessage(error, "Не удалось запустить соединение"))
+            if (operation.get() != operationId) return
+            if (recoveryRoute != null) throw error
+            Log.w(TAG, "Unable to start VPN: ${safeNetworkFailure(error)}")
+            fail(errorMessage(error, "Не удалось запустить соединение"))
+        }
+    }
+
+    private fun scheduleHealthCheck(operationId: Long, selected: SelectedRoute, delaySeconds: Long) {
+        if (operation.get() != operationId || executor.isShutdown) return
+        monitoredRoute = selected
+        healthCheck?.cancel(false)
+        healthCheck = executor.schedule({
+            healthCheck = null
+            checkTunnelHealth(operationId, selected)
+        }, delaySeconds, TimeUnit.SECONDS)
+    }
+
+    private fun checkTunnelHealth(operationId: Long, selected: SelectedRoute) {
+        if (operation.get() != operationId || !runtimeRunning) return
+        if (networkBridge.currentNetwork == null) {
+            healthFailures = 0
+            reportRecovery("Ждём сеть…")
+            scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
+            return
+        }
+
+        val session = healthSession
+        if (session != null) {
+            val healthy = runCatching {
+                val vpnNetwork = checkNotNull(TunnelCanary.currentNetwork(ownedVpnNetworks(), previousVpnNetworks))
+                verifyHealthRoute(session)
+                if (appUsesTunnel) verifyTunTransport(vpnNetwork, operationId)
+            }.isSuccess
+            if (operation.get() != operationId) return
+            if (healthy) {
+                healthFailures = 0
+                if (VpnStateStore(this).read().phase == VpnPhase.CHECKING) {
+                    updateNotification(formatConnectedNotificationText())
+                    publishStatus(VpnPhase.CONNECTED, "Подключено")
+                    Log.i(TAG, "VPN traffic resumed")
+                }
+                scheduleHealthCheck(operationId, selected, HEALTH_INTERVAL_SECONDS)
+                return
+            }
+            reportRecovery("Проверяем соединение…")
+            if (++healthFailures < 2) {
+                scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
+                return
             }
         }
+
+        reportRecovery("Восстанавливаем соединение…")
+        Log.i(TAG, "Recovering VPN tunnel")
+        try {
+            // Keep the old Android TUN until its replacement is established.
+            closeTunnelRuntime()
+            ensureCurrent(operationId)
+            startTunnel(operationId, recoveryRoute = selected)
+            if (operation.get() == operationId) Log.i(TAG, "VPN tunnel recovered")
+        } catch (error: Exception) {
+            if (operation.get() != operationId) return
+            Log.w(TAG, "VPN reconnect failed: ${safeNetworkFailure(error)}")
+            healthSession = null
+            scheduleHealthCheck(operationId, selected, healthRetrySeconds)
+            healthRetrySeconds = (healthRetrySeconds * 2).coerceAtMost(HEALTH_MAX_RETRY_SECONDS)
+        }
+    }
+
+    private fun reportRecovery(message: String) {
+        val state = VpnStateStore(this).read()
+        if (state.phase == VpnPhase.CHECKING && state.title == message) return
+        Log.i(TAG, message)
+        updateNotification(message)
+        publishStatus(VpnPhase.CHECKING, message)
+    }
+
+    private fun verifyHealthRoute(session: RouteProbeSession, timeoutMillis: Int = CANARY_TIMEOUT_MILLIS) {
+        RouteProxyProbe.measureProxy(session, RouteProbeMethod.HEAD, timeoutMillis)
     }
 
     private var localBypass: ByeDpiBackend? = null
@@ -1286,6 +1373,13 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                     Thread.sleep(100)
                     vpnNetwork = TunnelCanary.currentNetwork(ownedVpnNetworks(), previousVpnNetworks)
                 }
+                healthSession?.let {
+                    checkpoint()
+                    val remaining = deadline - android.os.SystemClock.elapsedRealtime()
+                    verifyHealthRoute(it, remaining.coerceIn(1, CANARY_TIMEOUT_MILLIS.toLong()).toInt())
+                    checkpoint()
+                    if (!appUsesTunnel) return
+                }
                 val currentNetwork = vpnNetwork
                 TunnelCanary.verifyAny(checkpoint = checkpoint) { endpoint ->
                     val remaining = deadline - android.os.SystemClock.elapsedRealtime()
@@ -1305,6 +1399,17 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         val reason = lastError?.let(::safeNetworkFailure) ?: "нет ответа"
         throw TunnelVerificationException(
             "Выбранный маршрут не прошёл HTTPS-проверку: $reason. Смените обход или повторите попытку.", lastError)
+    }
+
+    private fun verifyTunTransport(vpnNetwork: Network, operationId: Long) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + CANARY_TIMEOUT_MILLIS
+        TunnelCanary.verifyAny(checkpoint = {
+            ensureCurrent(operationId)
+            if (android.os.SystemClock.elapsedRealtime() >= deadline)
+                throw java.net.SocketTimeoutException("VPN tunnel check timed out")
+        }) { endpoint ->
+            verifyTunnelOnce(vpnNetwork, endpoint.url, endpoint.expectedStatus, operationId, deadline, 1_500)
+        }
     }
 
     private fun ownedVpnNetworks(): List<android.net.Network> {
@@ -1355,27 +1460,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     @Synchronized
     private fun fail(message: String) {
-        closeLocalBypass()
-        stopTunnelXray()
-        runCatching { activeCanary?.disconnect() }
-        activeCanary = null
-        closeCommandClient()
-        publishActiveAutoRoute(null)
         publishStatus(VpnPhase.ERROR, "Ошибка запуска соединения", message)
         runCatching { updateNotification(message) }
             .onFailure { Log.w(TAG, "Failed to update error notification", it) }
-        runCatching { commandServer?.closeService() }
-            .onFailure { Log.w(TAG, "Failed to close core service after startup error", it) }
-        runCatching { commandServer?.close() }
-        commandServer = null
-        runCatching { awgProxy?.close() }
-        awgProxy = null
-        openFluxMonitor?.cancel(true)
-        openFluxMonitor = null
-        runCatching { openFluxProxy?.close() }
-        openFluxProxy = null
-        openFluxExpiry = null
-        activeRuntimeConfig = null
+        closeTunnelRuntime()
         runCatching { tunnel?.close() }
         tunnel = null
         started = false
@@ -1387,20 +1475,35 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     @Synchronized
     private fun stopTunnel() {
-        closeLocalBypass()
+        if (!started && commandServer == null && tunnel == null && awgProxy == null && openFluxProxy == null) {
+            runtimeRunning = false
+            releaseWakeLock()
+            stopForegroundCompat()
+            return
+        }
         LocalTrafficRecorder.sample(this)
+        closeTunnelRuntime()
+        runCatching { tunnel?.close() }
+        tunnel = null
+        started = false
+        runtimeRunning = false
+        releaseWakeLock()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (VpnStateStore(this).read().phase != VpnPhase.ERROR) {
+            publishStatus(VpnPhase.IDLE, VpnStateStore.IDLE_TITLE)
+        }
+    }
+
+    @Synchronized
+    private fun closeTunnelRuntime() {
+        healthCheck?.cancel(false)
+        healthCheck = null
+        monitoredRoute = null
+        healthSession = null
+        closeLocalBypass()
         stopTunnelXray()
         runCatching { activeCanary?.disconnect() }
         activeCanary = null
-        if (!started && commandServer == null && tunnel == null && awgProxy == null && openFluxProxy == null) {
-            runtimeRunning = false
-            publishActiveAutoRoute(null)
-            releaseWakeLock()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            if (VpnStateStore(this).read().phase != VpnPhase.ERROR)
-                VpnStateStore(this).write(VpnPhase.IDLE, VpnStateStore.IDLE_TITLE)
-            return
-        }
         closeCommandClient()
         publishActiveAutoRoute(null)
         runCatching { commandServer?.closeService() }
@@ -1415,15 +1518,6 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         openFluxProxy = null
         openFluxExpiry = null
         activeRuntimeConfig = null
-        runCatching { tunnel?.close() }
-        tunnel = null
-        started = false
-        runtimeRunning = false
-        releaseWakeLock()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        if (VpnStateStore(this).read().phase != VpnPhase.ERROR) {
-            publishStatus(VpnPhase.IDLE, VpnStateStore.IDLE_TITLE)
-        }
     }
 
     private fun publishFailure(error: Throwable) {
@@ -1566,7 +1660,8 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     override fun onRevoke() {
         operation.incrementAndGet()
-        if (routeProbeOnly) cancelRouteProbe() else stopTunnel()
+        if (routeProbeOnly) cancelRouteProbe()
+        else if (!executor.isShutdown) executor.execute { stopTunnel() }
         super.onRevoke()
     }
 
@@ -1589,7 +1684,8 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             tunnel = null
             return
         }
-        stopTunnel()
+        operation.incrementAndGet()
+        if (!executor.isShutdown) executor.execute { stopTunnel(); stopSelf() }
     }
     override fun setSystemProxyEnabled(enabled: Boolean) = Unit
     override fun triggerNativeCrash() = Unit
@@ -1672,6 +1768,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 if (SelectedRouteStore(this).read().engine == TunnelEngine.LOCAL) emptyList() else splitStore.readPackages(),
                 if (SelectedRouteStore(this).read().engine == TunnelEngine.LOCAL) UserSplitTunnelStore.MODE_BYPASS else splitStore.readMode(),
             )
+            appUsesTunnel = appFilter.allowed?.contains(packageName) ?: (packageName !in appFilter.disallowed)
             if (appFilter.allowed != null) {
                 check(appFilter.allowed.isNotEmpty()) { "VPN app allow list is empty" }
                 appFilter.allowed.forEach(builder::addAllowedApplication)
@@ -1684,10 +1781,12 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             }
         }
 
-        tunnel?.close()
-        tunnel = builder.establish() ?: error("Android не выдал TUN-интерфейс")
+        val previousTunnel = tunnel
+        val newTunnel = builder.establish() ?: error("Android не выдал TUN-интерфейс")
+        tunnel = newTunnel
+        runCatching { previousTunnel?.close() }
         applyUnderlyingNetworks(networkBridge.currentNetwork)
-        return tunnel!!.fd
+        return newTunnel.fd
     }
 
     override fun readSystemSSHHostKey(): String = error("SSH host key не поддержан")

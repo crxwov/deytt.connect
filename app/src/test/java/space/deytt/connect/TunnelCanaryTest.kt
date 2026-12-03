@@ -6,10 +6,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.CancellationException
 
 class TunnelCanaryTest {
+    @Test
+    fun healthProbeUsesSelectedOutboundWithoutChangingTunOrUserRules() {
+        val config = """{"inbounds":[{"type":"tun","tag":"tun"}],"outbounds":[{"tag":"selected"}],
+            "route":{"final":"selected","rules":[{"domain":["deytt.space"],"outbound":"direct"}]}}"""
+        val runtime = JSONObject(RouteProxyProbe.withHealthCheck(config, RouteProbeSession(12345, "user", "secret")))
+        val inbounds = runtime.getJSONArray("inbounds")
+        val health = inbounds.getJSONObject(1)
+        val rules = runtime.getJSONObject("route").getJSONArray("rules")
+        assertEquals("tun", inbounds.getJSONObject(0).getString("type"))
+        assertEquals("127.0.0.1", health.getString("listen"))
+        assertEquals("secret", health.getJSONArray("users").getJSONObject(0).getString("password"))
+        assertEquals(health.getString("tag"), rules.getJSONObject(0).getJSONArray("inbound").getString(0))
+        assertEquals("selected", rules.getJSONObject(0).getString("outbound"))
+        assertEquals("direct", rules.getJSONObject(1).getString("outbound"))
+    }
+
     @Test
     fun replacedVpnIsNeverUsedToVerifyNewConnection() {
         assertEquals("new-vpn", TunnelCanary.currentNetwork(listOf("old-vpn", "new-vpn"), setOf("old-vpn")))

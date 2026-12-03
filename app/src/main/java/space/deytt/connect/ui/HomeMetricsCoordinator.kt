@@ -1,8 +1,6 @@
 package space.deytt.connect
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -42,8 +40,7 @@ internal class HomeMetricsCoordinator(
 ) {
     companion object {
         const val SELECTED_ROUTE_LATENCY_INTERVAL_MS = 5_000L
-        const val MAP_TRAFFIC_SAMPLE_INTERVAL_MS = 420L
-        const val MAP_TRAFFIC_GRACE_MS = 2_800L
+        private const val TRAFFIC_ACCOUNTING_INTERVAL_MS = 5_000L
         private const val HOME_LATENCY_RETRY_MS = 60_000L
         private const val HOME_DOWNLOAD_STARTUP_RETRY_MS = 250L
     }
@@ -84,20 +81,24 @@ internal class HomeMetricsCoordinator(
     private var connectionConfiguration: String? = null
     private var probeKey: HomeRouteMetricKey? = null
 
-    val mapTrafficWindow = TrafficActivityWindow(MAP_TRAFFIC_GRACE_MS)
-
     private val selectedRouteLatencyHandler = Handler(Looper.getMainLooper())
-    private val mapTrafficHandler = Handler(Looper.getMainLooper())
+    private val trafficAccountingHandler = Handler(Looper.getMainLooper())
+    private var trafficSample: java.util.concurrent.Future<*>? = null
     private var selectedRouteLatencyFuture: java.util.concurrent.Future<*>? = null
     private var homeSpeedFuture: java.util.concurrent.Future<*>? = null
     private var fingerprintSource: String? = null
     private var cachedProfileFingerprint: String? = null
 
-    val mapTrafficTick = object : Runnable {
+    private val trafficAccountingTick = object : Runnable {
         override fun run() {
             if (!homeSpeedForeground || host.isFinishing || host.isDestroyed) return
-            sampleMapTraffic()
-            mapTrafficHandler.postDelayed(this, MAP_TRAFFIC_SAMPLE_INTERVAL_MS)
+            if (trafficSample?.isDone != false) {
+                val context = host.applicationContext
+                trafficSample = LatencyExecutor.pool.submit {
+                    if (ConnectVpnService.isRunning() || AwgTunnelController.isRunning()) LocalTrafficRecorder.sample(context)
+                }
+            }
+            trafficAccountingHandler.postDelayed(this, TRAFFIC_ACCOUNTING_INTERVAL_MS)
         }
     }
 
@@ -109,8 +110,14 @@ internal class HomeMetricsCoordinator(
         }
     }
 
-    fun startMapTrafficTick() { mapTrafficHandler.removeCallbacks(mapTrafficTick); mapTrafficHandler.post(mapTrafficTick) }
-    fun stopMapTrafficTick() { mapTrafficHandler.removeCallbacks(mapTrafficTick) }
+    fun startTrafficAccounting() {
+        trafficAccountingHandler.removeCallbacks(trafficAccountingTick)
+        trafficAccountingHandler.post(trafficAccountingTick)
+    }
+
+    fun stopTrafficAccounting() {
+        trafficAccountingHandler.removeCallbacks(trafficAccountingTick)
+    }
     private fun startSelectedRouteLatencyTick() {
         selectedRouteLatencyHandler.removeCallbacks(selectedRouteLatencyTick)
         selectedRouteLatencyHandler.postDelayed(selectedRouteLatencyTick, SELECTED_ROUTE_LATENCY_INTERVAL_MS)
@@ -311,11 +318,10 @@ internal class HomeMetricsCoordinator(
         startSelectedRouteLatencyTick()
     }
 
-    fun sampleMapTraffic() {
-        val tunnelActive = ConnectVpnService.isRunning() || AwgTunnelController.isRunning() || isSystemTunnelActive()
-        if (tunnelActive) LocalTrafficRecorder.sample(host)
-        val connectedOnHome = homeSpeedForeground && !isTrafficExplanationShowing() && isHomeSelected() && getCurrentPhase() == VpnPhase.CONNECTED && tunnelActive
-        setMapTrafficActive(connectedOnHome)
+    fun updateMapTraffic() {
+        setMapTrafficActive(homeSpeedForeground && !isTrafficExplanationShowing() && isHomeSelected() &&
+            getCurrentPhase() == VpnPhase.CONNECTED &&
+            (ConnectVpnService.isRunning() || AwgTunnelController.isRunning()))
     }
 
     fun setMapTrafficActive(active: Boolean) {
@@ -414,7 +420,7 @@ internal class HomeMetricsCoordinator(
             latencyAttemptAt, now, HOME_LATENCY_RETRY_MS,
         )
         val token = key.sessionToken?.takeIf(String::isNotBlank)
-        val measureSpeed = token != null && HomeMetricPresentation.shouldRefresh(
+        val measureSpeed = (force || !measureLatency && !selectedRouteLatencyInFlight) && token != null && HomeMetricPresentation.shouldRefresh(
             connectionSpeed != null, homeSpeedInFlight, force,
             speedAttemptAt, now, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = false),
         )
@@ -466,6 +472,7 @@ internal class HomeMetricsCoordinator(
                     connectionLatency = result
                     latencyError = result == null
                     if (result != null) RouteQualityStore.writeLatency(host, key.routeId, result, key.configurationFingerprint)
+                    if (refreshHomeMeasurements()) return@runOnUiThread
                 }
                 updateQualityStrip()
             }
@@ -508,20 +515,12 @@ internal class HomeMetricsCoordinator(
         }
     }
 
-    private fun isSystemTunnelActive(): Boolean {
-        val connectivity = host.getSystemService(ConnectivityManager::class.java) ?: return false
-        return connectivity.allNetworks.any { network ->
-            connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        }
-    }
-
     fun close() {
         cancelHomeRouteDownload()
         cancelSelectedRouteLatency()
-        stopMapTrafficTick()
+        stopTrafficAccounting()
         stopSelectedRouteLatencyTick()
         selectedRouteLatencyHandler.removeCallbacksAndMessages(null)
-        mapTrafficHandler.removeCallbacksAndMessages(null)
         setMapTrafficActive(false)
     }
 

@@ -35,7 +35,7 @@ internal class AndroidNetworkBridge(
     private val callbacks = ConcurrentHashMap<InterfaceUpdateListener, ConnectivityManager.NetworkCallback>()
     @Volatile
     private var _currentNetwork: Network? = null
-    val currentNetwork: Network? get() = _currentNetwork ?: runCatching { underlyingNetwork() }.getOrNull()
+    val currentNetwork: Network? get() = runCatching { underlyingNetwork() }.getOrNull()
 
     private val localResolver = object : LocalDNSTransport {
         override fun raw(): Boolean = false
@@ -126,17 +126,18 @@ internal class AndroidNetworkBridge(
                 onUnderlyingNetworkChanged?.invoke(network)
                 publishDefaultInterface(listener, network)
             }
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                _currentNetwork = network
-                onUnderlyingNetworkChanged?.invoke(network)
-                publishDefaultInterface(listener, network)
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) {
+                if (_currentNetwork == network) publishDefaultInterface(listener, network)
             }
+
             override fun onLost(network: Network) {
-                if (_currentNetwork == network) _currentNetwork = null
-                val fallback = runCatching { underlyingNetwork() }.getOrNull()
+                if (_currentNetwork != network) return
+                _currentNetwork = null
+                val fallback = currentNetwork
                 onUnderlyingNetworkChanged?.invoke(fallback)
-                runCatching { publishDefaultInterface(listener, underlyingNetwork()) }
-                    .onFailure { listener.updateDefaultInterface("", -1, false, false) }
+                if (fallback != null) publishDefaultInterface(listener, fallback)
+                else listener.updateDefaultInterface("", -1, false, false)
             }
         }
         callbacks[listener] = callback

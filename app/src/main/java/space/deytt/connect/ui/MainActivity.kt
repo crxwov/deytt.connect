@@ -85,7 +85,7 @@ class MainActivity : Activity() {
         HomeMetricExplanationSheet(this, { homeMetricsCoordinator.setMapTrafficActive(it) },
             { if (::globeStage.isInitialized) DeyttUi.setStarfieldMotion(globeStage, active = it) },
             { paused -> if (homeMetricsCoordinator.isQualityStripInitialized()) { homeMetricsCoordinator.pingValueProgress.setPaused(paused); homeMetricsCoordinator.speedValueProgress.setPaused(paused) } },
-            { if (homeMetricsCoordinator.homeSpeedForeground && !isFinishing && !isDestroyed) { updatePrimaryPageMotion(); homeMetricsCoordinator.sampleMapTraffic() } },
+            { if (homeMetricsCoordinator.homeSpeedForeground && !isFinishing && !isDestroyed) { updatePrimaryPageMotion(); homeMetricsCoordinator.updateMapTraffic() } },
             { if (::globe.isInitialized) globe.selectTrafficFlow(it) })
     }
     private val homeMetricsCoordinator: HomeMetricsCoordinator by lazy {
@@ -102,7 +102,7 @@ class MainActivity : Activity() {
             getPrimaryPages = { if (::primaryPages.isInitialized) primaryPages else null }, refreshPageAdapter = { if (::pageAdapter.isInitialized) pageAdapter.refresh(it) },
             rebuildRouteRow = ::rebuildRouteRow, cancelHomeRouteDownload = { homeMetricsCoordinator.cancelHomeRouteDownload() },
             cancelSelectedRouteLatency = { homeMetricsCoordinator.cancelSelectedRouteLatency() }, clearHomeMetricSamples = { homeMetricsCoordinator.clearHomeMetricSamples() },
-            scheduleHomeMeasurements = { homeMetricsCoordinator.scheduleHomeMeasurements() }, sampleMapTraffic = { homeMetricsCoordinator.sampleMapTraffic() },
+            scheduleHomeMeasurements = { homeMetricsCoordinator.scheduleHomeMeasurements() }, updateMapTraffic = { homeMetricsCoordinator.updateMapTraffic() },
             refreshNetworkLocation = ::refreshNetworkLocation, isTemporaryAwgMeasurement = { awgMeasurementCoordinator.temporaryAwgMeasurement },
             restoreAwgMeasurement = { awgMeasurementCoordinator.restoreAwgMeasurement?.invoke() },
             cancelAwgMeasurementForSelection = { awgMeasurementCoordinator.cancelAwgMeasurementForSelection?.invoke() == true },
@@ -194,7 +194,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        homeMetricsCoordinator.homeSpeedForeground = true; homeMetricsCoordinator.mapTrafficWindow.reset(); homeMetricsCoordinator.startMapTrafficTick()
+        homeMetricsCoordinator.homeSpeedForeground = true; homeMetricsCoordinator.startTrafficAccounting()
         tunnelConnectionCoordinator.currentAutoRouteKey = getSharedPreferences(ConnectVpnService.STATE_PREFS, MODE_PRIVATE)
             .getString(ConnectVpnService.EXTRA_ACTIVE_ROUTE_KEY, null)?.takeIf { it in setOf("nl", "de", "fi", "ru", "it", "ru-de") }
         tunnelConnectionCoordinator.currentAutoOutboundTag = ConnectVpnService.activeAutoOutboundTag(this)
@@ -206,6 +206,7 @@ class MainActivity : Activity() {
         hasStartedBefore = true; refreshNetworkLocation(); refreshTelegramAccount(); refreshSubscriptionIfNeeded()
         if (::primaryPages.isInitialized) primaryPages.startForegroundUpdates()
         homeMetricsCoordinator.scheduleHomeMeasurements()
+        homeMetricsCoordinator.updateMapTraffic()
         if (::pager.isInitialized) updatePrimaryPageMotion()
         if (::globe.isInitialized) globe.onResume()
     }
@@ -214,7 +215,7 @@ class MainActivity : Activity() {
         if (::daytiMascot.isInitialized) daytiMascot.hide()
         if (::globe.isInitialized) globe.onPause()
         homeMetricsCoordinator.homeSpeedForeground = false; homeMetricExplanationSheet.dismiss(); mapRoutePickerSheet.dismiss()
-        homeMetricsCoordinator.stopMapTrafficTick(); homeMetricsCoordinator.mapTrafficWindow.reset(); homeMetricsCoordinator.setMapTrafficActive(false)
+        homeMetricsCoordinator.stopTrafficAccounting(); homeMetricsCoordinator.setMapTrafficActive(false)
         homeMetricsCoordinator.cancelHomeRouteDownload(); tunnelConnectionCoordinator.homeConnectQueued = false
         tunnelConnectionCoordinator.homeConnectGeneration++; homeMetricsCoordinator.cancelSelectedRouteLatency()
         awgMeasurementCoordinator.cancelAwgMeasurement()
@@ -382,7 +383,7 @@ class MainActivity : Activity() {
                 } else {
                     homeMetricsCoordinator.updateQualityStrip()
                     homeMetricsCoordinator.scheduleHomeMeasurements()
-                    homeMetricsCoordinator.sampleMapTraffic()
+                    homeMetricsCoordinator.updateMapTraffic()
                 }
                 if (pager.scrollState == ViewPager2.SCROLL_STATE_IDLE) {
                     confirmSelection()

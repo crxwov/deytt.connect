@@ -29,7 +29,7 @@ internal class TunnelConnectionCoordinator(
     private val cancelSelectedRouteLatency: (() -> Unit)? = null,
     private val clearHomeMetricSamples: (() -> Unit)? = null,
     private val scheduleHomeMeasurements: (() -> Unit)? = null,
-    private val sampleMapTraffic: (() -> Unit)? = null,
+    private val updateMapTraffic: (() -> Unit)? = null,
     private val refreshNetworkLocation: ((Boolean) -> Unit)? = null,
     private val isTemporaryAwgMeasurement: () -> Boolean = { false },
     private val restoreAwgMeasurement: (() -> Unit)? = null,
@@ -323,8 +323,8 @@ internal class TunnelConnectionCoordinator(
             if (currentPhase == VpnPhase.CONNECTED) {
                 onConnectionGenerationIncremented?.invoke()
                 scheduleHomeMeasurements?.invoke()
-                sampleMapTraffic?.invoke()
             }
+            updateMapTraffic?.invoke()
             if (!isTemporaryAwgMeasurement() &&
                 (currentPhase == VpnPhase.CONNECTED || currentPhase == VpnPhase.IDLE || currentPhase == VpnPhase.ERROR)
             ) {
@@ -379,16 +379,7 @@ internal class TunnelConnectionCoordinator(
     }
 
     fun selectedExitLabel(selected: SelectedRoute): String {
-        val config = SubscriptionStore(host).readCurrent()
-        val routes = config?.let {
-            runCatching {
-                RouteCatalog.from(
-                    it,
-                    AwgProfileStore(host).profiles(),
-                    OpenFluxProfileStore(host).profiles(host),
-                )
-            }.getOrNull()
-        }.orEmpty()
+        val routes = host.getCachedRouteCatalog()
         val activeAutoRoute = ActiveRouteSelection.configuredAutoRoute(
             selected,
             currentAutoOutboundTag,
@@ -446,7 +437,12 @@ internal class TunnelConnectionCoordinator(
         } else {
             "${(elapsedSeconds / 60L).twoDigits()}:${seconds.twoDigits()}"
         }
-        val stage = if (phase == VpnPhase.CHECKING) "Проверяем маршрут и интернет" else "Настраиваем защищённый туннель"
+        val stage = if (phase == VpnPhase.CHECKING) {
+            when (val status = VpnStateStore(host).read().title) {
+                "Ждём сеть…", "Восстанавливаем соединение…" -> return status
+                else -> "Проверяем маршрут и интернет"
+            }
+        } else "Настраиваем защищённый туннель"
         return "$stage · $elapsed"
     }
 

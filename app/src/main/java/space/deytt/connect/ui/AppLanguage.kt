@@ -392,6 +392,8 @@ internal object AppLanguage {
         "Завершаем работу туннеля" to "Closing the tunnel",
         "Попробуйте ещё раз или выберите другой маршрут" to "Try again or choose another route",
         "Проверяем маршрут и интернет" to "Checking route and internet",
+        "Ждём сеть…" to "Waiting for a network…",
+        "Восстанавливаем соединение…" to "Reconnecting…",
         "Настраиваем защищённый туннель" to "Setting up the secure tunnel",
         "профиль amneziawg 1.5 не загружен. обновите подписку." to "amneziawg 1.5 profile is missing. refresh the subscription.",
         "профиль amneziawg 3.1 не загружен. обновите подписку." to "amneziawg 3.1 profile is missing. refresh the subscription.",
