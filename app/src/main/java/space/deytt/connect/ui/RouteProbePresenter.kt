@@ -121,9 +121,8 @@ internal class RouteProbePresenter(
         }
         val profileFingerprint = RouteQualityStore.configurationFingerprint(config)
         country.routeConfigurationKeys.clear()
-        country.routes.forEach { route ->
-            country.routeConfigurationKeys[route.id] = RouteQualityStore.configurationKey(host, route, profileFingerprint)
-        }
+        country.routeConfigurationKeys.putAll(RouteQualityStore.configurationKeys(host, country.routes, profileFingerprint))
+        val cachedSamples = RouteQualityStore.readAll(host, country.routeConfigurationKeys)
         val token = TelegramSessionStore.read(host)
         country.speedCheckEnabled = !token.isNullOrBlank()
         val selectedRouteId = SelectedRouteStore(host).read().id
@@ -139,7 +138,7 @@ internal class RouteProbePresenter(
                 row.status.text = copy("Проверка после подключения", "Measure after connecting")
                 return@forEach
             }
-            row.status.text = styling.sampleLabel(cachedSample(row.route, country.routeConfigurationKeys[row.route.id])
+            row.status.text = styling.sampleLabel(cachedSamples[row.route.id]
                 ?: RouteProbeSample(row.route.id, null, null))
             row.status.setTextColor(SKY)
             row.status.setTypeface(null, android.graphics.Typeface.NORMAL)

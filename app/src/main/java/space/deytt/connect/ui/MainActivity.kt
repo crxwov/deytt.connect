@@ -181,7 +181,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (openIncomingSubscription(intent)) { finish(); return }
-        if (SubscriptionStore(this).readCurrent() == null) { startActivity(Intent(this, SetupActivity::class.java)); finish(); return }
+        if (getCachedSubscriptionContent() == null) { startActivity(Intent(this, SetupActivity::class.java)); finish(); return }
         StartupAnimationView.configureSystemSplash(this); migrateRemovedSelectedRoute()
         initialPage = savedInstanceState?.getInt(STATE_SELECTED_TAB) ?: intent?.getIntExtra(EXTRA_START_TAB, 0)?.coerceIn(0, 3) ?: 0
         IpNetworkLocationStore(this).clear(); buildScreen()
@@ -261,6 +261,7 @@ class MainActivity : Activity() {
         floatingBannerPresenter.close(); subscriptionRefreshCoordinator.close(); awgMeasurementCoordinator.cancelAwgMeasurement()
         networkLocationCoordinator.close(); telegramIdentityBridge.close(); homeMetricsCoordinator.close(); tunnelConnectionCoordinator.close()
         if (::primaryPages.isInitialized) primaryPages.close()
+        if (::globe.isInitialized) globe.destroy()
         super.onDestroy()
     }
 
@@ -320,7 +321,7 @@ class MainActivity : Activity() {
         pager = ViewPager2(this).apply {
             orientation = ViewPager2.ORIENTATION_HORIZONTAL; offscreenPageLimit = 3; isUserInputEnabled = true; adapter = pageAdapter
         }
-        navigationBar = LiquidGlassDock(this, initialPage, { globeStage }, pager, ::selectTab)
+        navigationBar = LiquidGlassDock(this, initialPage, { globeStage }, ::selectTab)
         val dock = FrameLayout(this).apply {
             setPadding(dp(16), 0, dp(16), dp(8))
             addView(navigationBar, FrameLayout.LayoutParams(-1, dp(LiquidGlassDock.HEIGHT_DP)))
@@ -362,6 +363,22 @@ class MainActivity : Activity() {
         }
         var lastHapticPage = initialPage
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            private val refreshHome = Runnable {
+                if (pager.currentItem == 0 && homeMetricsCoordinator.homeSpeedForeground &&
+                    pager.scrollState == ViewPager2.SCROLL_STATE_IDLE
+                ) {
+                    homeMetricsCoordinator.updateQualityStrip()
+                    homeMetricsCoordinator.scheduleHomeMeasurements()
+                    homeMetricsCoordinator.updateMapTraffic()
+                }
+            }
+
+            private fun scheduleHomeRefresh() {
+                if (pager.currentItem != 0) return
+                pager.removeCallbacks(refreshHome)
+                pager.post(refreshHome)
+            }
+
             private fun confirmSelection() { navigationBar.setPageOffset(pager.currentItem, 0f); if (pager.currentItem != lastHapticPage) { pager.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); lastHapticPage = pager.currentItem } }
             override fun onPageScrolled(pos: Int, off: Float, px: Int) {
                 // Gesture feedback tracks the pager even when autonomous animations are disabled.
@@ -380,14 +397,11 @@ class MainActivity : Activity() {
                     homeMetricsCoordinator.cancelHomeRouteDownload()
                     homeMetricsCoordinator.cancelSelectedRouteLatency()
                     homeMetricsCoordinator.setMapTrafficActive(false)
-                } else {
-                    homeMetricsCoordinator.updateQualityStrip()
-                    homeMetricsCoordinator.scheduleHomeMeasurements()
-                    homeMetricsCoordinator.updateMapTraffic()
                 }
                 if (pager.scrollState == ViewPager2.SCROLL_STATE_IDLE) {
                     confirmSelection()
                     syncGlobeHost(pos)
+                    scheduleHomeRefresh()
                 }
             }
             override fun onPageScrollStateChanged(state: Int) {
@@ -398,7 +412,7 @@ class MainActivity : Activity() {
                 }
                 else if (state == ViewPager2.SCROLL_STATE_IDLE) {
                     confirmSelection(); syncGlobeHost(pager.currentItem); updateHomeMapAnchor(); if (::globeStage.isInitialized) updatePrimaryPageMotion()
-                    pager.postOnAnimation { if (pager.scrollState == ViewPager2.SCROLL_STATE_IDLE && pager.currentItem == 0) homeMetricsCoordinator.updateQualityStrip() }
+                    scheduleHomeRefresh()
                 }
             }
         })
@@ -596,7 +610,7 @@ class MainActivity : Activity() {
 
     internal fun selectTab(index: Int): Unit {
         if (!::pager.isInitialized || index !in 0..3) return
-        pager.setCurrentItem(index, !isReducedMotionEnabled() && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()))
+        pager.setCurrentItem(index, false)
     }
 
     internal fun openSetup(): Unit = startActivity(Intent(this, SetupActivity::class.java))
@@ -688,9 +702,7 @@ class MainActivity : Activity() {
     data class RouteMapLocation(val key: String) { override fun toString(): String = key }
 
     fun availableMapLocations(): List<RouteMapLocation> {
-        val config = SubscriptionStore(this).readCurrent().orEmpty()
-        val routes = runCatching { RouteCatalog.from(config, AwgProfileStore(this).profiles(), OpenFluxProfileStore(this).profiles(this)) }.getOrDefault(emptyList())
-        return routes.flatMap { route ->
+        return getCachedRouteCatalog().flatMap { route ->
             when (route.countryCode.uppercase()) {
                 "NL" -> listOf(RouteMapLocation("nl")); "DE" -> listOf(RouteMapLocation("de")); "FI" -> listOf(RouteMapLocation("fi"))
                 "RU" -> listOf(RouteMapLocation("ru")); "IT" -> listOf(RouteMapLocation("it")); else -> emptyList()

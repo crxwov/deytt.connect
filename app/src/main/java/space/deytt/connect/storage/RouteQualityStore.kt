@@ -23,14 +23,33 @@ object RouteQualityStore {
 
     internal fun configurationKey(context: Context, route: DeyttRoute, profileFingerprint: String): String {
         val routeConfiguration = when (route.engine) {
-            TunnelEngine.AMNEZIAWG -> AwgProfileStore(context).profiles()
-                .firstOrNull { it.id == route.id }?.config.orEmpty()
+            TunnelEngine.AMNEZIAWG -> AwgProfileStore(context).read(route.id).orEmpty()
             TunnelEngine.OPENFLUX -> OpenFluxProfileStore(context).profiles(context)
                 .firstOrNull { it.id == route.id }?.nativeJson().orEmpty()
             else -> ""
         }
-        return digest("${route.id}\u0000${route.configTag}\u0000$profileFingerprint\u0000${digest(routeConfiguration)}")
+        return configurationKey(route, profileFingerprint, routeConfiguration)
     }
+
+    internal fun configurationKeys(
+        context: Context,
+        routes: List<DeyttRoute>,
+        profileFingerprint: String,
+    ): Map<String, String> {
+        val awg by lazy { AwgProfileStore(context).profiles().associateBy(AwgProfile::id) }
+        val openFlux by lazy { OpenFluxProfileStore(context).profiles(context).associateBy { it.id } }
+        return routes.associate { route ->
+            val routeConfiguration = when (route.engine) {
+                TunnelEngine.AMNEZIAWG -> awg[route.id]?.config.orEmpty()
+                TunnelEngine.OPENFLUX -> openFlux[route.id]?.nativeJson().orEmpty()
+                else -> ""
+            }
+            route.id to configurationKey(route, profileFingerprint, routeConfiguration)
+        }
+    }
+
+    private fun configurationKey(route: DeyttRoute, profileFingerprint: String, routeConfiguration: String): String =
+        digest("${route.id}\u0000${route.configTag}\u0000$profileFingerprint\u0000${digest(routeConfiguration)}")
 
     internal fun cacheKey(routeId: String, configurationKey: String, sessionKey: String): String =
         "metric:${digest("$routeId\u0000$configurationKey\u0000$sessionKey")}"
@@ -67,7 +86,26 @@ object RouteQualityStore {
 
     fun read(context: Context, routeId: String, configurationKey: String, freshOnly: Boolean = false): RouteProbeSample? {
         val prefs = context.getSharedPreferences("route_quality", Context.MODE_PRIVATE)
-        val prefix = cacheKey(routeId, configurationKey, sessionFingerprint(context))
+        return readSample(prefs, routeId, cacheKey(routeId, configurationKey, sessionFingerprint(context)), freshOnly)
+    }
+
+    internal fun readAll(context: Context, keys: Map<String, String>): Map<String, RouteProbeSample> {
+        if (keys.isEmpty()) return emptyMap()
+        val prefs = context.getSharedPreferences("route_quality", Context.MODE_PRIVATE)
+        val session = sessionFingerprint(context)
+        return buildMap {
+            keys.forEach { (routeId, key) ->
+                readSample(prefs, routeId, cacheKey(routeId, key, session), freshOnly = false)?.let { put(routeId, it) }
+            }
+        }
+    }
+
+    private fun readSample(
+        prefs: android.content.SharedPreferences,
+        routeId: String,
+        prefix: String,
+        freshOnly: Boolean,
+    ): RouteProbeSample? {
         val now = System.currentTimeMillis()
         fun value(valueKey: String, timeKey: String): Long? {
             val age = now - prefs.getLong("$prefix:$timeKey", 0L)
@@ -80,7 +118,16 @@ object RouteQualityStore {
 
     private fun sessionFingerprint(context: Context): String = digest(TelegramSessionStore.read(context).orEmpty())
 
-    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it.toInt() and 255) }
+    private const val HEX = "0123456789abcdef"
+
+    private fun digest(value: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return buildString(bytes.size * 2) {
+            for (byte in bytes) {
+                val unsigned = byte.toInt() and 0xff
+                append(HEX[unsigned ushr 4])
+                append(HEX[unsigned and 0xf])
+            }
+        }
+    }
 }

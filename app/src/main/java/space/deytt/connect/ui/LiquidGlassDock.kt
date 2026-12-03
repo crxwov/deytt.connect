@@ -6,7 +6,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
@@ -38,7 +37,6 @@ internal class LiquidGlassDock(
     private val host: Activity,
     initialPage: Int,
     private val scene: () -> View,
-    private val pages: View,
     private val onSelect: (Int) -> Unit,
 ) : FrameLayout(host) {
     private val scale = resources.displayMetrics.density
@@ -74,7 +72,10 @@ internal class LiquidGlassDock(
         style = Paint.Style.STROKE
     }
     private val glass = if (Build.VERSION.SDK_INT >= 33) runCatching { DockRefraction() }.getOrNull() else null
-    private val scrollListener = ViewTreeObserver.OnScrollChangedListener { invalidate() }
+    private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+        if (Build.VERSION.SDK_INT >= 33) glass?.invalidateBackdrop()
+        invalidate()
+    }
     private val body = RectF()
     private val padding = host.dp(5)
     private val touchSlop = ViewConfiguration.get(host).scaledTouchSlop
@@ -297,11 +298,11 @@ internal class LiquidGlassDock(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        viewTreeObserver.addOnScrollChangedListener(scrollListener)
+        viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
     }
 
     override fun onDetachedFromWindow() {
-        viewTreeObserver.removeOnScrollChangedListener(scrollListener)
+        viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
         stopPagerGlide()
         endPagerGesture()
         settle?.cancel()
@@ -329,7 +330,7 @@ internal class LiquidGlassDock(
         }
         val inset = scale * 6f
         if (Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated && glass != null) {
-            glass.draw(canvas, this, scene(), pages.takeIf { pagerPosition > 0f }, row,
+            glass.draw(canvas, this, scene(), row,
                 x, lensWidth, lensHeight, refraction, rimStabilization, glideLight, tension, inset)
         } else {
             body.set(0f, inset, width.toFloat(), height - inset)
@@ -358,11 +359,12 @@ internal class LiquidGlassDock(
 
 @RequiresApi(33)
 private class DockRefraction {
-    private val node = RenderNode("dockBackdrop")
+    private val node = RenderNode("dockGlass")
+    private val backdrop = RenderNode("dockBackdrop")
+    private var backdropDirty = true
     private val shader = RuntimeShader(SOURCE)
     private val location = IntArray(2)
     private val sourceLocation = IntArray(2)
-    private val sourceBounds = Rect()
     private val currentLens = RectF()
     private val previousLens = RectF()
     private var previousRefraction = Float.NaN
@@ -374,7 +376,6 @@ private class DockRefraction {
         canvas: Canvas,
         dock: View,
         scene: View,
-        pageSource: View?,
         controls: View,
         x: Float,
         lensWidth: Float,
@@ -388,29 +389,13 @@ private class DockRefraction {
         val width = dock.width
         val height = dock.height
         if (width == 0 || height == 0) return
-        dock.getLocationInWindow(location)
+        if (backdropDirty || backdrop.width != width || backdrop.height != height || !backdrop.hasDisplayList()) {
+            captureBackdrop(dock, scene, width, height)
+            backdropDirty = false
+        }
         val recording = node.beginRecording(width, height)
         try {
-            recording.drawColor(DeyttUi.BG)
-            scene.getLocationInWindow(sourceLocation)
-            val saved = recording.save()
-            recording.translate((sourceLocation[0] - location[0]).toFloat(), (sourceLocation[1] - location[1]).toFloat())
-            scene.background?.draw(recording)
-            recording.restoreToCount(saved)
-            if (pageSource != null && pageSource.isShown) {
-                pageSource.getLocationInWindow(sourceLocation)
-                val left = sourceLocation[0] - location[0]
-                val top = sourceLocation[1] - location[1]
-                sourceBounds.set(left, top, left + pageSource.width, top + pageSource.height)
-                if (sourceBounds.intersects(0, 0, width, height)) {
-                    val save = recording.save()
-                    recording.clipRect(sourceBounds)
-                    recording.translate(left.toFloat(), top.toFloat())
-                    pageSource.draw(recording)
-                    recording.restoreToCount(save)
-                }
-            }
-            recording.drawColor(0xBD171717.toInt())
+            recording.drawRenderNode(backdrop)
             // The floating lens passes over the dock's own glyphs and captions, too.
             controls.draw(recording)
         } finally {
@@ -437,8 +422,30 @@ private class DockRefraction {
         canvas.drawRenderNode(node)
     }
 
+    fun invalidateBackdrop() {
+        backdropDirty = true
+    }
+
+    private fun captureBackdrop(dock: View, scene: View, width: Int, height: Int) {
+        dock.getLocationInWindow(location)
+        backdrop.setPosition(0, 0, width, height)
+        val recording = backdrop.beginRecording(width, height)
+        try {
+            recording.drawColor(DeyttUi.BG)
+            scene.getLocationInWindow(sourceLocation)
+            val saved = recording.save()
+            recording.translate((sourceLocation[0] - location[0]).toFloat(), (sourceLocation[1] - location[1]).toFloat())
+            scene.background?.draw(recording)
+            recording.restoreToCount(saved)
+            recording.drawColor(0xBD171717.toInt())
+        } finally {
+            backdrop.endRecording()
+        }
+    }
+
     fun discard() {
         node.discardDisplayList()
+        backdrop.discardDisplayList()
     }
 
     companion object {

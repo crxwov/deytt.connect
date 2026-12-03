@@ -42,9 +42,8 @@ internal class RoutePageView(
     ): View {
         val routes = host.getCachedRouteCatalog()
         val profileFingerprint = RouteQualityStore.configurationFingerprint(host.getCachedSubscriptionContent().orEmpty())
-        val routeConfigurationKeys = routes.associate { route ->
-            route.id to RouteQualityStore.configurationKey(host, route, profileFingerprint)
-        }
+        val routeConfigurationKeys = RouteQualityStore.configurationKeys(host, routes, profileFingerprint)
+        val storedSamples = RouteQualityStore.readAll(host, routeConfigurationKeys)
         val selectedId = host.getCachedSelectedRoute().id
         val countryGroups = RouteCatalog.countryGroups(routes)
         expandedCountryCodes.retainAll(countryGroups.mapTo(mutableSetOf()) { it.first })
@@ -141,9 +140,9 @@ internal class RoutePageView(
                 }
             }
         }
-        SubscriptionRefreshState.addListener(refreshListener)
         subscriptionRow.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
+                SubscriptionRefreshState.addListener(refreshListener)
                 applyRefreshState(false)
             }
             override fun onViewDetachedFromWindow(v: View) {
@@ -184,9 +183,7 @@ internal class RoutePageView(
                 .sortedBy { presenter.routeProtocolOrder(it.protocol) }
             val awgRoutes = countryRoutes.filter { it.engine == TunnelEngine.AMNEZIAWG }
             val first = countryRoutes.first()
-            val cachedSamples = countryRoutes.mapNotNull { route ->
-                RouteQualityStore.read(host, route.id, routeConfigurationKeys.getValue(route.id))
-            }
+            val cachedSamples = countryRoutes.mapNotNull { route -> storedSamples[route.id] }
             val measuredCached = cachedSamples.filter { it.latencyMillis?.let(RouteProbeStatistics::isValidLatencyMillis) == true }
             val bestCachedId: String? = when {
                 measuredCached.isEmpty() -> null
@@ -230,105 +227,108 @@ internal class RoutePageView(
             }
             val summaryProgress = InlineMetricProgress(summary)
             summary.visibility = View.GONE
-            val rowById = linkedMapOf<String, ProbeRouteRow>()
-            countryRoutes.forEachIndexed { index, route ->
-                if (index > 0) detail.addView(View(host).apply { setBackgroundColor(LINE) },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, host.dp(1)).apply {
-                        leftMargin = host.dp(58)
-                        rightMargin = host.dp(16)
-                    })
-                val isAwg = route.engine == TunnelEngine.AMNEZIAWG
-                val isTrial = route.configTag.startsWith("route:DE:TRIAL_")
-                val isRu = route.countryCode.equals("RU", ignoreCase = true)
-                val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || isAwg || isTrial
-                val mark = if (isDirect) "[⚡]" else "[🛰️]"
-                val mode = if (isDirect) "(speed)" else "(stable)"
-                val cc = if (isTrial) route.profileName ?: "de-2 · trial" else route.countryCode.lowercase()
-                val proto = when (route.protocol) {
-                    RouteProtocol.VLESS -> route.transportLabel
-                    RouteProtocol.TROJAN -> "trojan"
-                    RouteProtocol.HYSTERIA2 -> "hysteria"
-                    RouteProtocol.TUIC -> "tuic"
-                    RouteProtocol.AWG15 -> "amneziawg 1.5"
-                    RouteProtocol.AWG31 -> "amneziawg 3.1"
-                    else -> route.profileName ?: route.protocol.title.lowercase()
+            val countryState = lazy(LazyThreadSafetyMode.NONE) {
+                val rowById = linkedMapOf<String, ProbeRouteRow>()
+                countryRoutes.forEachIndexed { index, route ->
+                    if (index > 0) detail.addView(View(host).apply { setBackgroundColor(LINE) },
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, host.dp(1)).apply {
+                            leftMargin = host.dp(58)
+                            rightMargin = host.dp(16)
+                        })
+                    val isAwg = route.engine == TunnelEngine.AMNEZIAWG
+                    val isTrial = route.configTag.startsWith("route:DE:TRIAL_")
+                    val isRu = route.countryCode.equals("RU", ignoreCase = true)
+                    val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || isAwg || isTrial
+                    val mark = if (isDirect) "[⚡]" else "[🛰️]"
+                    val mode = if (isDirect) "(speed)" else "(stable)"
+                    val cc = if (isTrial) route.profileName ?: "de-2 · trial" else route.countryCode.lowercase()
+                    val proto = when (route.protocol) {
+                        RouteProtocol.VLESS -> route.transportLabel
+                        RouteProtocol.TROJAN -> "trojan"
+                        RouteProtocol.HYSTERIA2 -> "hysteria"
+                        RouteProtocol.TUIC -> "tuic"
+                        RouteProtocol.AWG15 -> "amneziawg 1.5"
+                        RouteProtocol.AWG31 -> "amneziawg 3.1"
+                        else -> route.profileName ?: route.protocol.title.lowercase()
+                    }
+                    val rowTitle = when (route.protocol) {
+                        RouteProtocol.LTE -> "lte • белые списки"
+                        RouteProtocol.AWG15, RouteProtocol.AWG31 -> "$cc • $proto"
+                        else -> "$mark  $cc • $proto $mode"
+                    }
+                    val rowSubtitle = if (isTrial) {
+                        copy("прямой · триальный", "direct · trial")
+                    } else if (isAwg) {
+                        copy("прямой · amneziawg", "direct · amneziawg")
+                    } else when (route.protocol) {
+                        RouteProtocol.VLESS, RouteProtocol.TROJAN -> if (isRu) copy("прямой маршрут", "direct route") else copy("каскадный маршрут", "cascade route")
+                        RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS -> copy("прямой маршрут", "direct route")
+                        else -> route.protocol.detail
+                    }
+                    val cached = storedSamples[route.id]
+                    val isBest = route.id == bestCachedId
+                    val isWorst = route.id == worstCachedId
+                    val grade = when {
+                        isBest -> RouteGrade.GOOD
+                        isWorst -> RouteGrade.POOR
+                        cached?.latencyMillis != null -> RouteGrade.MEDIUM
+                        else -> RouteGrade.UNRATED
+                    }
+                    val metric = host.text(
+                        cached?.let { presenter.styling.sampleLabel(it, isBest, isWorst) }
+                            ?: copy("Отклик: — · Скорость: —", "Response: — · Speed: —"),
+                        11f,
+                        presenter.styling.gradeColor(grade),
+                    ).apply {
+                        maxLines = 2
+                        setPadding(0, host.dp(4), 0, host.dp(8))
+                        if (isBest || isWorst) setTypeface(null, android.graphics.Typeface.BOLD)
+                    }
+                    val progress = InlineMetricProgress(metric)
+                    val leading = when {
+                        isAwg && route.protocol == RouteProtocol.AWG31 -> "⚡"
+                        isAwg -> "⚡"
+                        else -> presenter.protocolMark(route.protocol, route.countryCode)
+                    }
+                    val item = host.row(rowTitle, rowSubtitle, leading, "",
+                        emphasis = route.id == selectedId)
+                    item.background = presenter.styling.routeRankBackground(grade, route.id == selectedId)
+                    val protocolDrawable = when (route.protocol) {
+                        RouteProtocol.AWG15, RouteProtocol.AWG31 -> R.drawable.ic_amneziawg
+                        RouteProtocol.VLESS -> R.drawable.ic_xray
+                        RouteProtocol.TROJAN -> R.drawable.ic_trojan
+                        RouteProtocol.HYSTERIA2 -> R.drawable.ic_hysteria
+                        RouteProtocol.TUIC -> R.drawable.ic_tuic
+                        RouteProtocol.ANYTLS -> R.drawable.ic_anytls
+                        else -> null
+                    }
+                    protocolDrawable?.let { resource ->
+                        val old = item.getChildAt(0)
+                        val params = old.layoutParams
+                        item.removeViewAt(0)
+                        item.addView(android.widget.ImageView(host).apply {
+                            setImageResource(resource)
+                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                            setPadding(host.dp(5), host.dp(5), host.dp(5), host.dp(5))
+                            contentDescription = route.protocol.title
+                        }, 0, params)
+                    }
+                    val metricsColumn = item.getChildAt(1) as LinearLayout
+                    metric.setPadding(0, host.dp(4), 0, host.dp(2))
+                    metricsColumn.addView(metric)
+                    item.setOnClickListener { host.selectRoute(route) }
+                    val probeRow = ProbeRouteRow(route, metric, progress, item)
+                    if (isAwg) {
+                        metric.text = cached?.let { presenter.styling.sampleLabel(it, isBest, isWorst) }
+                            ?: copy("Отклик: — · Скорость: —", "Response: — · Speed: —")
+                        metric.setOnClickListener { presenter.startAwgProbe(probeRow) }
+                    }
+                    rowById[route.id] = probeRow
+                    detail.addView(item)
                 }
-                val rowTitle = when (route.protocol) {
-                    RouteProtocol.LTE -> "lte • белые списки"
-                    RouteProtocol.AWG15, RouteProtocol.AWG31 -> "$cc • $proto"
-                    else -> "$mark  $cc • $proto $mode"
-                }
-                val rowSubtitle = if (isTrial) {
-                    copy("прямой · триальный", "direct · trial")
-                } else if (isAwg) {
-                    copy("прямой · amneziawg", "direct · amneziawg")
-                } else when (route.protocol) {
-                    RouteProtocol.VLESS, RouteProtocol.TROJAN -> if (isRu) copy("прямой маршрут", "direct route") else copy("каскадный маршрут", "cascade route")
-                    RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS -> copy("прямой маршрут", "direct route")
-                    else -> route.protocol.detail
-                }
-                val cached = RouteQualityStore.read(host, route.id, routeConfigurationKeys.getValue(route.id))
-                val isBest = route.id == bestCachedId
-                val isWorst = route.id == worstCachedId
-                val grade = when {
-                    isBest -> RouteGrade.GOOD
-                    isWorst -> RouteGrade.POOR
-                    cached?.latencyMillis != null -> RouteGrade.MEDIUM
-                    else -> RouteGrade.UNRATED
-                }
-                val metric = host.text(
-                    cached?.let { presenter.styling.sampleLabel(it, isBest, isWorst) }
-                        ?: copy("Отклик: — · Скорость: —", "Response: — · Speed: —"),
-                    11f,
-                    presenter.styling.gradeColor(grade),
-                ).apply {
-                    maxLines = 2
-                    setPadding(0, host.dp(4), 0, host.dp(8))
-                    if (isBest || isWorst) setTypeface(null, android.graphics.Typeface.BOLD)
-                }
-                val progress = InlineMetricProgress(metric)
-                val leading = when {
-                    isAwg && route.protocol == RouteProtocol.AWG31 -> "⚡"
-                    isAwg -> "⚡"
-                    else -> presenter.protocolMark(route.protocol, route.countryCode)
-                }
-                val item = host.row(rowTitle, rowSubtitle, leading, "",
-                    emphasis = route.id == selectedId)
-                item.background = presenter.styling.routeRankBackground(grade, route.id == selectedId)
-                val protocolDrawable = when (route.protocol) {
-                    RouteProtocol.AWG15, RouteProtocol.AWG31 -> R.drawable.ic_amneziawg
-                    RouteProtocol.VLESS -> R.drawable.ic_xray
-                    RouteProtocol.TROJAN -> R.drawable.ic_trojan
-                    RouteProtocol.HYSTERIA2 -> R.drawable.ic_hysteria
-                    RouteProtocol.TUIC -> R.drawable.ic_tuic
-                    RouteProtocol.ANYTLS -> R.drawable.ic_anytls
-                    else -> null
-                }
-                protocolDrawable?.let { resource ->
-                    val old = item.getChildAt(0)
-                    val params = old.layoutParams
-                    item.removeViewAt(0)
-                    item.addView(android.widget.ImageView(host).apply {
-                        setImageResource(resource)
-                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                        setPadding(host.dp(5), host.dp(5), host.dp(5), host.dp(5))
-                        contentDescription = route.protocol.title
-                    }, 0, params)
-                }
-                val metricsColumn = item.getChildAt(1) as LinearLayout
-                metric.setPadding(0, host.dp(4), 0, host.dp(2))
-                metricsColumn.addView(metric)
-                item.setOnClickListener { host.selectRoute(route) }
-                val probeRow = ProbeRouteRow(route, metric, progress, item)
-                if (isAwg) {
-                    metric.text = cached?.let { presenter.styling.sampleLabel(it, isBest, isWorst) }
-                        ?: copy("Отклик: — · Скорость: —", "Response: — · Speed: —")
-                    metric.setOnClickListener { presenter.startAwgProbe(probeRow) }
-                }
-                rowById[route.id] = probeRow
-                detail.addView(item)
+                CountryProbeState(code, networkRoutes + awgRoutes, rowById, summary, summaryProgress)
             }
-            val countryState = CountryProbeState(code, networkRoutes + awgRoutes, rowById, summary, summaryProgress)
+            if (code in expandedCountryCodes) countryState.value
             val countryHeader = host.row(
                 if (code == "AWG_UNKNOWN") "Регион не указан" else first.country,
                 if (protocolSummary.isBlank()) "Маршруты не найдены" else protocolSummary,
@@ -345,8 +345,8 @@ internal class RoutePageView(
                     headerDivider.visibility = if (expanded) View.VISIBLE else View.GONE
                     if (expanded) expandedCountryCodes.add(code) else expandedCountryCodes.remove(code)
                     findViewWithTag<android.widget.ImageView>("country-chevron")?.rotation = if (expanded) 270f else 90f
-                    if (expanded) presenter.startCountryProbe(countryState)
-                    else presenter.cancelCountryProbe(countryState)
+                    if (expanded) presenter.startCountryProbe(countryState.value)
+                    else presenter.cancelCountryProbe(countryState.value)
                 }
             }
             val countryGroup = routeGroup()

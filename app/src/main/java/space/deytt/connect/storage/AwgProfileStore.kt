@@ -21,7 +21,9 @@ class AwgProfileStore internal constructor(private val directory: File) {
     constructor(context: Context) : this(File(context.filesDir, "subscription"))
     private val indexFile = File(directory, "awg-profiles.json")
 
-    fun profiles(): List<AwgProfile> = synchronized(AtomicSubscriptionFile.lock) {
+    fun profiles(): List<AwgProfile> = profiles(null)
+
+    private fun profiles(routeId: String?): List<AwgProfile> = synchronized(AtomicSubscriptionFile.lock) {
         try {
             AtomicSubscriptionFile.recover(directory)
         } catch (_: IOException) {
@@ -37,6 +39,7 @@ class AwgProfileStore internal constructor(private val directory: File) {
                     val version = item.getString("version")
                     if (version !in SUPPORTED_VERSIONS) return@runCatching null
                     val id = item.getString("id")
+                    if (routeId != null && id != routeId) return@runCatching null
                     require(id == "awg$version" || id.startsWith("awg$version:"))
                     val name = item.getString("file")
                     require(name.isNotBlank() && File(name).name == name && name.endsWith(".conf"))
@@ -63,7 +66,7 @@ class AwgProfileStore internal constructor(private val directory: File) {
     fun read15(): String? = profiles().firstOrNull { it.version == "15" }?.config
     fun read31(): String? = profiles().firstOrNull { it.version == "31" }?.config
     fun read(id: String): String? = activeProfileForRoute(id)?.config
-    fun activeProfileForRoute(routeId: String): AwgProfile? = profiles().firstOrNull { it.id == routeId }
+    fun activeProfileForRoute(routeId: String): AwgProfile? = profiles(routeId).firstOrNull { it.id == routeId }
 
     fun save(config31: String?) = save(
         listOfNotNull(config31?.let { AwgProfile("awg31", "31", "Основной", "AWG", it) }),

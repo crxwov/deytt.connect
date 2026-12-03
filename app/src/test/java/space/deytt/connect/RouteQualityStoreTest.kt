@@ -7,6 +7,14 @@ import org.junit.Test
 
 class RouteQualityStoreTest {
     @Test
+    fun metricCacheKeyRemainsCompatibleWithExistingMeasurements() {
+        assertEquals(
+            "metric:7ec80eb114c90c1638152fa59e3a19760a2edf06f4c8860e7480ded03fc2ad49",
+            RouteQualityStore.cacheKey("route:DE", "configuration", "session"),
+        )
+    }
+
+    @Test
     fun selectingRouteDoesNotChangeTheProfileFingerprint() {
         assertEquals(
             RouteQualityStore.configurationFingerprint(config),

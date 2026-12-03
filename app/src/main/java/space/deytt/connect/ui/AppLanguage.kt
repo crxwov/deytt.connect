@@ -65,8 +65,8 @@ internal object AppLanguage {
         "Saratov" to "Саратов",
     )
 
-    internal fun english(value: String): String {
-        val additions = mapOf(
+    private val additions by lazy {
+        mapOf(
             "Изменить точку выхода?" to "Change exit?",
             "Текущее соединение завершится. После выбора подключитесь снова, чтобы применить новый маршрут." to "Your current connection will end. Connect again after selecting the new route.",
             "Оставить подключение" to "Keep connection",
@@ -153,6 +153,9 @@ internal object AppLanguage {
             "выход Италия" to "Milan, Italy",
             "Сброс ключей отключит выбранные подключения. Завершение сессии приложения отключает только доступ к аккаунту." to "Key reset disconnects the selected connections. Ending an app session only revokes account access."
         )
+    }
+
+    internal fun english(value: String): String {
         (additions[value] ?: additions.entries.firstOrNull { it.key.equals(value, ignoreCase = true) }?.value)?.let {
             return if (value == value.uppercase(Locale.ROOT)) it.uppercase(Locale.ROOT) else it
         }

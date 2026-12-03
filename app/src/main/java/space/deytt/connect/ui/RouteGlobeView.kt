@@ -232,6 +232,12 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         if (next == backdropProgress || (kotlin.math.abs(next - backdropProgress) < .008f && next != 0f && next != 1f)) return
         backdropProgress = next
         atlas.alpha = 1f - next
+        val visible = next < 1f
+        val visibility = if (visible) View.VISIBLE else View.INVISIBLE
+        if (atlas.visibility != visibility) {
+            atlas.visibility = visibility
+            if (visible && windowVisibility == View.VISIBLE) atlas.onResume() else atlas.onPause()
+        }
     }
 
     internal fun setOverviewMode(active: Boolean) {
@@ -254,7 +260,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        atlas.onResume()
+        onResume()
     }
 
     override fun onDetachedFromWindow() {
@@ -267,12 +273,17 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     }
 
     fun onResume() {
-        atlas.onResume()
+        if (atlas.visibility == View.VISIBLE) atlas.onResume()
+    }
+
+    fun destroy() {
+        removeView(atlas)
+        atlas.destroy()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == View.VISIBLE) atlas.onResume() else atlas.onPause()
+        if (visibility == View.VISIBLE) onResume() else onPause()
     }
 
     private fun applySelectedRoute() {
