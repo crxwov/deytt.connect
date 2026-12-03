@@ -97,6 +97,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         private const val HEALTH_INTERVAL_SECONDS = 30L
         private const val HEALTH_RECHECK_SECONDS = 5L
         private const val HEALTH_MAX_RETRY_SECONDS = 60L
+        private const val AUTO_ROUTE_SNAPSHOT_RETRIES = 5
         private const val NETWORK_CHANGE_SETTLE_SECONDS = 2L
         const val STATE_PREFS = "vpn_state"
         const val STATE_STATUS = "status"
@@ -148,7 +149,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     private var openFluxProxy: OpenFluxProxyBackend? = null
     private var openFluxExpiry: Long? = null
     @Volatile private var activeCanary: HttpsURLConnection? = null
-    @Volatile private var previousVpnNetworks: Set<android.net.Network> = emptySet()
+    @Volatile private var previousVpnNetworks: Set<Pair<Network, String>> = emptySet()
     private var activeRuntimeConfig: String? = null
     @Volatile private var started = false
     private var routeProbeOnly = false
@@ -163,9 +164,11 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         return if (selected.id == "auto" || selected.protocol == RouteProtocol.AUTO) {
             val route = autoRoute ?: lastActiveAutoRoute
             if (route != null) {
+                if (route.outboundTag == XrayRouteProfile.AUTO_TAG) return "✦ ./auto vless"
                 val flag = RouteCatalog.flag(route.exitCountry)
                 val country = route.routeKey.lowercase()
-                "$flag ./auto $country"
+                val protocol = route.outboundTag.split(':').getOrNull(2)?.removePrefix("TRIAL_")?.lowercase()
+                listOfNotNull("$flag ./auto $country", protocol).joinToString(" ")
             } else {
                 "✦ ./auto"
             }
@@ -840,6 +843,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                         override fun dnsServers(): Array<String> = physicalDnsServers()
                     })
             }
+            var autoGroupTag: String? = null
             synchronized(this) {
                 ensureCurrent(operationId)
                 previousVpnNetworks = ownedVpnNetworks().toSet()
@@ -871,9 +875,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                     SplitTunnelProfile.forAwg(config, proxy.port, username, password, customDomains, customPackages, splitMode)
                 } else {
                     val source = xrayRoutes?.profile ?: config
-                    val selectedConfig = if (selected.configTag.isNotBlank()) {
-                        ProfileRoutes.select(source, selected.configTag)
-                    } else source
+                    val selectedTag = if (selected.id == "auto") {
+                        RouteCatalog.autoTag(source).ifBlank { selected.configTag }
+                    } else selected.configTag
+                    val selectedConfig = if (selectedTag.isNotBlank()) ProfileRoutes.select(source, selectedTag) else source
                     val routedConfig = cdnLteSocksPort?.let {
                         CdnLteProfile.useSocksPort(selectedConfig, it)
                     } ?: selectedConfig
@@ -889,7 +894,12 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 server.startOrReloadService(runtimeConfig, OverrideOptions().apply { autoRedirect = false })
                 activeRuntimeConfig = runtimeConfig
                 healthSession = health
-                observeAutoRoute()
+                if (selected.id == "auto") {
+                    publishActiveAutoRoute(null)
+                    autoGroupTag = org.json.JSONObject(runtimeConfig).getJSONObject("route").optString("final")
+                        .takeIf(String::isNotBlank)
+                    autoGroupTag?.let { observeAutoRoute(operationId, it) }
+                }
             }
             ensureCurrent(operationId)
             if (recoveryRoute == null) publishStatus(VpnPhase.CHECKING, "Проверяем соединение…")
@@ -916,6 +926,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                     }
                 }
             }
+            autoGroupTag?.let { refreshInitialAutoRoute(operationId, it, AUTO_ROUTE_SNAPSHOT_RETRIES) }
             healthFailures = 0
             healthRetrySeconds = HEALTH_RECHECK_SECONDS
             if (healthSession != null) scheduleHealthCheck(operationId, selected, HEALTH_INTERVAL_SECONDS)
@@ -941,7 +952,15 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     private fun checkTunnelHealth(operationId: Long, selected: SelectedRoute) {
         if (operation.get() != operationId || !runtimeRunning) return
-        if (networkBridge.currentNetwork == null) {
+        val power = getSystemService(PowerManager::class.java)
+        // Android can defer network I/O in Doze, including watchdog probes.
+        if (power.isDeviceIdleMode) {
+            healthFailures = 0
+            scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
+            return
+        }
+        val physicalNetwork = networkBridge.currentNetwork
+        if (physicalNetwork == null) {
             healthFailures = 0
             reportRecovery("Ждём сеть…")
             scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
@@ -950,13 +969,18 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
         val session = healthSession
         if (session != null) {
-            val healthy = runCatching {
-                val vpnNetwork = checkNotNull(TunnelCanary.currentNetwork(ownedVpnNetworks(), previousVpnNetworks))
+            val healthResult = runCatching {
+                val vpnNetwork = checkNotNull(currentVpnNetwork())
                 verifyHealthRoute(session)
                 if (appUsesTunnel) verifyTunTransport(vpnNetwork, operationId)
-            }.isSuccess
+            }
             if (operation.get() != operationId) return
-            if (healthy) {
+            if (power.isDeviceIdleMode || networkBridge.currentNetwork != physicalNetwork) {
+                healthFailures = 0
+                scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
+                return
+            }
+            if (healthResult.isSuccess) {
                 healthFailures = 0
                 if (VpnStateStore(this).read().phase == VpnPhase.CHECKING) {
                     updateNotification(formatConnectedNotificationText())
@@ -966,7 +990,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 scheduleHealthCheck(operationId, selected, HEALTH_INTERVAL_SECONDS)
                 return
             }
-            reportRecovery("Проверяем соединение…")
+            healthResult.onFailure { Log.i(TAG, "VPN health check failed: ${safeNetworkFailure(it)}") }
             if (++healthFailures < 2) {
                 scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
                 return
@@ -1215,8 +1239,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         }
     }
 
+    // A replacement may be starting while the old TUN is still installed.
     private fun resolveXrayHost(host: String): InetAddress =
-        InetAddress.getAllByName(host).first { it is Inet4Address }
+        networkBridge.resolveHost(host).firstOrNull { it is Inet4Address }
+            ?: throw java.net.UnknownHostException(host)
 
     private fun physicalDnsServers(): Array<String> {
         val manager = getSystemService(ConnectivityManager::class.java)
@@ -1238,14 +1264,24 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         check(operation.get() == operationId && runtimeRunning) { "Подключение отменено" }
     }
 
-    private fun observeAutoRoute() {
-        val selected = SelectedRouteStore(this).read()
-        publishActiveAutoRoute(null)
-        if (selected.id != "auto" || selected.configTag.isBlank()) return
+    private fun refreshInitialAutoRoute(operationId: Long, groupTag: String, remaining: Int) {
+        if (lastActiveAutoRoute != null || remaining <= 0 || executor.isShutdown) return
+        // The group stream is driven by test history. Its final push can arrive
+        // before URLTest stores the new selection, so request a fresh initial snapshot.
+        executor.schedule({
+            if (operation.get() == operationId && runtimeRunning && lastActiveAutoRoute == null) {
+                observeAutoRoute(operationId, groupTag)
+                refreshInitialAutoRoute(operationId, groupTag, remaining - 1)
+            }
+        }, 1, TimeUnit.SECONDS)
+    }
 
+    private fun observeAutoRoute(operationId: Long, groupTag: String) {
+        closeCommandClient()
         val options = io.nekohasekai.libbox.CommandClientOptions().apply {
             addCommand(Libbox.CommandGroup)
         }
+        lateinit var client: CommandClient
         val clientHandler = object : CommandClientHandler {
             override fun connected() = Unit
             override fun disconnected(message: String) = Unit
@@ -1259,18 +1295,25 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             override fun writeStatus(message: StatusMessage) = Unit
 
             override fun writeGroups(message: OutboundGroupIterator) {
-                while (message.hasNext()) {
-                    val group = message.next()
-                    if (group.tag != selected.configTag) continue
-                    val route = ActiveRouteSelection.fromOutboundTag(group.selected) ?: return
-                    if (SelectedRouteStore(this@ConnectVpnService).read().id == "auto") {
-                        publishActiveAutoRoute(route)
+                val selections = buildMap {
+                    while (message.hasNext()) {
+                        val group = message.next()
+                        put(group.tag, group.selected)
                     }
-                    return
+                }
+                if (groupTag !in selections) return
+                val route = ActiveRouteSelection.resolveOutboundTag(groupTag, selections)
+                    ?.let(ActiveRouteSelection::fromOutboundTag)
+                runCatching {
+                    executor.execute {
+                        if (commandClient === client && operation.get() == operationId &&
+                            SelectedRouteStore(this@ConnectVpnService).read().id == "auto" && lastActiveAutoRoute != route
+                        ) publishActiveAutoRoute(route)
+                    }
                 }
             }
         }
-        val client = Libbox.newCommandClient(clientHandler, options)
+        client = Libbox.newCommandClient(clientHandler, options)
         commandClient = client
         runCatching { client.connect() }
             .onFailure {
@@ -1367,11 +1410,11 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         }
         repeat(2) { attempt ->
             try {
-                var vpnNetwork = TunnelCanary.currentNetwork(ownedVpnNetworks(), previousVpnNetworks)
+                var vpnNetwork = currentVpnNetwork()
                 while (vpnNetwork == null) {
                     checkpoint()
                     Thread.sleep(100)
-                    vpnNetwork = TunnelCanary.currentNetwork(ownedVpnNetworks(), previousVpnNetworks)
+                    vpnNetwork = currentVpnNetwork()
                 }
                 healthSession?.let {
                     checkpoint()
@@ -1412,12 +1455,18 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         }
     }
 
-    private fun ownedVpnNetworks(): List<android.net.Network> {
+    private fun currentVpnNetwork(): Network? =
+        TunnelCanary.currentNetwork(ownedVpnNetworks(), previousVpnNetworks)?.first
+
+    private fun ownedVpnNetworks(): List<Pair<Network, String>> {
         val connectivity = getSystemService(ConnectivityManager::class.java)
-        return connectivity.allNetworks.filter { network ->
-            val capabilities = connectivity.getNetworkCapabilities(network)
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
-                (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || capabilities.ownerUid == applicationInfo.uid)
+        return connectivity.allNetworks.mapNotNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && capabilities.ownerUid != applicationInfo.uid)
+            ) return@mapNotNull null
+            // Android can replace the TUN interface in place and keep the same Network.
+            connectivity.getLinkProperties(network)?.interfaceName?.let { network to it }
         }
     }
 

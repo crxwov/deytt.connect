@@ -20,17 +20,27 @@ data class ActiveRouteSelection(
             return routes.firstOrNull { it.configTag == tag && it.protocol != RouteProtocol.AUTO }
         }
 
+        internal fun resolveOutboundTag(groupTag: String, selections: Map<String, String>): String? {
+            val visited = mutableSetOf<String>()
+            var tag = groupTag
+            while (visited.add(tag)) {
+                val selected = selections[tag] ?: return tag.takeUnless { it == groupTag }
+                if (selected.isBlank()) return null
+                tag = selected
+            }
+            return null
+        }
+
         fun autoRouteLabel(route: DeyttRoute): String {
             val protocol = route.protocol.title.lowercase(java.util.Locale.ROOT).replace(" ", "")
-            val transport = when (route.protocol) {
-                RouteProtocol.VLESS, RouteProtocol.TROJAN -> "+ws"
-                else -> ""
-            }
-            return "${route.countryCode.lowercase(java.util.Locale.ROOT)}./$protocol$transport"
+            val transport = route.transportLabel.takeUnless { it.isBlank() || it.equals(route.protocol.title, ignoreCase = true) }
+            val label = if (transport == null) protocol else "$protocol+${transport.lowercase(java.util.Locale.ROOT)}"
+            return "${route.countryCode.lowercase(java.util.Locale.ROOT)}./$label"
         }
 
         fun fromOutboundTag(tag: String): ActiveRouteSelection? {
             val normalized = tag.trim()
+            if (normalized == XrayRouteProfile.AUTO_TAG) return ActiveRouteSelection("", "", normalized)
             if (normalized.equals("route:DE:LTE", ignoreCase = true) || normalized.startsWith("route:RU-DE:", ignoreCase = true)) {
                 return ActiveRouteSelection("DE", "ru-de", normalized)
             }

@@ -177,7 +177,16 @@ internal class HomeMetricsCoordinator(
         val connected = getCurrentPhase() == VpnPhase.CONNECTED
         getRouteTitleView?.invoke()?.let { titleView ->
             titleView.text = when (route?.protocol) {
-                RouteProtocol.AUTO -> "auto"
+                RouteProtocol.AUTO -> {
+                    val activeTag = getAutoOutboundTag()
+                    val activeRoute = ActiveRouteSelection.configuredAutoRoute(selected, activeTag, routes, connected)
+                    when {
+                        activeRoute != null -> ActiveRouteSelection.autoRouteLabel(activeRoute)
+                        connected && activeTag == XrayRouteProfile.AUTO_TAG -> "auto · $serverAutoProtocol"
+                        connected -> uiCopy("определяем ноду…")
+                        else -> "auto"
+                    }
+                }
                 RouteProtocol.LTE -> "lte • белые списки"
                 else -> route?.let { "${it.countryCode.lowercase()}./${uiCopy(it.protocol.title).replace(" ", "")}" } ?: uiCopy(selected.title)
             }
@@ -261,6 +270,22 @@ internal class HomeMetricsCoordinator(
     private fun selectedRouteConfiguration(selected: SelectedRoute): String? =
         getRouteCatalog().firstOrNull { it.id == selected.id }?.let {
             RouteQualityStore.configurationKey(host, it, currentProfileFingerprint())
+        }
+
+    private var autoProtocolSource: String? = null
+    private var cachedServerAutoProtocol = "vless"
+
+    private val serverAutoProtocol: String
+        get() {
+            val config = getSubscriptionContent()
+            if (config !== autoProtocolSource) {
+                autoProtocolSource = config
+                val transport = config?.let {
+                    runCatching { XrayRouteProfile.describeTransports(org.json.JSONObject(it))[XrayRouteProfile.AUTO_TAG] }.getOrNull()
+                }
+                cachedServerAutoProtocol = transport?.let { "vless+$it" } ?: "vless"
+            }
+            return cachedServerAutoProtocol
         }
 
     private fun currentProfileFingerprint(): String {

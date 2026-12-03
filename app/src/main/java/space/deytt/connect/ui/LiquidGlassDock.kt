@@ -64,7 +64,9 @@ internal class LiquidGlassDock(
         setPadding(host.dp(5), 0, host.dp(5), 0)
         labelsAndIcons.forEach { (item, _, _) -> addView(item, LinearLayout.LayoutParams(0, -1, 1f)) }
     }
-    private val fallbackBody = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = DeyttUi.SURFACE_2 }
+    private val fallbackBody = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ColorUtils.setAlphaComponent(DeyttUi.SURFACE_2, 203)
+    }
     private val fallbackLens = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF393939.toInt() }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x25FFFFFF
@@ -519,7 +521,7 @@ private class DockRefraction {
                     color.r = backdrop.eval(clamp(samplePoint + dispersion, minPixel, maxPixel)).r;
                     color.b = backdrop.eval(clamp(samplePoint - dispersion, minPixel, maxPixel)).b;
                 }
-                half coverage = half(mix(bodyAlpha, 1.0, lensAlpha));
+                half coverage = half(mix(bodyAlpha * 0.79, 0.92, lensAlpha));
                 return half4((color + light) * coverage, coverage);
             }
         """

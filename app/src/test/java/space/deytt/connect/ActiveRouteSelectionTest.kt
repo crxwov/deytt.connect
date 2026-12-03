@@ -23,6 +23,8 @@ class ActiveRouteSelectionTest {
         assertEquals(ActiveRouteSelection("IT", "it", "route:IT:VLESS"), ActiveRouteSelection.fromOutboundTag("route:IT:VLESS"))
         assertEquals(ActiveRouteSelection("DE", "ru-de", "route:RU-DE:CHAIN"), ActiveRouteSelection.fromOutboundTag("route:RU-DE:CHAIN"))
         assertEquals(ActiveRouteSelection("DE", "ru-de", "route:DE:LTE"), ActiveRouteSelection.fromOutboundTag("route:DE:LTE"))
+        assertEquals(ActiveRouteSelection("", "", XrayRouteProfile.AUTO_TAG),
+            ActiveRouteSelection.fromOutboundTag(XrayRouteProfile.AUTO_TAG))
         assertNull(ActiveRouteSelection.fromOutboundTag("unrelated outbound"))
     }
 
@@ -36,10 +38,20 @@ class ActiveRouteSelectionTest {
     }
 
     @Test
+    fun resolvesNestedNativeGroupsWithoutGuessingAnEmptyOrCyclicSelection() {
+        val selections = mapOf("auto-group" to "route:NL", "route:NL" to "route:NL:VLESS")
+        assertEquals("route:NL:VLESS", ActiveRouteSelection.resolveOutboundTag("auto-group", selections))
+        assertNull(ActiveRouteSelection.resolveOutboundTag("auto-group", selections + ("route:NL" to "")))
+        assertNull(ActiveRouteSelection.resolveOutboundTag("auto-group", selections + ("route:NL" to "auto-group")))
+    }
+
+    @Test
     fun formatsAutoRouteAsCountryProtocolAndTransport() {
-        val vless = activeRoute.copy(countryCode = "NL", protocol = RouteProtocol.VLESS)
-        assertEquals("nl./vless+ws", ActiveRouteSelection.autoRouteLabel(vless))
+        val vless = activeRoute.copy(countryCode = "NL", protocol = RouteProtocol.VLESS, transportLabel = "xhttp")
+        assertEquals("nl./vless+xhttp", ActiveRouteSelection.autoRouteLabel(vless))
+        assertEquals("nl./vless+reality", ActiveRouteSelection.autoRouteLabel(vless.copy(transportLabel = "reality")))
+        assertEquals("nl./trojan", ActiveRouteSelection.autoRouteLabel(vless.copy(protocol = RouteProtocol.TROJAN, transportLabel = "trojan")))
         assertEquals("de./hysteria2", ActiveRouteSelection.autoRouteLabel(activeRoute))
-        assertEquals("nl./tuic", ActiveRouteSelection.autoRouteLabel(activeRoute.copy(countryCode = "NL", protocol = RouteProtocol.TUIC)))
+        assertEquals("nl./tuic", ActiveRouteSelection.autoRouteLabel(activeRoute.copy(countryCode = "NL", protocol = RouteProtocol.TUIC, transportLabel = "tuic")))
     }
 }

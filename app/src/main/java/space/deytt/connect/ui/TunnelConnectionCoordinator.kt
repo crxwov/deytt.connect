@@ -386,6 +386,9 @@ internal class TunnelConnectionCoordinator(
             routes,
             renderedPhase == VpnPhase.CONNECTED,
         )
+        if (renderedPhase == VpnPhase.CONNECTED && selected.id == "auto" &&
+            currentAutoOutboundTag == XrayRouteProfile.AUTO_TAG
+        ) return host.uiCopy("ноду выбирает сервер")
         val route = activeAutoRoute ?: routes.firstOrNull { it.id == selected.id }
         if (route == null) return host.uiCopy(selected.title)
         val country = when (route.countryCode) {
@@ -396,7 +399,8 @@ internal class TunnelConnectionCoordinator(
             "IT" -> "Италия"
             else -> return host.uiCopy(selected.title)
         }
-        return (if (route.countryCode == "RU-DE") "🇩🇪" else route.flag) + " " + host.uiCopy(country)
+        val title = activeAutoRoute?.profileName?.let { "$country · $it" } ?: country
+        return (if (route.countryCode == "RU-DE") "🇩🇪" else route.flag) + " " + host.uiCopy(title)
     }
 
     fun updateRouteFlow(route: DeyttRoute) {

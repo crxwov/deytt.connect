@@ -225,9 +225,11 @@ object RouteCatalog {
                     "ANYTLS" -> RouteProtocol.ANYTLS
                     else -> continue
                 }
-                val transportLabel = if (protocol == RouteProtocol.VLESS) {
-                    xrayTransports[tag] ?: describeVlessTransport(outbound)
-                } else protocol.title
+                val transportLabel = when (protocol) {
+                    RouteProtocol.VLESS -> xrayTransports[tag] ?: describeVlessTransport(outbound)
+                    RouteProtocol.TROJAN -> outbound.optJSONObject("transport")?.optString("type").orEmpty().ifBlank { protocol.title }
+                    else -> protocol.title
+                }
                 routes += DeyttRoute(
                     tag, parts[1], presentation.second, presentation.first, protocol, TunnelEngine.LIBBOX, tag,
                     profileName = if (tag.startsWith("route:DE:TRIAL_")) "de-2 · trial" else null,
@@ -263,7 +265,7 @@ object RouteCatalog {
         return transport.ifBlank { if (tls?.optBoolean("enabled", true) == true) "tls" else "vless" }
     }
 
-    private fun autoTag(config: String): String {
+    internal fun autoTag(config: String): String {
         val outbounds = JSONObject(config).optJSONArray("outbounds") ?: return ""
         for (index in 0 until outbounds.length()) {
             val tag = outbounds.optJSONObject(index)?.optString("tag").orEmpty()

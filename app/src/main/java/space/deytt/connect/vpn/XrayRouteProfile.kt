@@ -7,7 +7,7 @@ import java.net.ServerSocket
 import java.util.UUID
 
 internal object XrayRouteProfile {
-    private const val AUTO_TAG = "route:AUTO:VLESS"
+    const val AUTO_TAG = "route:AUTO:VLESS"
     private val domain = Regex("(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*deytt\\.space")
     private val routeTag = Regex("route:(AUTO|[A-Z]{2}):[A-Z0-9_]{1,20}")
 

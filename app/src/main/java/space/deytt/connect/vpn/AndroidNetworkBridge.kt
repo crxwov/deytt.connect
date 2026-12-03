@@ -2,6 +2,7 @@ package space.deytt.connect
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -35,7 +36,11 @@ internal class AndroidNetworkBridge(
     private val callbacks = ConcurrentHashMap<InterfaceUpdateListener, ConnectivityManager.NetworkCallback>()
     @Volatile
     private var _currentNetwork: Network? = null
-    val currentNetwork: Network? get() = runCatching { underlyingNetwork() }.getOrNull()
+    @Volatile
+    private var requestedNetwork: Network? = null
+    val currentNetwork: Network? get() = selectUnderlyingNetwork()
+
+    fun resolveHost(domain: String) = underlyingNetwork().getAllByName(domain)
 
     private val localResolver = object : LocalDNSTransport {
         override fun raw(): Boolean = false
@@ -46,7 +51,7 @@ internal class AndroidNetworkBridge(
 
         override fun lookup(ctx: ExchangeContext, network: String, domain: String) {
             val answer = try {
-                underlyingNetwork().getAllByName(domain).asSequence()
+                resolveHost(domain).asSequence()
                     .filter {
                         when {
                             network.endsWith("4") -> it is Inet4Address
@@ -121,23 +126,33 @@ internal class AndroidNetworkBridge(
     fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         if (callbacks.containsKey(listener)) return
         val callback = object : ConnectivityManager.NetworkCallback() {
+            private var publishedInterface: Pair<String, Int>? = null
+
+            @Synchronized
+            fun refresh() {
+                if (callbacks[listener] !== this) return
+                val network = selectUnderlyingNetwork()
+                if (_currentNetwork != network) {
+                    _currentNetwork = network
+                    onUnderlyingNetworkChanged?.invoke(network)
+                }
+                val name = network?.let { connectivity.getLinkProperties(it)?.interfaceName }
+                val index = name?.let { runCatching { NetworkInterface.getByName(it)?.index }.getOrNull() }
+                val newInterface = if (name != null && index != null) name to index else null
+                if (publishedInterface == newInterface) return
+                publishedInterface = newInterface
+                listener.updateDefaultInterface(name.orEmpty(), index ?: -1, false, false)
+            }
+
             override fun onAvailable(network: Network) {
-                _currentNetwork = network
-                onUnderlyingNetworkChanged?.invoke(network)
-                publishDefaultInterface(listener, network)
+                requestedNetwork = network
+                refresh()
             }
-
-            override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) {
-                if (_currentNetwork == network) publishDefaultInterface(listener, network)
-            }
-
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refresh()
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = refresh()
             override fun onLost(network: Network) {
-                if (_currentNetwork != network) return
-                _currentNetwork = null
-                val fallback = currentNetwork
-                onUnderlyingNetworkChanged?.invoke(fallback)
-                if (fallback != null) publishDefaultInterface(listener, fallback)
-                else listener.updateDefaultInterface("", -1, false, false)
+                if (requestedNetwork == network) requestedNetwork = null
+                refresh()
             }
         }
         callbacks[listener] = callback
@@ -146,8 +161,8 @@ internal class AndroidNetworkBridge(
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
         connectivity.requestNetwork(request, callback)
-        runCatching { publishDefaultInterface(listener, underlyingNetwork()) }
-            .onFailure { Log.w(TAG, "No physical default network during monitor start", it) }
+        runCatching { callback.refresh() }
+            .onFailure { Log.w(TAG, "Unable to publish the initial physical network", it) }
     }
 
     fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
@@ -163,39 +178,30 @@ internal class AndroidNetworkBridge(
         }
     }
 
-    private fun publishDefaultInterface(listener: InterfaceUpdateListener, network: Network) {
-        val capabilities = connectivity.getNetworkCapabilities(network) ?: return
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
-        val name = connectivity.getLinkProperties(network)?.interfaceName ?: return
-        val index = runCatching { NetworkInterface.getByName(name)?.index }.getOrNull() ?: return
-        listener.updateDefaultInterface(name, index, false, false)
+    private fun selectUnderlyingNetwork(): Network? {
+        val candidates = connectivity.allNetworks.mapNotNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ) return@mapNotNull null
+            network to capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+        val systemDefault = connectivity.activeNetwork
+        val current = _currentNetwork
+        val requested = requestedNetwork
+        // The default visible to the app can be its VPN. In that case retain a
+        // validated carrier across unrelated callbacks from the other radios.
+        return candidates.firstOrNull { (network, _) -> network == systemDefault }?.first
+            ?: candidates.firstOrNull { (network, validated) -> network == requested && validated }?.first
+            ?: candidates.firstOrNull { (network, validated) -> network == current && validated }?.first
+            ?: candidates.firstOrNull { (_, validated) -> validated }?.first
+            ?: candidates.firstOrNull { (network, _) -> network == requested }?.first
+            ?: candidates.firstOrNull { (network, _) -> network == current }?.first
+            ?: candidates.firstOrNull()?.first
     }
 
-    private fun underlyingNetwork(): Network {
-        _currentNetwork?.let { network ->
-            val capabilities = connectivity.getNetworkCapabilities(network)
-            if (capabilities != null &&
-                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            ) {
-                return network
-            }
-        }
-        val candidates = connectivity.allNetworks.asSequence()
-            .mapNotNull { network ->
-                val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
-                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-                    !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                ) {
-                    return@mapNotNull null
-                }
-                network to capabilities
-            }
-            .toList()
-        return candidates.firstOrNull { (_, capabilities) ->
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        }?.first ?: candidates.firstOrNull()?.first ?: error("Нет доступной физической сети")
-    }
+    private fun underlyingNetwork(): Network =
+        selectUnderlyingNetwork() ?: error("Нет доступной физической сети")
 }
 
 private class StringListIterator(values: List<String>) : StringIterator {

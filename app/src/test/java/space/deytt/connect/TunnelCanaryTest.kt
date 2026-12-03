@@ -12,6 +12,14 @@ import java.util.concurrent.CancellationException
 
 class TunnelCanaryTest {
     @Test
+    fun acceptsReplacementInterfaceOnReusedNetwork() {
+        val old = "vpn" to "tun0"
+        val replacement = "vpn" to "tun1"
+        assertNull(TunnelCanary.currentNetwork(listOf(old), setOf(old)))
+        assertEquals(replacement, TunnelCanary.currentNetwork(listOf(old, replacement), setOf(old)))
+    }
+
+    @Test
     fun healthProbeUsesSelectedOutboundWithoutChangingTunOrUserRules() {
         val config = """{"inbounds":[{"type":"tun","tag":"tun"}],"outbounds":[{"tag":"selected"}],
             "route":{"final":"selected","rules":[{"domain":["deytt.space"],"outbound":"direct"}]}}"""

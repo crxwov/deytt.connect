@@ -195,12 +195,12 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         homeMetricsCoordinator.homeSpeedForeground = true; homeMetricsCoordinator.startTrafficAccounting()
-        tunnelConnectionCoordinator.currentAutoRouteKey = getSharedPreferences(ConnectVpnService.STATE_PREFS, MODE_PRIVATE)
-            .getString(ConnectVpnService.EXTRA_ACTIVE_ROUTE_KEY, null)?.takeIf { it in setOf("nl", "de", "fi", "ru", "it", "ru-de") }
-        tunnelConnectionCoordinator.currentAutoOutboundTag = ConnectVpnService.activeAutoOutboundTag(this)
         val filter = IntentFilter().apply { addAction(ConnectVpnService.ACTION_STATUS); addAction(ConnectVpnService.ACTION_ACTIVE_ROUTE) }
         ContextCompat.registerReceiver(this, statusReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         ContextCompat.registerReceiver(this, routeProbeReceiver, IntentFilter(RouteProbeClient.ACTION_RESULT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        tunnelConnectionCoordinator.currentAutoRouteKey = getSharedPreferences(ConnectVpnService.STATE_PREFS, MODE_PRIVATE)
+            .getString(ConnectVpnService.EXTRA_ACTIVE_ROUTE_KEY, null)?.takeIf { it in setOf("nl", "de", "fi", "ru", "it", "ru-de") }
+        tunnelConnectionCoordinator.currentAutoOutboundTag = ConnectVpnService.activeAutoOutboundTag(this)
         if (::action.isInitialized) { tunnelConnectionCoordinator.renderStoredState(); rebuildRouteRow() }
         if (hasStartedBefore && ::pageAdapter.isInitialized) { pageAdapter.refresh(1); pageAdapter.refresh(2) }
         hasStartedBefore = true; refreshNetworkLocation(); refreshTelegramAccount(); refreshSubscriptionIfNeeded()
