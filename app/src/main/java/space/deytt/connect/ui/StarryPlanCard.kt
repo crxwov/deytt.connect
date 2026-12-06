@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -69,7 +70,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
 
     private val cornerRadiusPx = dp(24).toFloat()
     private val borderRect = RectF()
-    private val galaxy: WebView
+    private var galaxy: WebView? = null
     private var galaxyMotion = false
     private val labelTariffView: TextView
     private val tariffNameView: TextView
@@ -88,7 +89,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
             }
         }
         background = DeyttUi.starfieldBackground(context)
-        galaxy = object : WebView(context) {
+        val galaxyView = object : WebView(context) {
             override fun onTouchEvent(event: MotionEvent): Boolean = false
         }.apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -104,13 +105,21 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             }
             webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    galaxy = null
+                    removeView(view)
+                    view.destroy()
+                    return true
+                }
+
                 override fun onPageFinished(view: WebView, url: String) {
                     applyGalaxyMotion()
                 }
             }
         }
-        addView(galaxy, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        galaxy.loadUrl("file:///android_asset/galaxy/galaxy.html")
+        galaxy = galaxyView
+        addView(galaxyView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        galaxyView.loadUrl("file:///android_asset/galaxy/galaxy.html")
 
         val paddingH = dp(20)
         val paddingV = dp(20)
@@ -252,18 +261,18 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
     }
 
     private fun applyGalaxyMotion() {
-        galaxy.evaluateJavascript("window.deyttSetGalaxyMotion && window.deyttSetGalaxyMotion($galaxyMotion)", null)
+        galaxy?.evaluateJavascript("window.deyttSetGalaxyMotion && window.deyttSetGalaxyMotion($galaxyMotion)", null)
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        galaxy.onResume()
+        galaxy?.onResume()
         post { if (isAttachedToWindow) (context as? MainActivity)?.updatePrimaryPageMotion() }
     }
 
     override fun onDetachedFromWindow() {
         setGalaxyMotion(false)
-        galaxy.onPause()
+        galaxy?.onPause()
         super.onDetachedFromWindow()
     }
 

@@ -222,6 +222,7 @@ class SetupActivity : Activity() {
                         return@runOnUiThread
                     }
                     routes.firstOrNull()?.let { SelectedRouteStore(this).save(it) }
+                    VpnRecoveryReceiver.disable(this)
                     stopService(Intent(this, ConnectVpnService::class.java).setAction(ConnectVpnService.ACTION_STOP))
                     AwgTunnelController.stop(this, publishStatus = false)
                     state.setTextColor(if (imported.warnings.isEmpty()) DeyttUi.MINT else DeyttUi.AMBER)

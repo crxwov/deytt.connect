@@ -7,6 +7,7 @@ import android.net.Uri
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -33,7 +34,8 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     private var reducedMotionActive = false
     private var availableLocations = setOf("nl", "de", "fi", "ru")
     private var trafficActive = false
-    private val atlas: WebView
+    private var atlas: WebView? = null
+    private var destroyed = false
     private var viewportAnchor: Rect? = null
     var onMapNodeTapped: ((String) -> Unit)? = null
     var onTrafficTapped: ((String) -> Unit)? = null
@@ -61,7 +63,11 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         setBackgroundColor(Color.TRANSPARENT)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
 
-        atlas = WebView(context).apply {
+        createAtlas()
+    }
+
+    private fun createAtlas() {
+        val view = WebView(context).apply {
             setBackgroundColor(Color.TRANSPARENT)
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
@@ -83,6 +89,11 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
             }
             addJavascriptInterface(nodeTapBridge, "DeyttAtlasBridge")
             webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    releaseAtlas(view)
+                    return true
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean =
                     request.url.scheme != "https" || request.url.host != ASSET_HOST
 
@@ -90,6 +101,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
                     localResponse(request.url)
 
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    if (view == null || view !== atlas) return
                     pageLoaded = true
                     applyViewportAnchor()
                     applyReducedMotion()
@@ -122,8 +134,11 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
                 false
             }
         }
-        addView(atlas, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        atlas.loadUrl("https://appassets.androidplatform.net/map/index.html")
+        atlas = view
+        view.alpha = 1f - backdropProgress
+        view.visibility = if (backdropProgress < 1f) View.VISIBLE else View.INVISIBLE
+        addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        view.loadUrl("https://appassets.androidplatform.net/map/index.html")
     }
 
     @Suppress("UNUSED_PARAMETER")
@@ -144,7 +159,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         val anchor = viewportAnchor ?: return
         if (!pageLoaded) return
         val density = resources.displayMetrics.density
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapViewportAnchor && window.deyttSetMapViewportAnchor(" +
                 "${anchor.left / density},${anchor.top / density},${anchor.width() / density},${anchor.height() / density})",
             null,
@@ -159,7 +174,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
 
     internal fun setUserLocation(location: IpNetworkLocation?) {
         networkLocation = location
-        atlas.contentDescription = mapDescription(selectedRoute)
+        atlas?.contentDescription = mapDescription(selectedRoute)
         applyUserLocation()
     }
 
@@ -167,7 +182,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         val normalized = countryCode?.uppercase()?.takeIf { connected && it in setOf("NL", "DE", "FI", "RU", "IT") }
         if (egressCountryCode == normalized) return
         egressCountryCode = normalized
-        atlas.contentDescription = mapDescription(selectedRoute)
+        atlas?.contentDescription = mapDescription(selectedRoute)
         applyEgressCountry()
     }
 
@@ -185,7 +200,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         if (!active) {
             egressCountryCode = null
             activeAutoRouteKey = null
-            atlas.contentDescription = mapDescription(selectedRoute)
+            atlas?.contentDescription = mapDescription(selectedRoute)
             applyEgressCountry()
             applyActiveAutoRoute()
         }
@@ -209,7 +224,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         if (!pageLoaded) return
         val phaseQuoted = JSONObject.quote(connectionPhase)
         val targetQuoted = connectionTargetRoute?.let(JSONObject::quote) ?: "null"
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapConnectionPhase && window.deyttSetMapConnectionPhase($phaseQuoted, $connectionIsAuto, $targetQuoted)",
             null,
         )
@@ -231,6 +246,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         val next = progress.coerceIn(0f, 1f)
         if (next == backdropProgress || (kotlin.math.abs(next - backdropProgress) < .008f && next != 0f && next != 1f)) return
         backdropProgress = next
+        val atlas = atlas ?: return
         atlas.alpha = 1f - next
         val visible = next < 1f
         val visibility = if (visible) View.VISIBLE else View.INVISIBLE
@@ -249,7 +265,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     fun selectTrafficFlow(flow: String?) {
         if (!pageLoaded || (flow != null && flow !in setOf("upload", "download", "control"))) return
         val value = flow?.let(org.json.JSONObject::quote) ?: "null"
-        atlas.evaluateJavascript("window.deyttSelectTrafficFlow && window.deyttSelectTrafficFlow($value)", null)
+        atlas?.evaluateJavascript("window.deyttSelectTrafficFlow && window.deyttSelectTrafficFlow($value)", null)
     }
 
     internal fun setReducedMotion(enabled: Boolean) {
@@ -264,21 +280,32 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
-        atlas.onPause()
+        atlas?.onPause()
         super.onDetachedFromWindow()
     }
 
     fun onPause() {
-        atlas.onPause()
+        atlas?.onPause()
     }
 
     fun onResume() {
-        if (atlas.visibility == View.VISIBLE) atlas.onResume()
+        if (destroyed) return
+        if (atlas == null) createAtlas()
+        atlas?.takeIf { it.visibility == View.VISIBLE }?.onResume()
     }
 
     fun destroy() {
-        removeView(atlas)
-        atlas.destroy()
+        destroyed = true
+        atlas?.let(::releaseAtlas)
+    }
+
+    private fun releaseAtlas(view: WebView) {
+        if (view !== atlas) return
+        atlas = null
+        pageLoaded = false
+        gestureStartedInsideGlobe = false
+        removeView(view)
+        view.destroy()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
@@ -288,9 +315,9 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
 
     private fun applySelectedRoute() {
         val route = selectedRoute
-        atlas.contentDescription = mapDescription(route)
+        atlas?.contentDescription = mapDescription(route)
         if (!pageLoaded) return
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapRoute && window.deyttSetMapRoute('$route')",
             null,
         )
@@ -299,20 +326,20 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     private fun applyMapLanguage() {
         if (!pageLoaded) return
         val language = AppLanguage.current(context)
-        atlas.evaluateJavascript("window.deyttSetMapLanguage && window.deyttSetMapLanguage('$language')", null)
+        atlas?.evaluateJavascript("window.deyttSetMapLanguage && window.deyttSetMapLanguage('$language')", null)
     }
 
     private fun applyAvailableLocations() {
         if (!pageLoaded) return
         val payload = JSONArray(availableLocations.toList()).toString()
-        atlas.evaluateJavascript("window.deyttSetMapLocations && window.deyttSetMapLocations($payload)", null)
+        atlas?.evaluateJavascript("window.deyttSetMapLocations && window.deyttSetMapLocations($payload)", null)
     }
 
     private fun applyUserLocation() {
         if (!pageLoaded) return
         val location = networkLocation
         if (location == null) {
-            atlas.evaluateJavascript("window.deyttClearMapUserLocation && window.deyttClearMapUserLocation()", null)
+            atlas?.evaluateJavascript("window.deyttClearMapUserLocation && window.deyttClearMapUserLocation()", null)
             return
         }
         val details = JSONObject()
@@ -320,7 +347,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
             .put("country", location.countryCode.take(3))
             .put("custom", location.custom)
             .toString()
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapUserLocation && window.deyttSetMapUserLocation(${location.latitude},${location.longitude},$details)",
             null,
         )
@@ -329,7 +356,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     private fun applyEgressCountry() {
         if (!pageLoaded) return
         val country = egressCountryCode?.let(JSONObject::quote) ?: "null"
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapEgressCountry && window.deyttSetMapEgressCountry($country)",
             null,
         )
@@ -338,7 +365,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     private fun applyActiveAutoRoute() {
         if (!pageLoaded) return
         val route = activeAutoRouteKey?.let(JSONObject::quote) ?: "null"
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapActiveAutoRoute && window.deyttSetMapActiveAutoRoute($route)",
             null,
         )
@@ -346,7 +373,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
 
     private fun applyConnected() {
         if (!pageLoaded) return
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapConnected && window.deyttSetMapConnected($connected)",
             null,
         )
@@ -354,7 +381,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
 
     private fun applyTrafficActive() {
         if (!pageLoaded) return
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapTrafficActive && window.deyttSetMapTrafficActive($trafficActive)",
             null,
         )
@@ -362,7 +389,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
 
     private fun applyBackdropStage() {
         if (!pageLoaded) return
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapBackdropStage && window.deyttSetMapBackdropStage($backdropStageActive)",
             null,
         )
@@ -370,7 +397,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
 
     private fun applyReducedMotion() {
         if (!pageLoaded) return
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapReducedMotion && window.deyttSetMapReducedMotion($reducedMotionActive)",
             null,
         )
@@ -378,7 +405,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
 
     private fun applyOverviewMode() {
         if (!pageLoaded) return
-        atlas.evaluateJavascript(
+        atlas?.evaluateJavascript(
             "window.deyttSetMapOverviewMode && window.deyttSetMapOverviewMode($overviewModeActive)",
             null,
         )

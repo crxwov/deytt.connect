@@ -76,6 +76,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     companion object {
         const val ACTION_START = "space.deytt.connect.action.START"
         const val ACTION_STOP = "space.deytt.connect.action.STOP"
+        const val ACTION_RECOVER = "space.deytt.connect.action.RECOVER"
         const val ACTION_ROUTE_PROBE = "space.deytt.connect.action.ROUTE_PROBE"
         const val ACTION_CANCEL_ROUTE_PROBE = "space.deytt.connect.action.CANCEL_ROUTE_PROBE"
         const val ACTION_RESTORE_NOTIFICATION = "space.deytt.connect.action.RESTORE_NOTIFICATION"
@@ -245,7 +246,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         }
         if (intent?.action == ACTION_RESTORE_NOTIFICATION) {
             if (started && (runtimeRunning || routeProbeOnly)) startForegroundCompat(notificationText)
-            return START_NOT_STICKY
+            return if (runtimeRunning && !LocalStrategyProbe.running) START_STICKY else START_NOT_STICKY
         }
         if (intent?.action == ACTION_ROUTE_PROBE) {
             if (!started && !runtimeRunning) {
@@ -265,19 +266,20 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 }
             }
             beginRouteProbe(intent, startId)
-            return START_NOT_STICKY
+            return if (runtimeRunning && !LocalStrategyProbe.running) START_STICKY else START_NOT_STICKY
         }
         if (intent?.action == ACTION_CANCEL_ROUTE_PROBE) {
             val requestId = intent.getStringExtra(RouteProbeClient.EXTRA_REQUEST_ID)
             if (routeProbeOnly && requestId == activeRouteProbeRequestId) cancelRouteProbe()
             else if (!started) stopSelf(startId)
-            return START_NOT_STICKY
+            return if (runtimeRunning && !LocalStrategyProbe.running) START_STICKY else START_NOT_STICKY
         }
         if (intent?.action == ACTION_STOP) {
             if (routeProbeOnly) {
                 cancelRouteProbe()
                 return START_NOT_STICKY
             }
+            VpnRecoveryReceiver.disable(this)
             operation.incrementAndGet()
             publishStatus(VpnPhase.STOPPING, "Отключаем соединение…")
             executor.execute {
@@ -286,7 +288,13 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             }
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_RECOVER && !VpnRecoveryReceiver.enabled(this)) {
+            if (!started) stopSelf(startId)
+            return if (runtimeRunning) START_STICKY else START_NOT_STICKY
+        }
         if (!started) {
+            val localMeasure = intent?.getBooleanExtra("local_measure", false) == true
+            val recovering = intent?.action == ACTION_RECOVER || (intent == null && VpnRecoveryReceiver.enabled(this))
             started = true
             runtimeRunning = true
             acquireWakeLock()
@@ -294,21 +302,34 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             try {
                 startForegroundCompat("Запуск deytt./connect")
                 publishStatus(VpnPhase.STARTING, "Запускаем соединение…")
-                if (intent?.getBooleanExtra("local_measure", false) == true) LocalStrategyProbe.prepare()
+                if (localMeasure) LocalStrategyProbe.prepare() else VpnRecoveryReceiver.enable(this)
                 executor.execute {
-                    if (intent?.getBooleanExtra("local_measure", false) == true) {
+                    if (localMeasure) {
                         runCatching { measureLocalStrategies(operationId) }
+                    } else if (recovering) {
+                        val selected = SelectedRouteStore(this).read()
+                        try {
+                            startTunnel(operationId, recoveryRoute = selected)
+                        } catch (error: Exception) {
+                            if (operation.get() == operationId && runtimeRunning) {
+                                reportRecovery("Восстанавливаем соединение…")
+                                scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
+                            }
+                        }
                     } else startTunnel(operationId)
                 }
             } catch (error: Throwable) {
                 Log.e(TAG, "Unable to enter foreground", error)
                 publishFailure(error)
                 started = false
+                runtimeRunning = false
+                releaseWakeLock()
+                VpnRecoveryReceiver.disable(this)
                 stopForegroundCompat()
                 stopSelf()
             }
         }
-        return START_NOT_STICKY
+        return if (runtimeRunning && !LocalStrategyProbe.running) START_STICKY else START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
@@ -1495,6 +1516,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     @Synchronized
     private fun fail(message: String) {
+        VpnRecoveryReceiver.disable(this)
         publishStatus(VpnPhase.ERROR, "Ошибка запуска соединения", message)
         runCatching { updateNotification(message) }
             .onFailure { Log.w(TAG, "Failed to update error notification", it) }
@@ -1696,7 +1718,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     override fun onRevoke() {
         operation.incrementAndGet()
         if (routeProbeOnly) cancelRouteProbe()
-        else if (!executor.isShutdown) executor.execute { stopTunnel() }
+        else {
+            VpnRecoveryReceiver.disable(this)
+            if (!executor.isShutdown) executor.execute { stopTunnel() }
+        }
         super.onRevoke()
     }
 

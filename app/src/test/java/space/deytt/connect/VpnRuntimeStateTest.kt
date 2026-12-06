@@ -50,13 +50,31 @@ class VpnRuntimeStateTest {
     }
 
     @Test
-    fun connectedStateWithoutAndroidVpnTransportIsReconciledAsIdle() {
+    fun connectedServiceWithoutAndroidVpnTransportIsChecking() {
         assertEquals(
-            VpnPhase.IDLE,
+            VpnPhase.CHECKING,
             VpnControlDecision.effectivePhase(
                 VpnPhase.CONNECTED,
                 libboxRunning = true,
                 awgRunning = false,
+                systemTunnelActive = false,
+            ),
+        )
+        assertEquals(
+            VpnPhase.CONNECTED,
+            VpnControlDecision.effectivePhase(
+                VpnPhase.CONNECTED,
+                libboxRunning = true,
+                awgRunning = false,
+                systemTunnelActive = true,
+            ),
+        )
+        assertEquals(
+            VpnPhase.CHECKING,
+            VpnControlDecision.effectivePhase(
+                VpnPhase.CONNECTED,
+                libboxRunning = false,
+                awgRunning = true,
                 systemTunnelActive = false,
             ),
         )
@@ -73,5 +91,12 @@ class VpnRuntimeStateTest {
                 systemTunnelActive = false,
             ),
         )
+    }
+
+    @Test
+    fun interruptedServiceRemainsStoppableWhileRecoveryIsPending() {
+        assertEquals(VpnControlAction.STOP, VpnControlDecision.decide(VpnPhase.CONNECTED, false, false, recoveryEnabled = true))
+        assertEquals(VpnPhase.CHECKING, VpnControlDecision.effectivePhase(VpnPhase.CONNECTED, false, false, false, recoveryEnabled = true))
+        assertEquals(VpnPhase.IDLE, VpnControlDecision.effectivePhase(VpnPhase.CONNECTED, false, false, false, recoveryEnabled = false))
     }
 }

@@ -251,7 +251,7 @@ internal class PrimaryPages(
                     }.setNegativeButton(host.uiCopy("Отмена"), null).show()
             }
         })
-        appendToGroup(connectionGroup, host.row(copy("Разрешения VPN", "VPN permissions"), copy("Системные настройки Android", "Android system settings"), "VPN_PERMISSION_ICON", "›").apply {
+        appendToGroup(connectionGroup, host.row(copy("Постоянный VPN", "Always-on VPN"), copy("Системные настройки Android", "Android system settings"), "VPN_PERMISSION_ICON", "›").apply {
             setOnClickListener { runCatching { host.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } }
         })
         appendToGroup(connectionGroup, host.row(copy("Бот DEYTT", "DEYTT bot"), copy("Другие действия в Telegram", "More actions in Telegram"), "BOT_ICON", "›").apply {

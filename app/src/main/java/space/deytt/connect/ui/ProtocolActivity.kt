@@ -513,8 +513,9 @@ class ProtocolActivity : Activity() {
 
     private fun applySelection(route: DeyttRoute) {
         val config = if (route.engine == TunnelEngine.LIBBOX) SubscriptionStore(this).readCurrent() ?: return else null
-        val reconnect = VpnControlDecision.shouldReconnectOnSelection(false,
+        val reconnect = VpnControlDecision.shouldReconnectOnSelection(VpnRecoveryReceiver.enabled(this),
             ConnectVpnService.isRunning(), AwgTunnelController.isRunning())
+        VpnRecoveryReceiver.disable(this)
         if (RouteProbeClient.isRunning(this)) {
             runCatching { RouteProbeClient.cancel(this) }
             pendingProbeRequestId = null

@@ -66,6 +66,9 @@
         <receiver
             android:name=".AwgDisconnectReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".VpnRecoveryReceiver"
+            android:exported="false" />
 
         <service
             android:name=".ConnectVpnService"

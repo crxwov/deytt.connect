@@ -41,19 +41,22 @@ object VpnControlDecision {
     ): Boolean = requestedRouteId == selectedRouteId && requestedGeneration == currentGeneration &&
         !libboxRunning && !awgRunning
 
-    fun decide(persisted: VpnPhase, libboxRunning: Boolean, awgRunning: Boolean): VpnControlAction =
-        if (libboxRunning || awgRunning) VpnControlAction.STOP else VpnControlAction.START
+    fun decide(persisted: VpnPhase, libboxRunning: Boolean, awgRunning: Boolean, recoveryEnabled: Boolean = false): VpnControlAction =
+        if (libboxRunning || awgRunning || recoveryEnabled) VpnControlAction.STOP else VpnControlAction.START
 
     fun effectivePhase(
         persisted: VpnPhase,
         libboxRunning: Boolean,
         awgRunning: Boolean,
         systemTunnelActive: Boolean = true,
+        recoveryEnabled: Boolean = false,
     ): VpnPhase =
-        if ((!libboxRunning && !awgRunning && persisted in setOf(VpnPhase.STARTING, VpnPhase.CHECKING, VpnPhase.CONNECTED, VpnPhase.STOPPING)) ||
-            (persisted == VpnPhase.CONNECTED && !systemTunnelActive)
-        ) {
+        if (!libboxRunning && !awgRunning && recoveryEnabled) {
+            VpnPhase.CHECKING
+        } else if (!libboxRunning && !awgRunning && persisted in setOf(VpnPhase.STARTING, VpnPhase.CHECKING, VpnPhase.CONNECTED, VpnPhase.STOPPING)) {
             VpnPhase.IDLE
+        } else if (persisted == VpnPhase.CONNECTED && !systemTunnelActive) {
+            VpnPhase.CHECKING
         } else {
             persisted
         }
@@ -79,9 +82,12 @@ class VpnStateStore(private val context: Context) {
         }
     }
 
-    fun reconcile(libboxRunning: Boolean, awgRunning: Boolean, systemTunnelActive: Boolean = true): VpnSnapshot {
+    fun reconcile(libboxRunning: Boolean, awgRunning: Boolean, systemTunnelActive: Boolean = true, recoveryEnabled: Boolean = false): VpnSnapshot {
         val saved = read()
-        val effective = VpnControlDecision.effectivePhase(saved.phase, libboxRunning, awgRunning, systemTunnelActive)
+        val effective = VpnControlDecision.effectivePhase(saved.phase, libboxRunning, awgRunning, systemTunnelActive, recoveryEnabled)
+        if (effective == VpnPhase.CHECKING && effective != saved.phase) {
+            return VpnSnapshot(VpnPhase.CHECKING, "Проверяем соединение…", null)
+        }
         if (effective != saved.phase) {
             write(VpnPhase.IDLE, IDLE_TITLE)
             return VpnSnapshot(VpnPhase.IDLE, IDLE_TITLE, null)

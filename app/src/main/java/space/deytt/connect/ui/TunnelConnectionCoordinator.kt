@@ -81,6 +81,7 @@ internal class TunnelConnectionCoordinator(
             saved.phase,
             ConnectVpnService.isRunning(),
             AwgTunnelController.isRunning(),
+            VpnRecoveryReceiver.enabled(host),
         )
         if (decision == VpnControlAction.START && RouteProbeClient.isRunning(host)) {
             val selected = SelectedRouteStore(host).read()
@@ -94,9 +95,10 @@ internal class TunnelConnectionCoordinator(
             return
         }
         if (decision == VpnControlAction.STOP) {
-            val libboxRunning = ConnectVpnService.isRunning()
+            val stopService = ConnectVpnService.isRunning() || VpnRecoveryReceiver.enabled(host)
+            VpnRecoveryReceiver.disable(host)
             renderStatus(VpnPhase.STOPPING, "Отключаем соединение…", null)
-            if (libboxRunning) {
+            if (stopService) {
                 host.startService(Intent(host, ConnectVpnService::class.java).setAction(ConnectVpnService.ACTION_STOP))
             }
             AwgTunnelController.stop(host, publishStatus = false)
@@ -177,7 +179,7 @@ internal class TunnelConnectionCoordinator(
 
     fun applyRouteSelection(route: DeyttRoute, navigateHome: Boolean = true) {
         val config = if (route.engine == TunnelEngine.LIBBOX) SubscriptionStore(host).readCurrent() ?: return else null
-        val connectionRequested = homeConnectQueued || pendingRoute != null
+        val connectionRequested = homeConnectQueued || pendingRoute != null || VpnRecoveryReceiver.enabled(host)
         val libboxRunning = ConnectVpnService.isRunning()
         val awgRunning = AwgTunnelController.isRunning()
         val generation = ++homeConnectGeneration
@@ -189,6 +191,7 @@ internal class TunnelConnectionCoordinator(
         val resumeConnection = VpnControlDecision.shouldReconnectOnSelection(
             connectionRequested, libboxRunning, awgRunning, cancelAwgMeasurementForSelection?.invoke(),
         )
+        VpnRecoveryReceiver.disable(host)
         pendingRoute = null
         if (RouteProbeClient.isRunning(host)) {
             runCatching { RouteProbeClient.cancel(host) }
@@ -289,6 +292,7 @@ internal class TunnelConnectionCoordinator(
             ConnectVpnService.isRunning(),
             AwgTunnelController.isRunning(),
             systemTunnelActive = isSystemTunnelActive(),
+            recoveryEnabled = VpnRecoveryReceiver.enabled(host),
         )
         renderStatus(snapshot.phase, snapshot.title, snapshot.detail)
     }
