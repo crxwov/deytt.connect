@@ -11,6 +11,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $windows = Split-Path -Parent $PSScriptRoot
 $assets = Join-Path $windows 'linux'
+$engine = Join-Path $EngineDirectory 'sing-box'
+$engineSource = Join-Path $EngineDirectory 'source/VPN-ENGINE-SOURCE.txt'
+$engineChecksum = Join-Path $EngineDirectory 'DeyttVpnEngine.sha256'
+if (!(Test-Path -LiteralPath $engineSource) -or !(Test-Path -LiteralPath $engineChecksum)) {
+    throw 'Build the Linux VPN engine with windows/scripts/build-engine.sh <engine-directory> linux-x64 first.'
+}
+$engineInfo = Get-Content -LiteralPath $engineSource
+$expectedEngineHash = ((Get-Content -LiteralPath $engineChecksum -Raw) -split '\s+', 2)[0]
+if ($engineInfo -notcontains 'Source project: Amnezia Box' -or
+    $engineInfo -notcontains 'Target: linux/amd64, CGO_ENABLED=0' -or
+    (Get-FileHash -LiteralPath $engine -Algorithm SHA256).Hash -ne $expectedEngineHash) {
+    throw 'The Amnezia Box engine does not match the Linux build metadata.'
+}
 $output = New-Item -ItemType Directory -Force -Path $OutputDirectory
 $stage = New-Item -ItemType Directory -Path (Join-Path $output.FullName 'stage')
 $dist = New-Item -ItemType Directory -Path (Join-Path $output.FullName 'dist')
@@ -34,8 +47,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Linux desktop publish failed' }
 & $Dotnet publish (Join-Path $windows 'DeyttConnect.Windows.Service') @publishArgs -o $service
 if ($LASTEXITCODE -ne 0) { throw 'Linux daemon publish failed' }
 Copy-Item -Path (Join-Path $service '*') -Destination $app -Recurse -Force
-Copy-Item -LiteralPath (Join-Path $EngineDirectory 'sing-box') -Destination (Join-Path $app 'DeyttVpnEngine')
+Copy-Item -LiteralPath $engine -Destination (Join-Path $app 'DeyttVpnEngine')
 Copy-Item -LiteralPath (Join-Path $EngineDirectory 'LICENSE') -Destination (Join-Path $app 'sing-box-LICENSE')
+Copy-Item -LiteralPath $engineSource -Destination $app
 Copy-Item -LiteralPath (Join-Path $XrayDirectory 'xray') -Destination $app
 Copy-Item -LiteralPath (Join-Path $XrayDirectory 'LICENSE') -Destination (Join-Path $app 'xray-LICENSE')
 Get-ChildItem -LiteralPath $app -Filter '*.pdb' -File -Recurse | Remove-Item -Force

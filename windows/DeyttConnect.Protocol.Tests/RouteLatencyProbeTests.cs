@@ -9,6 +9,34 @@ namespace DeyttConnect.Protocol.Tests;
 public sealed class RouteLatencyProbeTests
 {
     [Fact]
+    public async Task ExcludesSlowConnectionSetupFromReportedLatency()
+    {
+        var target = new Uri("https://latency.example/generate_204");
+        var calls = 0;
+        var observations = new List<RouteLatencyProbeObservation>();
+        using var handler = new CallbackHandler(async (request, cancellationToken) =>
+        {
+            var call = Interlocked.Increment(ref calls);
+            await Task.Delay(call == 1 ? 250 : 15, cancellationToken);
+            return Response(request, HttpStatusCode.NoContent);
+        });
+        using var client = NewClient(handler);
+
+        var result = await RouteLatencyProbe.MeasureAsync(client, CancellationToken.None,
+            observations.Add, targets: [target]);
+
+        Assert.Equal(4, calls);
+        Assert.Null(result.Failure);
+        Assert.Null(Assert.Single(observations, sample => sample.Phase == RouteLatencyProbePhase.ColdConnect)
+            .LatencyMilliseconds);
+        var warm = observations.Where(sample => sample.Phase == RouteLatencyProbePhase.WarmSample)
+            .Select(sample => sample.LatencyMilliseconds!.Value).Order().ToArray();
+        Assert.Equal(3, warm.Length);
+        Assert.Equal(warm[1], result.LatencyMilliseconds);
+        Assert.InRange(result.LatencyMilliseconds!.Value, 1, 200);
+    }
+
+    [Fact]
     public async Task FallsBackToIndependentTargetAndReturnsWarmMedian()
     {
         var requests = new ConcurrentBag<RequestSnapshot>();

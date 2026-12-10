@@ -1,5 +1,7 @@
 using Avalonia;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
@@ -20,13 +22,26 @@ public partial class MainWindow
     private Control? _homeMapPanel;
     private ContentControl? _linuxHomeActions;
     private CancellationTokenSource? _homeProbeCancellation;
-    private WindowsRouteProbeResult? _homeLiveProbe;
-    private DateTimeOffset _homeProbeUpdatedAt;
-    private string? _homeMeasurementSession;
-    // Последние успешно измеренные значения по маршрутам. Перезаписываются только
-    // новым успешным замером и никогда не сбрасываются — прочерк вместо уже
-    // полученных данных запрещён.
-    private readonly Dictionary<string, WindowsRouteProbeResult> _homeLastMeasuredByRoute = new(StringComparer.Ordinal);
+    private readonly WindowsRouteMetricCache _routeMetricCache = new();
+    private HomeProbeContext? _homeProbeContext;
+    private (string? RouteTag, DateTimeOffset? ConnectedAt, long Operation)? _homeConnection;
+    private string? _homeConnectionConfiguration;
+    private bool _homeLatencyInFlight;
+    private bool _homeSpeedInFlight;
+    private DateTimeOffset _homeLatencyAttempt;
+    private DateTimeOffset _homeSpeedAttempt;
+    private string? _homeLatencyError;
+    private string? _homeSpeedError;
+    private long? _homeLatency;
+    private long? _homeSpeed;
+    private long _routeMetricSequence;
+    private TelegramKeysSnapshot? _metricSubscription;
+    private string? _metricSession;
+    private string? _metricConfiguration;
+
+    private readonly record struct HomeProbeContext(WindowsRouteMetricKey Key, string? ConnectionTag,
+        DateTimeOffset? ConnectedAt, long Operation);
+
     private bool _initialNetherlandsRouteProbeStarted;
 
     internal static long? PositiveLatency(long? latency) => latency is > 0 ? latency : null;
@@ -40,151 +55,188 @@ public partial class MainWindow
     private TelegramAwgTraffic? _proxyTraffic;
     private string _proxyTrafficState = "absent";
 
-    private void RefreshHomeConnectionMeasurement(bool forceRefresh = false)
+    private string RouteMetricConfiguration()
     {
-        if (_qaFixture) return;
-        var routeTag = _vpnSnapshot.RouteTag;
-        if (!IsVpnDisplayConnected() || string.IsNullOrEmpty(routeTag))
-        {
-            _homeProbeCancellation?.Cancel();
-            // Уже измеренные значения остаются на экране до перезамера: прочерк
-            // вместо них запрещён, поэтому _homeLiveProbe здесь не обнуляется.
-            _homeMeasurementSession = null;
-            return;
-        }
-        var session = routeTag + "|" + _vpnSnapshot.ConnectedAt?.ToString("O", CultureInfo.InvariantCulture);
-        if (_homeMeasurementSession != session)
-        {
-            _homeProbeCancellation?.Cancel();
-            // Прежние значения маршрута остаются видимыми, пока не завершится
-            // перезамер нового подключения.
-            _homeMeasurementSession = session;
-            _homeProbeUpdatedAt = default;
-        }
-        if (_homeLiveProbe?.RouteTag == routeTag && _homeProbeCancellation is null)
-        {
-            // Неудачный замер туннеля (null в снапшоте) не должен стирать уже
-            // показанное значение — прочерк вместо измеренного запрещён.
-            _homeLiveProbe = _homeLiveProbe with
-            {
-                LatencyMilliseconds = PositiveLatency(_vpnSnapshot.TunnelLatencyMilliseconds)
-                    ?? PositiveLatency(_homeLiveProbe.LatencyMilliseconds)
-                    ?? _homeLastMeasuredByRoute.GetValueOrDefault(routeTag)?.LatencyMilliseconds,
-                Error = _homeLiveProbe.Stage == "latency" ? null : _vpnSnapshot.TunnelLatencyError is null
-                    ? _homeLiveProbe.Error
-                    : Copy("Не удалось измерить HTTPS-отклик через выбранный маршрут.", "Could not measure the HTTPS response through the selected route."),
-            };
-        }
-        else if (_homeLiveProbe is null)
-        {
-            _homeLiveProbe = new(routeTag, PositiveLatency(_vpnSnapshot.TunnelLatencyMilliseconds), null,
-                _vpnSnapshot.TunnelLatencyError is null ? null : Copy("Не удалось измерить HTTPS-отклик через выбранный маршрут.",
-                    "Could not measure the HTTPS response through the selected route."), "complete");
-        }
-        if (_homeProbeCancellation is not null || !forceRefresh && _homeLiveProbe?.RouteTag == routeTag && DateTimeOffset.UtcNow - _homeProbeUpdatedAt < TimeSpan.FromSeconds(30)) return;
-        _ = MeasureHomeConnectionAsync(routeTag);
+        if (_metricConfiguration is not null && ReferenceEquals(_metricSubscription, _keysSnapshot) && _metricSession == _sessionToken)
+            return _metricConfiguration;
+        _metricSubscription = _keysSnapshot;
+        _metricSession = _sessionToken;
+        var awg = (_metricSubscription?.AwgProfiles ?? []).OrderBy(profile => profile.RouteId, StringComparer.Ordinal)
+            .Select(profile => profile.RouteId + "\0" + profile.Config);
+        _metricConfiguration = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            string.Join("\0", [_metricSession ?? "", _metricSubscription?.ProfileJson ?? "", .. awg]))));
+        return _metricConfiguration;
     }
 
-    private async Task MeasureHomeConnectionAsync(string routeTag)
+    private HomeProbeContext? CurrentHomeProbeContext()
+    {
+        if (!IsVpnTunnelActive(_vpnSnapshot.State) || _vpnSnapshot.ConnectedAt is null ||
+            _vpnSnapshot.RouteTag == LocalBypass.RouteId)
+            return null;
+        var tag = _vpnSnapshot.ActiveRouteTag ?? (_selectedRoute == "auto" ? null : _vpnSnapshot.RouteTag);
+        var connection = (_vpnSnapshot.RouteTag, _vpnSnapshot.ConnectedAt, _vpnOperationVersion);
+        return tag is null || !_routes.Any(route => route.Tag == tag)
+            ? null
+            : new HomeProbeContext(new(tag, _homeConnection == connection ? _homeConnectionConfiguration! : RouteMetricConfiguration()), _vpnSnapshot.RouteTag,
+                _vpnSnapshot.ConnectedAt, _vpnOperationVersion);
+    }
+
+    private WindowsRouteProbeResult? CachedRouteMetric(string? routeTag) => routeTag is null
+        ? null
+        : _routeMetricCache.Read(new(routeTag, RouteMetricConfiguration()), DateTimeOffset.UtcNow)
+            ?? (_qaFixture ? _routeProbeResults.GetValueOrDefault(routeTag) : null);
+
+    private void ResetHomeProbe()
+    {
+        var pending = _homeProbeCancellation;
+        _homeProbeCancellation = null;
+        pending?.Cancel();
+        _homeProbeContext = null;
+        _homeLatencyInFlight = false;
+        _homeSpeedInFlight = false;
+        _homeLatencyAttempt = default;
+        _homeSpeedAttempt = default;
+        _homeLatencyError = null;
+        _homeSpeedError = null;
+        _homeLatency = null;
+        _homeSpeed = null;
+    }
+
+    private void RefreshHomeConnectionMeasurement(bool forceRefresh = false)
+    {
+        if (_qaFixture || _quitInProgress || _exitAuthorized) return;
+        var current = CurrentHomeProbeContext();
+        if (_homeProbeContext != current) ResetHomeProbe();
+        if (!IsVpnDisplayConnected())
+        {
+            if (!IsVpnTunnelActive(_vpnSnapshot.State)) _homeConnection = null;
+            return;
+        }
+
+        if (current is not { } context || _keysSnapshot?.ProfileJson is not { Length: > 0 })
+            return;
+        var connection = (_vpnSnapshot.RouteTag, _vpnSnapshot.ConnectedAt, _vpnOperationVersion);
+        if (_homeConnection != connection)
+        {
+            _homeConnection = connection;
+            _homeConnectionConfiguration = context.Key.Configuration;
+        }
+        if (_homeProbeCancellation is not null || _routeProbeInProgress)
+            return;
+        _homeProbeContext = context;
+        var now = DateTimeOffset.UtcNow;
+        var measureLatency = WindowsRouteMetricCache.ShouldProbe(_homeLatency is > 0,
+            _homeLatencyInFlight, forceRefresh, now - _homeLatencyAttempt >= TimeSpan.FromMinutes(1));
+        var measureSpeed = HasProbeSpeedToken() && WindowsRouteMetricCache.ShouldProbe(_homeSpeed is > 0,
+            _homeSpeedInFlight, forceRefresh, now - _homeSpeedAttempt >= TimeSpan.FromMinutes(1));
+        if (measureLatency || measureSpeed)
+            _ = MeasureHomeConnectionAsync(context, measureLatency, measureSpeed, now);
+    }
+
+    private async Task MeasureHomeConnectionAsync(HomeProbeContext context, bool measureLatency, bool measureSpeed,
+        DateTimeOffset now)
     {
         using var cancellation = new CancellationTokenSource();
         _homeProbeCancellation = cancellation;
-        // Пока идёт перезамер, прежние значения маршрута остаются на экране;
-        // спиннер показывается только когда измерять ещё нечего.
-        var previous = _homeLiveProbe?.RouteTag == routeTag ? _homeLiveProbe : null;
-        var storedLatency = previous?.LatencyMilliseconds
-            ?? _homeLastMeasuredByRoute.GetValueOrDefault(routeTag)?.LatencyMilliseconds;
-        var previousSpeed = previous?.BytesPerSecond
-            ?? _homeLastMeasuredByRoute.GetValueOrDefault(routeTag)?.BytesPerSecond;
-        long? latency = storedLatency;
-        string? latencyError = null;
-        _homeLiveProbe = new(routeTag, latency, previousSpeed, null, "latency");
+        var sequence = ++_routeMetricSequence;
+        if (measureLatency)
+        {
+            _homeLatencyAttempt = now;
+            _homeLatencyInFlight = true;
+            _homeLatencyError = null;
+            _homeLatency = null;
+        }
+        if (measureSpeed)
+        {
+            _homeSpeedAttempt = now;
+            _homeSpeedInFlight = true;
+            _homeSpeedError = null;
+            _homeSpeed = null;
+        }
         UpdateHomeGlobePresentation();
-        void Apply(WindowsRouteProbeResult sample) => Dispatcher.UIThread.Post(() =>
+
+        bool OwnsProbe() => ReferenceEquals(_homeProbeCancellation, cancellation) &&
+            !cancellation.IsCancellationRequested && CurrentHomeProbeContext() == context;
+        var routeTag = context.Key.RouteTag;
+        var token = _sessionToken;
+        bool MatchesConnection(WindowsTunnelSnapshot response) =>
+            response.State == "connected" && response.RouteTag == context.ConnectionTag &&
+            response.ConnectedAt == context.ConnectedAt && (response.ActiveRouteTag ?? response.RouteTag) == routeTag;
+
+        async Task MeasureResponseAsync()
         {
-            if (!ReferenceEquals(_homeProbeCancellation, cancellation) || cancellation.IsCancellationRequested || _vpnSnapshot.RouteTag != routeTag || !IsVpnDisplayConnected()) return;
-            latency = PositiveLatency(latency);
-            if (latency is not null) latencyError = null;
-            _homeLiveProbe = sample with
-            {
-                LatencyMilliseconds = latency,
-                Error = latencyError ?? sample.Error,
-                Stage = latency is null ? "latency" : sample.Stage,
-                BytesPerSecond = sample.BytesPerSecond ?? previousSpeed,
-            };
-            UpdateHomeGlobePresentation();
-        });
-        try
-        {
+            var failure = Copy("нет ответа", "no response");
+            long? latency = null;
             try
             {
-                var measuredTunnel = await _tunnelClient.MeasureTunnelLatencyAsync(cancellation.Token);
-                if (!cancellation.IsCancellationRequested && _vpnSnapshot.RouteTag == routeTag && IsVpnDisplayConnected())
-                {
-                    _vpnSnapshot = _vpnSnapshot with
-                    {
-                        TunnelLatencyMilliseconds = PositiveLatency(measuredTunnel.TunnelLatencyMilliseconds),
-                        TunnelLatencyError = measuredTunnel.TunnelLatencyError,
-                        HealthCheckedAt = measuredTunnel.HealthCheckedAt,
-                    };
-                    latency = PositiveLatency(measuredTunnel.TunnelLatencyMilliseconds) ?? latency ?? storedLatency;
-                    latencyError = latency is not null ? null : (measuredTunnel.TunnelLatencyError is null ? null :
-                        Copy("Не удалось измерить HTTPS-отклик через выбранный маршрут.", "Could not measure the HTTPS response through the selected route."));
-                    if (latency is not null) StoreHomeMeasuredValues(routeTag, latency, null);
-                    UpdateHomeGlobePresentation();
-                }
+                var response = await _tunnelClient.MeasureTunnelLatencyAsync(cancellation.Token);
+                if (MatchesConnection(response))
+                    latency = PositiveLatency(response.TunnelLatencyMilliseconds);
             }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException)
-            {
-                latencyError = Copy("Не удалось измерить HTTPS-отклик через выбранный маршрут.", "Could not measure the HTTPS response through the selected route.");
-            }
-            var result = await HomeConnectionProbe.MeasureSpeedAsync(
-                routeTag, _sessionToken, measureSpeed: true, Apply, cancellation.Token);
-            if (!cancellation.IsCancellationRequested && _vpnSnapshot.RouteTag == routeTag && IsVpnDisplayConnected())
-            {
-                latency = PositiveLatency(latency) ?? storedLatency;
-                if (latency is not null) latencyError = null;
-                _homeLiveProbe = result with
-                {
-                    LatencyMilliseconds = latency,
-                    Error = latencyError ?? result.Error,
-                    BytesPerSecond = result.BytesPerSecond ?? previousSpeed,
-                };
-                StoreHomeMeasuredValues(routeTag, latency, _homeLiveProbe.BytesPerSecond);
-            }
+            catch (Exception error) when (IsTunnelTransportError(error)) { }
+
+            if (!OwnsProbe()) return;
+            _homeLatencyInFlight = false;
+            _homeLatency = latency;
+            _homeLatencyError = latency is null ? failure : null;
+            if (latency is not null)
+                StoreRouteMetric(context.Key, new(routeTag, latency, null, null), sequence);
+            UpdateHomeGlobePresentation();
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException)
+
+        async Task MeasureSpeedAsync()
         {
-            if (!cancellation.IsCancellationRequested && _vpnSnapshot.RouteTag == routeTag && _homeLiveProbe is { } sample)
-                _homeLiveProbe = sample with { Stage = "error", Error = Copy("Не удалось измерить подключение. Повторите замер.", "Could not measure the connection. Retry.") };
+            var failure = Copy("недоступна", "unavailable");
+            long? speed = null;
+            try
+            {
+                var response = await _tunnelClient.MeasureTunnelSpeedAsync(token!, cancellation.Token);
+                if (MatchesConnection(response))
+                    speed = PositiveLatency(response.ProbeResults?.SingleOrDefault(sample => sample.RouteTag == routeTag)?.BytesPerSecond);
+            }
+            catch (Exception error) when (IsTunnelTransportError(error)) { }
+
+            if (!OwnsProbe()) return;
+            _homeSpeedInFlight = false;
+            _homeSpeed = speed;
+            _homeSpeedError = speed is null ? failure : null;
+            if (speed is not null)
+                StoreRouteMetric(context.Key, new(routeTag, null, speed, null), sequence);
+            UpdateHomeGlobePresentation();
+        }
+
+        try
+        {
+            // Download traffic would measure queueing caused by our own speed test.
+            if (measureLatency) await MeasureResponseAsync();
+            if (measureSpeed && OwnsProbe()) await MeasureSpeedAsync();
         }
         finally
         {
-            _homeProbeUpdatedAt = DateTimeOffset.UtcNow;
-            if (ReferenceEquals(_homeProbeCancellation, cancellation)) _homeProbeCancellation = null;
-            UpdateHomeGlobePresentation();
+            if (ReferenceEquals(_homeProbeCancellation, cancellation))
+            {
+                _homeProbeCancellation = null;
+                _homeLatencyInFlight = _homeSpeedInFlight = false;
+                UpdateHomeGlobePresentation();
+            }
         }
     }
 
-    private void StoreHomeMeasuredValues(string routeTag, long? latencyMilliseconds, long? bytesPerSecond)
+    private void StoreRouteMetric(WindowsRouteMetricKey key, WindowsRouteProbeResult sample, long sequence)
     {
-        var existing = _homeLastMeasuredByRoute.GetValueOrDefault(routeTag);
-        var latency = latencyMilliseconds is { } latencyValue && latencyValue > 0
-            ? latencyValue : existing?.LatencyMilliseconds;
-        var speed = bytesPerSecond is { } speedValue && speedValue > 0
-            ? speedValue : existing?.BytesPerSecond;
-        if (latency is null && speed is null) return;
-        _homeLastMeasuredByRoute[routeTag] = new WindowsRouteProbeResult(routeTag, latency, speed, null, "complete");
+        var now = DateTimeOffset.UtcNow;
+        _routeMetricCache.Store(key, sample, sequence, now);
+        if (key.Configuration != RouteMetricConfiguration() || _routeMetricCache.Read(key, now) is not { } stored)
+            return;
+        _routeProbeResults = new Dictionary<string, WindowsRouteProbeResult>(_routeProbeResults, StringComparer.Ordinal)
+        {
+            [key.RouteTag] = stored
+        };
     }
 
     private Control BuildHomePage()
     {
-        if (OperatingSystem.IsWindows() && !_homeMapInitializationAllowed)
+        if (!_homeMapInitializationAllowed)
             return BuildMapLoadingView();
 
         var map = _routeGlobe ??= CreateRouteGlobe();
@@ -229,8 +281,14 @@ public partial class MainWindow
 
         ConfigureHomeMap(map);
         _homeMapPanel = map;
-        if (OperatingSystem.IsLinux() && _linuxHomeActions is not null)
+        if (_linuxHomeActions?.Parent is Grid linuxHome)
         {
+            if (!linuxHome.Children.Contains(map))
+            {
+                if (map.Parent is Panel oldHost)
+                    oldHost.Children.Remove(map);
+                linuxHome.Children.Add(map);
+            }
             RefreshLinuxHomeActions(map);
             return;
         }
@@ -304,8 +362,7 @@ public partial class MainWindow
     private Control BuildMapPanel()
     {
         var layout = new Grid();
-        if ((!OperatingSystem.IsWindows() || _homeMapInitializationAllowed) &&
-            _activeShellContentDialog is null)
+        if (_homeMapInitializationAllowed && _activeShellContentDialog is null)
         {
             var map = _routeGlobe ??= CreateRouteGlobe();
             var availableLocations = _routes
@@ -371,6 +428,7 @@ public partial class MainWindow
         {
             "EU" when displayedRoute?.Protocol == "LTE" => "lte • белые списки",
             "RU-DE" => Copy("lte · белые списки", "lte · allowlist"),
+            "LOCAL" => Copy("запрет", "zapret"),
             "AUTO" or null => Copy("автоподбор", "auto-select"),
             _ => RouteCountryName(displayedRoute!),
         };
@@ -453,7 +511,8 @@ public partial class MainWindow
             "TROJAN" => "./trojan",
             "HYSTERIA2" => "./hysteria",
             "TUIC" => "./tuic",
-            "AWG31" => "./amnezia3.1",
+            "AWG15" => "./amnezia1.5",
+        "AWG31" => "./amnezia3.1",
             _ when !string.IsNullOrWhiteSpace(route.Protocol) => "./" + route.Protocol.ToLowerInvariant(),
             _ => route.ProtocolName ?? Copy("Автоматически", "Automatic"),
         };
@@ -505,6 +564,8 @@ public partial class MainWindow
         "TROJAN" => "./trojan+ws",
         "HYSTERIA2" => "./hysteria2",
         "TUIC" => "./tuic",
+        "ANYTLS" => "./anytls",
+        "AWG15" => "./amnezia1.5",
         "AWG31" => "./amnezia3.1",
         "LTE" => "./lte",
         "CHAIN" => "./lte ru+de",
@@ -561,6 +622,12 @@ public partial class MainWindow
         map.TabChanged += OnMapTabChanged;
         map.RouteSelected += OnMapRouteSelected;
         map.SubscriptionRefreshRequested += () => _ = RefreshSignedInAccountAsync();
+        map.LocalStrategiesRequested += () => _ = ShowLocalStrategiesAsync();
+        map.LocalStrategiesStartRequested += () => _ = StartWebLocalMeasurementAsync();
+        map.LocalStrategiesCancelRequested += () => _ = CancelWebLocalMeasurementAsync();
+        map.LocalStrategiesSelectRequested += SelectLocalStrategyFromModal;
+        map.LocalStrategiesApplyRequested += id => _ = ApplyLocalStrategyFromModalAsync(id);
+        map.LocalStrategiesCloseRequested += OnLocalStrategiesModalClosed;
         map.CountryProbeRequested += HandleCountryProbeRequested;
         map.CheckUpdatesRequested += () => _ = ShowUpdateDialogAsync();
         map.SettingToggled += (key, enabled) => HandleSettingToggledFromWeb(key, enabled);
@@ -706,11 +773,13 @@ public partial class MainWindow
         UpdateHomeGlobePresentation();
     }
 
-    private void OnMapRouteSelected(string routeKey)
+    internal static WindowsRoute? ResolveMapRoute(IReadOnlyList<WindowsRoute> routes, string routeKey)
     {
-        var route = _routes.FirstOrDefault(r => string.Equals(r.Id, routeKey, StringComparison.OrdinalIgnoreCase))
-                 ?? _routes.FirstOrDefault(r => string.Equals(r.Tag, routeKey, StringComparison.OrdinalIgnoreCase))
-                 ?? _routes.FirstOrDefault(r => string.Equals(r.CountryCode, routeKey, StringComparison.OrdinalIgnoreCase));
+        var route = routes.FirstOrDefault(r => string.Equals(r.Id, routeKey, StringComparison.OrdinalIgnoreCase))
+                 ?? routes.FirstOrDefault(r => string.Equals(r.Tag, routeKey, StringComparison.OrdinalIgnoreCase))
+                 ?? routes.FirstOrDefault(r => string.Equals(r.CountryCode, routeKey, StringComparison.OrdinalIgnoreCase));
+        if (route is null && string.Equals(routeKey, "ru-de", StringComparison.OrdinalIgnoreCase))
+            route = routes.FirstOrDefault(r => r.Protocol == "LTE" || r.Id == DeyttConnect.Protocol.CdnLteProfile.RouteTag);
         if (route is null && routeKey.Contains('-'))
         {
             var parts = routeKey.Split('-');
@@ -718,10 +787,16 @@ public partial class MainWindow
             var proto = parts[1].ToUpperInvariant();
             if (proto == "HY2") proto = "HYSTERIA2";
             if (proto == "AWG") proto = "AWG31";
-            route = _routes.FirstOrDefault(r => string.Equals(r.CountryCode, cc, StringComparison.OrdinalIgnoreCase) &&
-                                                (r.Protocol.Contains(proto, StringComparison.OrdinalIgnoreCase) ||
-                                                 r.ProtocolName.Contains(proto, StringComparison.OrdinalIgnoreCase)));
+            route = routes.FirstOrDefault(r => string.Equals(r.CountryCode, cc, StringComparison.OrdinalIgnoreCase) &&
+                                               (r.Protocol.Contains(proto, StringComparison.OrdinalIgnoreCase) ||
+                                                r.ProtocolName.Contains(proto, StringComparison.OrdinalIgnoreCase)));
         }
+        return route;
+    }
+
+    private void OnMapRouteSelected(string routeKey)
+    {
+        var route = ResolveMapRoute(_routes, routeKey);
         if (route is not null)
         {
             SelectRoute(route.Id);
@@ -777,17 +852,22 @@ public partial class MainWindow
             ? Copy("автоподбор", "auto-select")
             : displayedRoute?.CountryCode switch
             {
-                "EU" when displayedRoute?.Protocol == "LTE" => "lte • белые списки",
+                "EU" when displayedRoute?.Protocol == "LTE" => Copy("lte · белые списки", "lte · allowlist"),
                 "RU-DE" => Copy("lte · белые списки", "lte · allowlist"),
+                "LOCAL" => Copy("запрет", "zapret"),
                 "AUTO" or null => Copy("автоподбор", "auto-select"),
                 _ => RouteCountryName(displayedRoute!).ToLowerInvariant(),
             };
-        var protocol = displayedRoute?.CountryCode is null or "AUTO" ? "" : ProtocolDescriptor(displayedRoute).ToLowerInvariant();
+        var protocol = displayedRoute?.CountryCode is null or "AUTO" ? ""
+            : displayedRoute?.Protocol == "LOCAL" ? "./zapret"
+            : ProtocolDescriptor(displayedRoute).ToLowerInvariant();
         var city = displayedRoute?.CountryCode is null or "AUTO"
             ? connected ? Copy("уточняем выбранный выход…", "confirming the selected exit…")
                 : connecting || routeProbeActive ? Copy("выбираем выход…", "selecting an exit…")
                 : Copy("auto-select", "auto-select")
-            : displayedRoute?.Protocol == "AWG31" && !string.IsNullOrWhiteSpace(displayedRoute.ProfileName)
+            : displayedRoute?.Protocol == "LOCAL"
+                ? Copy("локальный обход dpi · без смены ip", "local dpi bypass · keeps ip")
+                : displayedRoute is not null && IsAwgProtocol(displayedRoute.Protocol) && !string.IsNullOrWhiteSpace(displayedRoute.ProfileName)
                 ? destination.Name
                 : automatic ? Copy($"{destination.Name} · {RouteCountryName(displayedRoute!)}", $"{destination.Name} · {RouteCountryName(displayedRoute!)}").ToLowerInvariant()
                 : destination.Name.ToLowerInvariant();
@@ -816,6 +896,8 @@ public partial class MainWindow
                         ? Copy("проверьте маршрут и повторите подключение", "check the route and retry")
                         : LocalizeHomeDiagnostic(_vpnSnapshot.Detail)
                     : Copy("проверьте службу vpn в настройках", "check the vpn service in settings")
+                : _vpnSnapshot is { State: "degraded", RouteTag: LocalBypass.RouteId }
+                    ? LocalizeHomeDiagnostic(_vpnSnapshot.Detail)
                 : healthUnknown
                     ? Copy("туннель включён, выполняется проверка трафика", "the tunnel is on while traffic is being checked")
                     : !connected && _sessionToken is null
@@ -831,7 +913,9 @@ public partial class MainWindow
                 : canCancel
                     ? CopyExact("отменить подключение", "cancel connection")
                 : tunnelActive
-                    ? CopyExact("подключено", "connected")
+                    ? connected
+                        ? CopyExact("подключено", "connected")
+                        : CopyExact("проверяем…", "checking…")
                         : connecting || _vpnActionInProgress
                             ? CopyExact("подключаемся…", "connecting…")
                             : routeProbeActive
@@ -857,41 +941,25 @@ public partial class MainWindow
         var actionEnabled = !restoring && (!stopping && (!connecting && !_vpnActionInProgress && !routeProbeActive || canCancel) || healthUnknown || tunnelActive);
         if (failed && action is "home-connect") actionEnabled = true;
 
-        var probe = displayedRoute is null ? null : _routeProbeResults.GetValueOrDefault(displayedRoute.Tag);
-        var displayedTag = displayedRoute?.Tag;
-        var liveMeasurement = connected && _homeLiveProbe is not null &&
-            (_homeLiveProbe.RouteTag == displayedTag || _homeLiveProbe.RouteTag == _vpnSnapshot.RouteTag);
-        if (liveMeasurement)
-        {
-            probe = _homeLiveProbe! with
-            {
-                LatencyMilliseconds = _homeLiveProbe.Stage == "latency"
-                    ? PositiveLatency(_homeLiveProbe.LatencyMilliseconds) : PositiveLatency(_vpnSnapshot.TunnelLatencyMilliseconds) ?? PositiveLatency(_homeLiveProbe.LatencyMilliseconds),
-                Error = _vpnSnapshot.TunnelLatencyError is null || PositiveLatency(_vpnSnapshot.TunnelLatencyMilliseconds) is not null || PositiveLatency(_homeLiveProbe.LatencyMilliseconds) is not null ? _homeLiveProbe.Error :
-                    Copy("Не удалось измерить HTTPS-отклик через выбранный маршрут.", "Could not measure the HTTPS response through the selected route."),
-            };
-        }
-        else if (!connected)
-        {
-            _homeLiveProbe = null;
-        }
-        // Данные, измеренные ранее на этом маршруте, остаются видимыми до перезамера:
-        // ни дисконнект, ни смена сессии не превращают их в прочерк.
-        if (probe is null || PositiveLatency(probe.LatencyMilliseconds) is null && probe.BytesPerSecond is not > 0)
-        {
-            var lastMeasured = (displayedTag is null ? null : _homeLastMeasuredByRoute.GetValueOrDefault(displayedTag))
-                ?? (_vpnSnapshot.RouteTag is null ? null : _homeLastMeasuredByRoute.GetValueOrDefault(_vpnSnapshot.RouteTag));
-            if (lastMeasured is not null)
-                probe = lastMeasured;
-        }
+        var liveMetrics = connected && !_qaFixture && displayedRoute?.Id != LocalBypass.RouteId;
+        var awaitingRoute = liveMetrics && automatic && _vpnSnapshot.ActiveRouteTag is null;
+        var probe = liveMetrics ? null : CachedRouteMetric(displayedRoute?.Tag);
+        var liveMeasurement = _homeProbeContext is { } context && context == CurrentHomeProbeContext() &&
+            context.Key.RouteTag == displayedRoute?.Tag;
+        var latencyInFlight = liveMeasurement && _homeLatencyInFlight;
+        var speedInFlight = liveMeasurement && _homeSpeedInFlight;
+        var latencyError = liveMeasurement ? _homeLatencyError : null;
+        var speedError = liveMeasurement ? _homeSpeedError : null;
         var probeQuality = displayedRoute is null ? RouteQualityGrade.Unrated : CountryRouteQuality(
             _routes.Where(route => string.Equals(route.CountryCode, displayedRoute.CountryCode,
                 StringComparison.OrdinalIgnoreCase)).ToArray()).Grades.GetValueOrDefault(displayedRoute.Tag);
-        var latencyText = PositiveLatency(probe?.LatencyMilliseconds) is { } latency
-            ? latency.ToString(UiCulture) : probe?.Stage is "latency" or "retry" ? "…" : null;
-        var speedBytes = probe?.BytesPerSecond;
+        var latencyValue = liveMeasurement ? _homeLatency : PositiveLatency(probe?.LatencyMilliseconds);
+        var latencyText = latencyValue is { } latency ? latency.ToString(UiCulture)
+            : latencyInFlight || awaitingRoute || probe?.Stage is "latency" or "retry" ? "…" : null;
+        var speedBytes = liveMeasurement ? _homeSpeed : probe?.BytesPerSecond;
         var speedText = speedBytes is > 0
-            ? (speedBytes.Value * 8d / 1_000_000d).ToString("0.#", UiCulture) : probe?.Stage is "waiting_speed" or "download" ? "…" : null;
+            ? (speedBytes.Value * 8d / 1_000_000d).ToString("0.#", UiCulture)
+            : speedInFlight || awaitingRoute || probe?.Stage is "waiting_speed" or "download" ? "…" : null;
         var tone = probeQuality switch
         {
             RouteQualityGrade.Good => "good",
@@ -903,17 +971,29 @@ public partial class MainWindow
         var countryCode = destination.Code is "NL" or "DE" or "RU" or "FI" or "IT" ? destination.Code : "";
           var actionTone = connected ? "connected" : failed ? "error" :
               connecting || stopping || _vpnActionInProgress || routeProbeActive ? "connecting" : "idle";
-          return new HomePresentationSnapshot(status, statusTone, message, country, city, protocol,
+          var isZapretRoute = displayedRoute?.Protocol == "LOCAL" || _selectedRoute == DeyttConnect.Protocol.LocalBypass.RouteId;
+        var measurementNote = isZapretRoute
+            ? Copy($"стратегия: {_localStrategy}", $"strategy: {_localStrategy}")
+            : latencyError ?? speedError ?? (measured ? Copy("последний замер маршрута", "last route measurement") : null);
+        if (!isZapretRoute && displayedRoute?.Tag is { } metricRouteTag &&
+            _routeMetricCache.HasStaleValue(new(metricRouteTag, RouteMetricConfiguration()), DateTimeOffset.UtcNow))
+            measurementNote = Copy("значение устарело", "value is stale");
+        var measurementEnabled = isZapretRoute
+            ? !_vpnActionInProgress && _localMeasurement is null
+            : connected && CurrentHomeProbeContext() is { } current &&
+                current.Key.Configuration == _homeConnectionConfiguration &&
+                _homeProbeCancellation is null && !_routeProbeInProgress && !_vpnActionInProgress;
+        var measurementActionLabel = isZapretRoute
+            ? Copy("подобрать стратегию", "pick strategy")
+            : Copy("обновить замер", "refresh measurement");
+        return new HomePresentationSnapshot(status, statusTone, message, country, city, protocol,
               countryCode, actionLabel, action, actionEnabled, actionTone,
-            latencyText, tone, speedText, tone,
-            probe?.Error ?? (liveMeasurement
-                ? probe?.Stage is "waiting_speed" or "download" ? Copy("измеряем скорость подключения…", "measuring connection speed…")
-                    : probe?.Stage is "latency" ? Copy("проверяем HTTPS через VPN…", "checking HTTPS through the VPN…")
-                    : Copy("HTTPS-отклик через VPN", "HTTPS response through VPN")
-                : measured ? Copy("последний замер маршрута", "last route measurement") : Copy("запустите замер подключения", "measure the connection")),
-            _homeProbeCancellation is null && !_routeProbeInProgress && !_vpnActionInProgress && (!tunnelActive || connected),
-            Copy("обновить замер", "refresh measurement"),
-            connected ? (_vpnSnapshot.ConnectedAt ?? _vpnSnapshot.HealthCheckedAt)?.ToUnixTimeMilliseconds() : null);
+            latencyText, latencyError is null ? tone : "warn", speedText, speedError is null ? tone : "warn",
+            measurementNote,
+            measurementEnabled,
+            measurementActionLabel,
+            connected ? (_vpnSnapshot.ConnectedAt ?? _vpnSnapshot.HealthCheckedAt)?.ToUnixTimeMilliseconds() : null,
+            latencyError, speedError);
 
         static string startingTone(bool isConnecting, bool isProbing, bool isUnknown) =>
             isConnecting || isProbing || isUnknown ? "warn" : "normal";
@@ -970,6 +1050,7 @@ public partial class MainWindow
 
     private void UpdateHomeGlobePresentation()
     {
+        if (_homeProbeContext is not null && _homeProbeContext != CurrentHomeProbeContext()) ResetHomeProbe();
         var map = _routeGlobe;
         if (map is null)
             return;
@@ -1114,7 +1195,6 @@ public partial class MainWindow
             WindowsUpdateClient.GetInstalledVersion()?.ToString(3) ?? "—",
             splitPayload
         );
-        EnsureInitialNetherlandsRouteProbe();
     }
 
     private async Task BrowseSplitTunnelExeFromWebAsync()
@@ -1225,8 +1305,10 @@ public partial class MainWindow
         switch (action)
         {
             case "home-connect":
-            case "home-disconnect":
                 HandleHomePrimaryAction();
+                break;
+            case "home-disconnect":
+                HandleHomePrimaryAction(disconnectOnly: true);
                 break;
             case "home-cancel":
                 _ = CancelVpnConnectionAsync();
@@ -1239,25 +1321,21 @@ public partial class MainWindow
                 break;
             case "home-settings":
                 ShowTab(MainTab.Settings);
+                if (!_vpnServiceAvailable && !_qaFixture && !_disableNativeMapInitialization &&
+                    OperatingSystem.IsWindows() &&
+                    File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "Install-VpnService.ps1")))
+                    _ = InstallVpnServiceAsync();
                 break;
             case "home-measure":
-                if (IsVpnDisplayConnected()) RefreshHomeConnectionMeasurement(true);
-                else if (_routes.FirstOrDefault(route => route.Id == _selectedRoute) is { Id: not "auto" } route &&
-                         route.Tag != DeyttConnect.Protocol.CdnLteProfile.RouteTag)
-                    _ = ProbeRoutesAsync([route.Tag]);
-                else
-                {
-                    var candidateTags = _routes.Where(r => r.Id != "auto").Take(5).Select(r => r.Tag).ToArray();
-                    if (candidateTags.Length > 0)
-                        _ = ProbeRoutesAsync(candidateTags);
-                    else
-                        ShowTab(MainTab.Routes);
-                }
+                if (_selectedRoute == DeyttConnect.Protocol.LocalBypass.RouteId)
+                    _ = ShowLocalStrategiesAsync();
+                else if (IsVpnDisplayConnected())
+                    RefreshHomeConnectionMeasurement(true);
                 break;
         }
     }
 
-    private void HandleHomePrimaryAction()
+    private void HandleHomePrimaryAction(bool disconnectOnly = false)
     {
         if (_quitInProgress || _exitAuthorized) return;
         var restoring = !_sessionRestoreComplete && !_qaFixture;
@@ -1281,40 +1359,78 @@ public partial class MainWindow
         }
         if (_vpnActionInProgress || _vpnCancelInProgress)
             return;
-        if (!tunnelActive && !_sessionRestoreComplete)
+        if (disconnectOnly || tunnelActive)
+        {
+            _ = ToggleVpnAsync(disconnectOnly: true);
             return;
-        if (!tunnelActive && _sessionToken is null)
+        }
+        if (_sessionToken is null)
             ShowSignInDialog();
-        else if (!tunnelActive && (_keysSnapshot?.HappAvailable != true || string.IsNullOrWhiteSpace(_keysSnapshot.ProfileJson)))
+        else if (_keysSnapshot?.HappAvailable != true || string.IsNullOrWhiteSpace(_keysSnapshot.ProfileJson))
             ShowTab(MainTab.Profile);
-        else if (!tunnelActive && !_vpnServiceAvailable)
+        else if (!_vpnServiceAvailable)
             ShowTab(MainTab.Settings);
         else
             _ = ToggleVpnAsync();
     }
 
-    private string LocalizeHomeDiagnostic(string detail) => _language == "en"
-        ? detail.Replace("Причина завершения ядра не получена.", "The VPN engine exited without a reported reason.", StringComparison.Ordinal)
+    internal static string LocalizeDiagnosticText(string detail, bool english) => !english
+        ? detail
+        : detail
+            .Replace("Причина завершения ядра не получена.", "The VPN engine exited without a reported reason.", StringComparison.Ordinal)
             .Replace("Код завершения:", "Exit code:", StringComparison.Ordinal)
             .Replace("Ядро:", "Engine:", StringComparison.Ordinal)
-        : detail;
+            .Replace("запрет · без смены ip", "zapret · keeps ip", StringComparison.Ordinal)
+            .Replace("запуск запрета", "starting zapret", StringComparison.Ordinal)
+            .Replace("замер стратегий", "measuring zapret strategies", StringComparison.Ordinal)
+            .Replace("останавливаем замер", "stopping measurement", StringComparison.Ordinal)
+            .Replace("замер завершён · отключено", "measurement finished · disconnected", StringComparison.Ordinal)
+            .Replace("замер отменён · отключено", "measurement cancelled · disconnected", StringComparison.Ordinal)
+            .Replace("обнаружен сторонний zapret. остановите его и повторите подключение", "external zapret is running. stop it and try again", StringComparison.Ordinal)
+            .Replace("движок запрета остановился. подключение выключено", "zapret engine stopped. connection closed", StringComparison.Ordinal)
+            .Replace("не удалось запустить winws2", "could not start winws2", StringComparison.Ordinal)
+            .Replace("не удалось подтвердить остановку winws2 и его процессов", "could not confirm winws2 and its child processes stopped", StringComparison.Ordinal)
+            .Replace("winws2 завершился:", "winws2 exited with code:", StringComparison.Ordinal)
+            .Replace("winws2 завершился (", "winws2 exited (", StringComparison.Ordinal)
+            .Replace("проверьте WinDivert и права службы", "check WinDivert driver and service permissions", StringComparison.Ordinal)
+            .Replace("не найдены стратегии запрета", "zapret strategy bundle is missing", StringComparison.Ordinal)
+            .Replace("запрет доступен на windows и android", "zapret is available on windows and android", StringComparison.Ordinal)
+            .Replace("нужна действующая подписка", "active subscription required", StringComparison.Ordinal)
+            .Replace("VPN выключен", "VPN disconnected", StringComparison.Ordinal)
+            .Replace("Подготовка VPN…", "Preparing VPN…", StringComparison.Ordinal)
+            .Replace("Запускаем туннель…", "Starting tunnel…", StringComparison.Ordinal)
+            .Replace("Проверяем маршрут через VPN…", "Checking VPN route…", StringComparison.Ordinal)
+            .Replace("VPN подключён; HTTPS проверен через TUN.", "VPN connected; HTTPS verified through TUN.", StringComparison.Ordinal)
+            .Replace("Не удалось разрешить адрес VPN-сервера до запуска TUN. Проверьте DNS сети и повторите.", "Could not resolve the VPN server address before starting TUN. Check network DNS and try again.", StringComparison.Ordinal)
+            .Replace("Не удалось разрешить адрес узла AmneziaWG. Проверьте соединение и повторите.", "Could not resolve the AmneziaWG endpoint. Check connection and try again.", StringComparison.Ordinal)
+            .Replace("Не найдено ядро VPN. Переустановите приложение.", "VPN engine binary is missing. Reinstall the app.", StringComparison.Ordinal)
+            .Replace("Не удалось запустить VPN-службу.", "Could not start the VPN service.", StringComparison.Ordinal);
+
+    private string LocalizeHomeDiagnostic(string detail) => LocalizeDiagnosticText(detail, _language == "en");
 
     private Control BuildHomeRouteDiagnostic(string? routeTag)
     {
-        var result = routeTag is not null ? _routeProbeResults.GetValueOrDefault(routeTag) : null;
-        var latency = PositiveLatency(result?.LatencyMilliseconds) is { } ping ? $"{ping} {Copy("мс", "ms")}" : Copy("не измерено", "not measured");
-        var speed = result?.BytesPerSecond is { } bytesPerSecond && bytesPerSecond > 0
-            ? (bytesPerSecond * 8d / 1_000_000d).ToString("0.#", UiCulture) + " " + LocalizedSpeedUnit(_language)
-            : Copy("не измерено", "not measured");
-        var routeProbeActive = routeTag is not null && _activeRouteProbeTags.Contains(routeTag) &&
-            result?.Stage is "latency" or "retry" or "waiting_speed" or "download";
+        var result = IsVpnDisplayConnected() && !_qaFixture ? null : CachedRouteMetric(routeTag);
+        var live = _homeProbeContext is { } context && context == CurrentHomeProbeContext() && context.Key.RouteTag == routeTag;
+        var latencyPending = live && _homeLatencyInFlight ||
+            routeTag is not null && _activeRouteProbeTags.Contains(routeTag) && result?.Stage is "latency" or "retry";
+        var speedPending = live && _homeSpeedInFlight ||
+            routeTag is not null && _activeRouteProbeTags.Contains(routeTag) && result?.Stage is "waiting_speed" or "download";
+        var latencyValue = live ? _homeLatency : PositiveLatency(result?.LatencyMilliseconds);
+        var latency = latencyValue is { } ping
+            ? $"{ping} {Copy("мс", "ms")}"
+            : latencyPending ? "—" : (live ? _homeLatencyError : null) ?? Copy("не измерено", "not measured");
+        var throughput = live ? _homeSpeed : result?.BytesPerSecond;
+        var speed = throughput is > 0
+            ? (throughput.Value * 8d / 1_000_000d).ToString("0.#", UiCulture) + " " + LocalizedSpeedUnit(_language)
+            : speedPending ? "—" : (live ? _homeSpeedError : null) ?? Copy("не измерено", "not measured");
         var measurements = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,*"),
             ColumnSpacing = 16,
         };
         var latencyMeasurement = HomeMeasurement(Copy("ОТКЛИК", "RESPONSE"), latency,
-            routeProbeActive && result?.LatencyMilliseconds is null);
+            latencyPending);
         var latencyHelpText = Copy(
             "Время до первого ответа по HTTPS через выбранный маршрут. Это не ICMP-пинг.",
             "Time to the first HTTPS response through the selected route. This is not an ICMP ping.");
@@ -1323,7 +1439,7 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(latencyMeasurementLabel, latencyHelpText);
         measurements.Children.Add(latencyMeasurement);
         var speedMeasurement = HomeMeasurement(Copy("СКОРОСТЬ", "SPEED"), speed,
-            routeProbeActive && result?.BytesPerSecond is not > 0);
+            speedPending);
         Grid.SetColumn(speedMeasurement, 1);
         measurements.Children.Add(speedMeasurement);
 

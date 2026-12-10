@@ -2,6 +2,19 @@
 
 ## Local DPI bypass
 
+- Flowseal zapret-discord-youtube, bol-van and Flowseal, revision
+  `7ae24b4cb97b25bdeea8ddd20c5abeae1dab0dda`:
+  https://github.com/Flowseal/zapret-discord-youtube . MIT license and original
+  strategies are retained under `third_party/flowseal`. The Windows integration
+  executes only winws2, never service.bat or the upstream process-killing tester.
+  The embedded winws2 identifies source commit
+  `038c97e5819df10f8e8c22a2f1fffe57f2f7379b` of bol-van/zapret2 (MIT).
+  WinDivert 2.2.2 by Basil/basil00 is dynamically linked under LGPL-3.0;
+  Cygwin 3.4.10 by the Cygwin contributors is under LGPL-3.0-or-later with
+  its linking exception. Complete notices are in `licenses/local-bypass`.
+  Corresponding source archives accompany local packages in `sources/`.
+  Compatible modified libraries may be substituted; Windows driver signing
+  requirements still apply.
 - ByeDPI, hufrea, revision `e2684772fbda45f2ff4fc220922a010370534216`:
   https://github.com/hufrea/byedpi . MIT license, sources and build instructions
   are retained under `third_party/byedpi`; Android native build script is

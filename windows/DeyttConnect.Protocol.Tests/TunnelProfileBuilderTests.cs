@@ -8,6 +8,30 @@ public sealed class TunnelProfileBuilderTests
 {
     private const string AutoTag = "🌍 автоподбор";
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnyTlsCanBeSelectedManuallyOrThroughEuropeanAutoRoute(bool automatic)
+    {
+        const string tag = "route:IT:ANYTLS";
+        var profile = JsonNode.Parse(Profile(tag))!.AsObject();
+        var outbound = profile["outbounds"]![1]!.AsObject();
+        outbound["type"] = "anytls";
+        outbound["server"] = "edge.example.invalid";
+        outbound["server_port"] = 443;
+        outbound["password"] = "test-only";
+        outbound["tls"] = new JsonObject { ["enabled"] = true };
+
+        var selected = automatic ? AutoTag : tag;
+        var runtime = JsonNode.Parse(TunnelProfileBuilder.Build(profile.ToJsonString(), selected))!;
+        Assert.Equal(selected, runtime["route"]!["final"]!.GetValue<string>());
+        var routes = runtime["outbounds"]!.AsArray();
+        Assert.Contains(routes, item => item?["tag"]?.GetValue<string>() == tag &&
+                                      item["type"]!.GetValue<string>() == "anytls");
+        if (automatic)
+            Assert.Equal(tag, Assert.Single(routes.Single(item => item?["tag"]?.GetValue<string>() == AutoTag)!["outbounds"]!.AsArray())!.GetValue<string>());
+    }
+
     [Fact]
     public async Task CanStopAndReconnectWhileConnectionDnsIsPending()
     {
@@ -73,6 +97,24 @@ public sealed class TunnelProfileBuilderTests
     {
         var runtime = JsonNode.Parse(TunnelProfileBuilder.Build(Profile("route:RU:VLESS"), "route:RU:VLESS"))!;
         Assert.Equal("route:RU:VLESS", runtime["route"]!["final"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("route:NL:VLESS")]
+    [InlineData(AutoTag)]
+    public void ConnectedMeasurementsUseTheSelectedOutboundEvenInVpnOnlyMode(string selected)
+    {
+        var runtime = TunnelProfileBuilder.Build(Profile("route:NL:VLESS"), selected, splitTunnelMode: "vpn_only");
+        var endpoint = new ProbeRouteEndpoint(selected, "connected-probe", 18700, "probe", "test-password", null);
+        var profile = JsonNode.Parse(TunnelProfileBuilder.AddConnectedProbe(runtime, endpoint, selected))!;
+        var inbounds = profile["inbounds"]!.AsArray();
+        Assert.Equal("tun", inbounds[0]!["type"]!.GetValue<string>());
+        Assert.Equal("127.0.0.1", inbounds[1]!["listen"]!.GetValue<string>());
+        Assert.Equal(endpoint.Password, inbounds[1]!["users"]![0]!["password"]!.GetValue<string>());
+        var rules = profile["route"]!["rules"]!.AsArray();
+        Assert.Equal(endpoint.InboundTag, rules[0]!["inbound"]![0]!.GetValue<string>());
+        Assert.Equal(selected, rules[0]!["outbound"]!.GetValue<string>());
+        Assert.Equal("direct", profile["route"]!["final"]!.GetValue<string>());
     }
     [Theory]
     [InlineData(true, "trace")]
@@ -441,7 +483,12 @@ public sealed class TunnelProfileBuilderTests
         Assert.Contains("fdfe:dcba:9876::1/126", addresses);
 
         Assert.Equal("mixed", tun["stack"]!.GetValue<string>());
-        Assert.True(tun["strict_route"]!.GetValue<bool>());
+        Assert.Equal(OperatingSystem.IsWindows(), tun["strict_route"]!.GetValue<bool>());
+        if (OperatingSystem.IsLinux())
+        {
+            var exclusions = tun["route_exclude_address"]!.AsArray().Select(node => node!.GetValue<string>());
+            Assert.Equal(new[] { "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16" }, exclusions);
+        }
 
         var dns = runtime["dns"]!.AsObject();
         Assert.Equal("ipv4_only", dns["strategy"]!.GetValue<string>());

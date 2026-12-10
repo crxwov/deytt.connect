@@ -36,9 +36,9 @@ service, VPN engine, and `Assets/route-map/index.html`.
 
 ```powershell
 .\Build-Msi.ps1 `
-  -ProductVersion 0.8.40 `
+  -ProductVersion 0.11.197 `
   -PackageStageDir C:\path\to\windows-x64-package `
-  -BuildRoot D:\build\deytt-connect
+  -BuildRoot E:\projects\deytt\build\connect-win
 ```
 
 The build downloads the official Microsoft WebView2 bootstrapper, checks its
@@ -58,3 +58,7 @@ UpgradeCode and blocks downgrades.
 All six custom wizard dialogs share a 224-dialog-unit navy-to-teal gradient panel and
 the single-line `./connect` wordmark. The panel contains no globe or decorative image.
 Text, buttons, checkboxes, and progress indicators use native MSI controls.
+
+For portable ZIP packaging (`package-windows-portable.ps1`), bundled Flowseal/Zapret2
+local bypass assets (`local-bypass/`), and Linux x86_64 `.deb`/`.rpm`/`.pkg.tar.zst`
+packaging (`Build-LinuxPackages.ps1`), see [`docs/release-security.md`](../../docs/release-security.md).

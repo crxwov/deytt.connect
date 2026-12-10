@@ -17,6 +17,7 @@ internal sealed class ProtocolLogo(string protocol) : Control
     private static readonly Color TrojanColor = Color.Parse("#74D8E8");
     private static readonly Lazy<Geometry> VlessGeometry = new(() => LoadProtocolGeometry("vless-star-symbol.svg"));
     private static readonly Lazy<Geometry> TrojanGeometry = new(() => LoadProtocolGeometry("trojan-diamond-symbol.svg"));
+    private static readonly Geometry AnyTlsGeometry = Geometry.Parse("M12,1 L22,6 V13 L18,20 L12,23 L6,20 L2,13 V6 Z M12,4 L5,8 V12 L8,17 L12,20 L16,17 L19,12 V8 Z M8,9 H16 V12 H13.5 V17 H10.5 V12 H8 Z");
     private static readonly Lazy<IReadOnlyList<(Geometry Geometry, bool Accent)>> HysteriaGeometries =
         new(() => LoadHysteriaGeometries());
     private readonly string _protocol = protocol.ToUpperInvariant();
@@ -35,6 +36,10 @@ internal sealed class ProtocolLogo(string protocol) : Control
                 case "HYSTERIA2":
                     DrawHysteriaMark(context);
                     break;
+                case "ANYTLS":
+                    DrawMark(context, AnyTlsGeometry, TrojanColor);
+                    break;
+                case "AWG15":
                 case "AWG31":
                     DrawMark(context, AmneziaGeometry.Value, DeyttTheme.Text);
                     break;

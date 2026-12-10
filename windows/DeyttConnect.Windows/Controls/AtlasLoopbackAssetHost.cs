@@ -14,6 +14,25 @@ internal sealed class AtlasLoopbackAssetHost : IDisposable
         ["/network-atlas.js"] = "application/javascript; charset=utf-8",
         ["/network-atlas.css"] = "text/css; charset=utf-8",
         ["/world-land.json"] = "application/json; charset=utf-8",
+        ["/fonts/InterTight-Regular.ttf"] = "font/ttf",
+        ["/fonts/InterTight-SemiBold.ttf"] = "font/ttf",
+        ["/fonts/InterTight-Bold.ttf"] = "font/ttf",
+        ["/fonts/Unbounded-Bold.ttf"] = "font/ttf",
+        ["/fonts/JetBrainsMono-Regular.ttf"] = "font/ttf",
+        ["/protocol-marks/amnezia-mark.svg"] = "image/svg+xml",
+        ["/protocol-marks/hysteria-symbol.svg"] = "image/svg+xml",
+        ["/protocol-marks/trojan-diamond-symbol.svg"] = "image/svg+xml",
+        ["/protocol-marks/vless-star-symbol.svg"] = "image/svg+xml",
+        ["/dayti/dayti.css"] = "text/css; charset=utf-8",
+        ["/dayti/dayti.js"] = "application/javascript; charset=utf-8",
+        ["/dayti/physics.js"] = "application/javascript; charset=utf-8",
+        ["/dayti/sprites.png"] = "image/png",
+        ["/dayti/sleep.png"] = "image/png",
+        ["/dino-dialog.js"] = "application/javascript; charset=utf-8",
+        ["/dino/index.html"] = "text/html; charset=utf-8",
+        ["/dino/offline.js"] = "application/javascript; charset=utf-8",
+        ["/dino/100-offline-sprite.png"] = "image/png",
+        ["/dino/200-offline-sprite.png"] = "image/png",
     };
 
     private readonly HttpListener _listener;
@@ -44,7 +63,7 @@ internal sealed class AtlasLoopbackAssetHost : IDisposable
             try
             {
                 listener.Start();
-                return new AtlasLoopbackAssetHost(listener, assetDirectory, new Uri(origin + "index.html"));
+                return new AtlasLoopbackAssetHost(listener, assetDirectory, new Uri(origin + "index.html?profile=windows"));
             }
             catch (HttpListenerException)
             {

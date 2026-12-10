@@ -1,50 +1,17 @@
-# Release signing and installation checks
+# Release Signing, Packaging & Verification
 
-## Distribution contract
+## Android Distribution Contract
 
-Public APKs use the `release` build type with both Java and native debugging
-disabled. `assembleRelease` deliberately produces unsigned artifacts; signing is
-an explicit, verified step. Never rename a debug build to a release filename.
-Each release publishes one universal APK (`app-universal-release.apk`) covering
-arm64-v8a, armeabi-v7a and x86_64, plus its checksum and corresponding source.
-The app pins the NDK used to strip native debug symbols and filters unsupported
-ABIs, keeping the universal download below the updater's 120 MiB limit.
-The updater selects that universal APK, checks its package,
-version and signing identity, and asks Android to install it after user action.
-Production builds reject debuggable update candidates.
+- Public APKs use the `release` build type with Java and native debugging disabled (`isDebuggable = false`, `isJniDebuggable = false`). `assembleRelease` produces unsigned artifacts; signing is an explicit verified step via `scripts/release.py`.
+- Each release publishes one universal APK (`app-universal-release.apk`, mirrored as `deytt-connect-<version>.apk`) covering `arm64-v8a`, `armeabi-v7a`, and `x86_64`, keeping size below the updater's `120 MiB` budget (note: if local builds exceed `120 MiB`, verify symbol stripping and ABI filters before mirror upload).
+- Required Android permissions: `BIND_VPN_SERVICE`, foreground service notifications, and `REQUEST_INSTALL_PACKAGES` for explicit user-confirmed in-app updates. Accessibility, SMS, contacts, and device-admin permissions are never requested.
+- Packaged native engines: `libwg-go.so` / `libdeytt-awg.so` (`awg-tunnel`), `libopenflux_jni.so` (`openflux-tunnel`), `libbox` (`1.14.1`), `libXray.aar`, and ByeDPI; unused `libwg.so` / `libwg-quick.so` root tools are excluded.
 
-The APK needs `REQUEST_INSTALL_PACKAGES` for that explicit update flow. It does
-not request Accessibility, SMS, contacts, device administrator or package-query
-access. The VPN services require Android's `BIND_VPN_SERVICE` permission and
-foreground notifications. Imported subscription links require a tap before
-network requests or replacement of an active configuration.
+### Android Signing Identity & Build
 
-AmneziaWG's userspace engines (`libwg-go.so`, `libdeytt-awg.so`) and the protected
-OpenFlux engine (`libopenflux_jni.so`) are packaged. The unused privileged `wg` /
-`wg-quick` tools and Java root-shell backend are excluded.
+`release/signing-policy.json` pins the standard signing certificate fingerprints (`API 24–27` previous standard signer + `API 28+` successor with `release/signing-lineage.bin`; `release/signing-lineage-legacy.bin` is retained only for historical recovery). Private keystores and password files must never be committed.
 
-## Signing identity and migration
-
-`release/signing-policy.json` records the current standard family's certificate
-fingerprints. Standard APKs carry the previous standard signer on API 24–27 and
-its successor on API 28+, with `release/signing-lineage.bin` proving rotation.
-Historical legacy APKs used a different signer on API 24–27 and the same
-successor on API 28+, with `release/signing-lineage-legacy.bin`. Keep this lineage
-for recovery, but do not publish a parallel legacy build. Older API 24–27
-installations from that family need their matching historical migration path.
-Do not require an uninstall for an update that can retain
-the existing identity and data. Verify a signed update on the connected phone.
-
-Future updates are compatible only while the new private key is preserved and
-used for every APK. Private keystores and password files must stay outside the
-checkout. Store the release key in a protected location and keep a separate
-encrypted backup. Do not commit passwords, keystores, or private signing
-configuration. Losing the new key will require another reinstall migration.
-
-## Build and sign
-
-Use JDK 17, Android SDK/build-tools 35.0.0 and the NDK/CMake versions configured
-in the project. Set `JAVA_HOME`, `PATH` and `ANDROID_HOME` for that toolchain.
+Use JDK 17, Android SDK `compileSdk = 35` / build-tools `35.0.0`, NDK `26.1.10909125`, and pinned Go `1.26.6` (`scripts/fetch-libxray.sh android` and [`openflux-tunnel/README.md`](../openflux-tunnel/README.md)):
 
 ```sh
 ./android/gradlew -p android :app:testDebugUnitTest :app:lintRelease :app:assembleRelease \
@@ -58,52 +25,29 @@ python3 scripts/release.py sign \
   --legacy-keystore /secure/signing/previous-standard.p12 \
   --legacy-key-alias deytt-connect \
   --legacy-password-env DEYTT_LEGACY_PASSWORD \
-  --expected-version 0.11.0 --expected-version-code 60
+  --expected-version <version> --expected-version-code <code_int>
 
 python3 scripts/release.py verify output/release/app-universal-release.apk
 ```
 
-The release script refuses
-debuggable APKs, unexpected package identities, SDK levels, permissions, legacy
-root tools, missing AWG/OpenFlux engines, bad alignment, and mismatching certificates.
-It verifies both API 24–27 and API 28+ signatures and writes a SHA-256 sidecar.
-`--qa` only permits the isolated `.qa` package; it is not a distribution APK.
-The default policy is the standard signing family. Do not publish separate ABI
-packages or duplicate updater/branded filenames. Retain old files locally until
-the new single APK has passed signature, size, device-update and download checks.
-Windows builds can use `scripts/prepare-awg-windows.py` to prepare the pinned,
-patched Go SDK without modifying a shared Go installation. See
-[`openflux-tunnel/README.md`](../openflux-tunnel/README.md) for OpenFlux prerequisites.
+`scripts/release.py` rejects debuggable APKs, unexpected package IDs (`space.deytt.connect` vs `.qa`), missing AWG/OpenFlux native libraries, unstripped/legacy tools, bad alignment, or mismatched certificates, and outputs a `.sha256` sidecar. Gradle verifies dependency checksums and wrapper integrity; never pass `--write-verification-metadata` to bypass a verification error.
 
-Gradle checks the wrapper ZIP against the official distribution SHA-256.
-Dependency verification locks the baseline Maven artifact/metadata SHA-256
-values; JitPack is restricted to the pinned libbox group. The initial checksum
-baseline is a trust-on-first-use snapshot, not an independent source audit.
-Review changes to verification metadata during dependency updates. Do not run
-`--write-verification-metadata` during ordinary release builds to bypass a
-verification error. Go modules retain their checked-in `go.sum` checks.
+---
 
-## Device checks and vendor review
+## Windows & Linux Desktop Packaging
 
-Before publishing, test a signed update over the old installed certificate,
-retention of app data, cold launch, import confirmation and both VPN engines.
-Use the isolated QA package for corrupted/unrelated-signature fixtures. An ADB
-installation validates Android signature/update compatibility; it does not prove
-that Play Protect or an OEM's interactive installer accepts the same APK.
+- **Engine build (`windows/scripts/build-engine.sh`)**: Builds the pinned Amnezia Box commit (`16724484cfa00d9b2c14d8280dc055564e2e12ba`, `with_awg` tag) for `win-x64` (`DeyttVpnEngine.exe`) or `linux-x64` (`sing-box`) and writes `DeyttVpnEngine.sha256` + `source/VPN-ENGINE-SOURCE.txt`. `scripts/prepare-awg-windows.py` prepares the pinned patched Go SDK without altering a shared Go install.
+- **Windows MSI & Portable (`windows/installer/README.md`, `windows/scripts/`)**:
+  - `windows/installer/Build-Msi.ps1` builds `DEYTTConnect-Windows-<version>.msi` (with Microsoft WebView2 Evergreen bootstrapper signature validation and WiX ICE checks).
+  - `windows/scripts/package-windows-portable.ps1` packages `deytt-connect-<version>-portable.zip` from a staged package containing `build-info.json` (`Write-PackageProvenance.ps1`).
+  - `scripts/vendor-local-bypass.py` & `scripts/package-local-bypass-sources.py` retain Flowseal / `zapret2` (`winws2`), WinDivert, Cygwin, and ByeDPI licenses under `licenses/local-bypass/` and source archives under `sources/`.
+- **Linux x86_64 packages (`windows/scripts/Build-LinuxPackages.ps1`)**:
+  - Publishes self-contained `linux-x64` UI + systemd daemon (`deytt-connect.service` + `deytt-connect.socket`), bundles the verified Amnezia Box `DeyttVpnEngine` and `xray`, and packages `.deb`, `.rpm`, and `.pkg.tar.zst` via `nfpm` (`windows/linux/nfpm.yaml`) with `.sha256` sidecars (omitting Windows-only `local-bypass` / `winws2` files).
 
-Google distinguishes unknown-app scanning, harmful-app classification and
-other restrictions. Samsung Auto Blocker may reject an outside-store install
-regardless of code quality. Xiaomi warnings require the exact text and scanner
-classification. Do not disable these protections or describe signature changes
-as a way to bypass them. Collect the APK SHA-256, device/OS, screenshot and exact
-detection before submitting a false-positive appeal. Do not upload secrets,
-profiles or debug builds to scanners.
+---
 
-Release signing does not mean Google, Xiaomi or Samsung has approved the app.
-Store publication, developer verification and vendor appeals require their own
-accounts, review and checks. Any external submission must be explicitly authorized.
+## Device Checks & Vendor Review
 
-References: [Android APK signing](https://developer.android.com/tools/apksigner),
-[Play Protect guidance](https://developers.google.com/android/play-protect/warning-dev-guidance),
-[Samsung Auto Blocker](https://www.samsung.com/us/support/answer/ANS10003636/).
+Before public release, verify upgrades over the previous signed installer, data retention, cold start, subscription import, and real tunnel HTTPS egress on hardware. Keep build artifacts under `E:\projects\deytt\build` and sync public releases to `deytt.space/connect/releases/` (`update.json` + GitHub `connect./<version>` release).
 
+Release signing does not imply Play Protect, Samsung Auto Blocker, or Xiaomi scanner approval; never disable OS protections or upload private profiles/secrets to third-party scanners.

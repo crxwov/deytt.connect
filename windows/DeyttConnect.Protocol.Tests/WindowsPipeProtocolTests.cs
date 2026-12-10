@@ -57,6 +57,21 @@ public sealed class WindowsPipeProtocolTests
     }
 
     [Fact]
+    public void Request_ConnectedSpeedCarriesOnlyTheToken()
+    {
+        var payload = WindowsPipeProtocol.SerializeRequest(new WindowsPipeRequest
+        {
+            Command = WindowsPipeCommand.MeasureTunnelSpeed,
+            Profile = "must not be serialized",
+            Token = new string('a', 32),
+        });
+        var request = WindowsPipeProtocol.DeserializeRequest(payload);
+        Assert.Equal(WindowsPipeCommand.MeasureTunnelSpeed, request.Command);
+        Assert.Equal(new string('a', 32), request.Token);
+        Assert.Null(request.Profile);
+    }
+
+    [Fact]
     public void Request_TransportsThirtyTwoAwgProfilesWithinEscapedPayloadBudget()
     {
         var comment = "#" + new string('\u0001', 128 * 1024);

@@ -34,7 +34,9 @@ public sealed record HomePresentationSnapshot(
     string? MeasurementLabel,
     bool MeasurementEnabled = true,
     string? MeasurementActionLabel = null,
-    long? ConnectedAtUnixMs = null);
+    long? ConnectedAtUnixMs = null,
+    string? LatencyError = null,
+    string? SpeedError = null);
 
 /// <summary>
 /// Hosts the same bundled offline network atlas as Android in a native WebView.
@@ -50,7 +52,7 @@ public sealed class RouteGlobeWebView : ContentControl
         ["index.html", "network-atlas.css", "network-atlas.js", "atlas-init.js", "dock-optics.js", "world-land.json"];
     private static readonly HashSet<string> RouteKeys = new(StringComparer.Ordinal)
     {
-        "auto", "nl", "de", "fi", "ru", "it", "ru-de",
+        "auto", "nl", "de", "fi", "ru", "it", "ru-de", "local:zapret",
     };
     private static readonly HashSet<string> LocationKeys = new(StringComparer.Ordinal)
     {
@@ -175,6 +177,12 @@ public sealed class RouteGlobeWebView : ContentControl
     public event Action<string>? ThemeChanged;
     public event Action? SubscriptionKeyCopyRequested;
     public event Action? SubscriptionRefreshRequested;
+    public event Action? LocalStrategiesRequested;
+    public event Action? LocalStrategiesStartRequested;
+    public event Action? LocalStrategiesCancelRequested;
+    public event Action<string>? LocalStrategiesSelectRequested;
+    public event Action<string>? LocalStrategiesApplyRequested;
+    public event Action? LocalStrategiesCloseRequested;
     public event Action? ExitRequested;
 
     /// <summary>Raised when the user toggles a client setting in the web presentation.</summary>
@@ -335,6 +343,22 @@ public sealed class RouteGlobeWebView : ContentControl
             return;
         var json = JsonSerializer.Serialize(apps, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         _ = ExecuteScriptAsync($"window.deyttSetRunningApps && window.deyttSetRunningApps({json});");
+    }
+
+    public void OpenLocalStrategiesModal(object state)
+    {
+        if (_atlasFailed || !_attachedToVisualTree || !_pageReady || _webView is null)
+            return;
+        var json = JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        _ = ExecuteScriptAsync($"window.deyttOpenLocalStrategiesModal && window.deyttOpenLocalStrategiesModal({json});");
+    }
+
+    public void PushLocalStrategiesState(object state)
+    {
+        if (_atlasFailed || !_attachedToVisualTree || !_pageReady || _webView is null)
+            return;
+        var json = JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        _ = ExecuteScriptAsync($"window.deyttSetLocalStrategiesState && window.deyttSetLocalStrategiesState({json});");
     }
 
     public void NotifySplitTunnelExePicked(string? exeName)
@@ -615,6 +639,8 @@ public sealed class RouteGlobeWebView : ContentControl
     public static string RouteKeyFor(string? selectedRouteId)
     {
         var value = selectedRouteId?.Trim().ToLowerInvariant();
+        if (value is "local:zapret" or "zapret" or "local")
+            return "local:zapret";
         if (value is not null && RouteKeys.Contains(value))
             return value;
 
@@ -641,7 +667,9 @@ public sealed class RouteGlobeWebView : ContentControl
     {
         var route = routes.FirstOrDefault(item => item.Id == routeId || item.Tag == routeId);
         // AWG ids encode the server id; geography comes from subscription metadata.
-        return route?.Protocol == "LTE" ? "ru-de" : RouteKeyFor(route?.CountryCode ?? routeId);
+        return route?.Protocol == "LTE" ? "ru-de"
+             : route?.Protocol == "LOCAL" ? "local:zapret"
+             : RouteKeyFor(route?.CountryCode ?? routeId);
     }
     private static string AtlasAssetDirectory => Path.Combine(AppContext.BaseDirectory, "Assets", "route-map");
 
@@ -1015,7 +1043,6 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
             {
                 if (_atlasFailed || !ReferenceEquals(sender, _webView))
                     return;
-                _automaticRetries = 0;
                 StopAtlasReadyTimeout();
                 SetPageReady(true);
                 QueueStateUpdate();
@@ -1139,6 +1166,64 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
             {
                 if (!_atlasFailed && ReferenceEquals(sender, _webView))
                     SupportRequested?.Invoke();
+            });
+            return;
+        }
+        if (node == "local:strategies")
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_atlasFailed && ReferenceEquals(sender, _webView))
+                    LocalStrategiesRequested?.Invoke();
+            });
+            return;
+        }
+        if (node == "local:strategies:start")
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_atlasFailed && ReferenceEquals(sender, _webView))
+                    LocalStrategiesStartRequested?.Invoke();
+            });
+            return;
+        }
+        if (node == "local:strategies:cancel")
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_atlasFailed && ReferenceEquals(sender, _webView))
+                    LocalStrategiesCancelRequested?.Invoke();
+            });
+            return;
+        }
+        if (node == "local:strategies:close")
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_atlasFailed && ReferenceEquals(sender, _webView))
+                    LocalStrategiesCloseRequested?.Invoke();
+            });
+            return;
+        }
+        const string selectLocalPrefix = "local:strategies:select:";
+        if (node.StartsWith(selectLocalPrefix, StringComparison.Ordinal))
+        {
+            var id = originalNode[selectLocalPrefix.Length..];
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_atlasFailed && ReferenceEquals(sender, _webView))
+                    LocalStrategiesSelectRequested?.Invoke(id);
+            });
+            return;
+        }
+        const string applyLocalPrefix = "local:strategies:apply:";
+        if (node.StartsWith(applyLocalPrefix, StringComparison.Ordinal))
+        {
+            var id = originalNode[applyLocalPrefix.Length..];
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_atlasFailed && ReferenceEquals(sender, _webView))
+                    LocalStrategiesApplyRequested?.Invoke(id);
             });
             return;
         }
@@ -1378,8 +1463,11 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
                     Task invocation = StateScriptExecutor is { } executor ? executor(script)
                         : core is not null ? core.ExecuteScriptAsync(script)
                         : webView.InvokeScript(script);
-                    await invocation.WaitAsync(TimeSpan.FromSeconds(2), token);
+                    // WebKit can acknowledge the first update after a slow software-rendered frame.
+                    var timeout = OperatingSystem.IsLinux() ? TimeSpan.FromSeconds(8) : TimeSpan.FromSeconds(2);
+                    await invocation.WaitAsync(timeout, token);
                     if (!Current()) return;
+                    _automaticRetries = 0;
                     _appliedRevision = revision;
                     _appliedHomeResumeRevision = resumeRevision;
                     if (revision == _stateRevision)
@@ -1391,6 +1479,7 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
             {
                 if (Current())
                 {
+                    Services.UiDiagnostics.Log($"webview state update failed: {exception.GetType().Name}");
                     System.Diagnostics.Trace.TraceError("Atlas state update failed: {0}", exception.GetType().Name);
                     HandleAtlasFailure("load");
                 }
@@ -1470,6 +1559,7 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
         StopAtlasReadyTimeout();
         if (_retryPending)
             return;
+        Services.UiDiagnostics.Log($"webview atlas failure: {reason}");
         if (_automaticRetries < MaximumAutomaticRetries)
         {
             _automaticRetries++;
@@ -1591,10 +1681,10 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
                 id = r.Id,
                 tag = r.Tag,
                 countryCode = r.CountryCode,
-                countryName = r.CountryName,
+                countryName = WindowsRouteCatalog.FormatCountryName(r, _language == "en"),
                 protocol = r.Protocol,
                 protocolName = r.ProtocolName,
-                formattedTitle = WindowsRouteCatalog.FormatRouteTitle(r),
+                formattedTitle = WindowsRouteCatalog.FormatRouteTitle(r, _language == "en"),
                 detailText = WindowsRouteCatalog.FormatRouteDetail(r, _language == "en"),
                 latency = _probesCatalog != null && _probesCatalog.TryGetValue(r.Tag, out var p) ? p.LatencyMilliseconds : null,
                 speed = _probesCatalog != null && _probesCatalog.TryGetValue(r.Tag, out var p2) && p2.BytesPerSecond > 0 ? (long?)(p2.BytesPerSecond.Value * 8 / 1_000_000.0) : null,

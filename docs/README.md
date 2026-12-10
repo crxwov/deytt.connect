@@ -1,28 +1,32 @@
-<h1 align="center">документация</h1>
+# `deytt./connect` Documentation
 
-<p align="center">загрузки и инструкции для пользователей находятся в <a href="../README.md">основном README</a>.<br>перед изменением текстов и брендовых изображений сверьтесь с <a href="brand-guide.md">памяткой по стилю</a>.</p>
+End-user downloads and overview live in the [root README](../README.md).  
+Before changing brand copy or visual assets, consult the [brand guide](brand-guide.md).
 
-<table align="center">
-  <tbody>
-    <tr>
-      <td width="50%" align="center" valign="top">
-        <strong>сборка и выпуск</strong><br>
-        <sub><a href="../windows/installer/README.md">установщик windows</a><br><a href="release-security.md">подпись и безопасный выпуск</a></sub>
-      </td>
-      <td width="50%" align="center" valign="top">
-        <strong>устройство приложения</strong><br>
-        <sub><a href="subscription-reliability.md">загрузка подписки</a><br><a href="split-tunneling.md">раздельная маршрутизация</a><br><a href="protocol-marks.md">метки протоколов</a></sub>
-      </td>
-    </tr>
-    <tr>
-      <td width="50%" align="center" valign="top">
-        <strong>проверки</strong><br>
-        <sub><a href="windows-10-native-acceptance.md">приёмка windows 10</a><br><a href="mobile-qa-0.8.6.md">архивная проверка мобильного релиза 0.8.6</a></sub>
-      </td>
-      <td width="50%" align="center" valign="top">
-        <strong>лицензии и материалы</strong><br>
-        <sub><a href="../licenses/THIRD-PARTY-NOTICES.md">лицензии компонентов</a><br><a href="../licenses/THIRD_PARTY_NOTICES.md">атрибуция графики</a></sub>
-      </td>
-    </tr>
-  </tbody>
-</table>
+## Architecture & Internals
+
+| Area | Summary | Doc |
+|---|---|---|
+| Platform overview | Differences from upstream engines across Android, Windows & Linux | [DIFFERENCES.md](DIFFERENCES.md) |
+| Subscription loading | Mobile/desktop slots, retry/TLS/host policies, atomic storage | [subscription-reliability.md](subscription-reliability.md) |
+| Split tunneling & DPI bypass | Domain routing, AWG bridge, ByeDPI (Android), Zapret2 (Windows) | [split-tunneling.md](split-tunneling.md) |
+| Protocol marks | Vector symbol provenance for VLESS, Hysteria, AWG, Trojan, AnyTLS | [protocol-marks.md](protocol-marks.md) |
+| OpenFlux module | Managed OpenFlux Cups carrier proxy & Linux exit helper | [../openflux-tunnel/README.md](../openflux-tunnel/README.md) |
+
+## Build, Packaging & Security
+
+| Area | Summary | Doc |
+|---|---|---|
+| Release signing & builds | Android universal APK, Windows MSI/portable, Linux packages | [release-security.md](release-security.md) |
+| Windows installer | MSI build, WebView2 bootstrapper, service recovery, uninstall | [../windows/installer/README.md](../windows/installer/README.md) |
+| Contributing & security | Issue templates, PR checklist, private security reporting | [../.github/CONTRIBUTING.md](../.github/CONTRIBUTING.md), [../.github/SECURITY.md](../.github/SECURITY.md) |
+
+## Acceptance, UI Reviews & Notices
+
+| Area | Summary | Doc |
+|---|---|---|
+| Windows 10 acceptance | Operator checklist for signed MSI lifecycle & egress matrix | [windows-10-native-acceptance.md](windows-10-native-acceptance.md) |
+| Windows UI refinement | Calm desktop instrument tokens & layout specification | [windows-interface-refinement.md](windows-interface-refinement.md) |
+| Windows redesign reviews | Historical review notes (`0.8.50`–`0.8.53`) | [windows-redesign/README.md](windows-redesign/README.md) |
+| Mobile QA (historical) | Archived mobile release `0.8.6` QA notes | [mobile-qa-0.8.6.md](mobile-qa-0.8.6.md) |
+| Third-party notices | Local DPI bypass, OpenFlux, sing-box/libbox, AmneziaWG, fonts, Avalonia | [../licenses/THIRD-PARTY-NOTICES.md](../licenses/THIRD-PARTY-NOTICES.md), [../licenses/THIRD_PARTY_NOTICES.md](../licenses/THIRD_PARTY_NOTICES.md), [../windows/THIRD-PARTY-NOTICES.md](../windows/THIRD-PARTY-NOTICES.md) |

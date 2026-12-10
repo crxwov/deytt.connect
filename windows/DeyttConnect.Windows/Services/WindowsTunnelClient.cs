@@ -17,11 +17,19 @@ public sealed class WindowsTunnelClient
     private const int ServiceStatusProcessInfo = 0;
     private const int ErrorInsufficientBuffer = 122;
 
+    public Task<WindowsTunnelSnapshot> LocalBypassAsync(WindowsPipeCommand command, string? strategy = null,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(new WindowsPipeRequest { Command = command, Method = strategy }, cancellationToken, 15);
+
     public Task<WindowsTunnelSnapshot> GetStatusAsync(CancellationToken cancellationToken = default) =>
         SendAsync(new WindowsPipeRequest { Command = WindowsPipeCommand.Status }, cancellationToken, 5);
 
     public Task<WindowsTunnelSnapshot> MeasureTunnelLatencyAsync(CancellationToken cancellationToken = default) =>
-        SendAsync(new WindowsPipeRequest { Command = WindowsPipeCommand.MeasureTunnelLatency }, cancellationToken, 22);
+        // Allows eight seconds of HTTPS sampling plus the active route checks before and after it.
+        SendAsync(new WindowsPipeRequest { Command = WindowsPipeCommand.MeasureTunnelLatency }, cancellationToken, 15);
+
+    public Task<WindowsTunnelSnapshot> MeasureTunnelSpeedAsync(string token, CancellationToken cancellationToken) =>
+        SendAsync(new WindowsPipeRequest { Command = WindowsPipeCommand.MeasureTunnelSpeed, Token = token }, cancellationToken, 12);
 
     public Task<WindowsTunnelSnapshot> ConnectAsync(string profile, string routeTag, string? awgConfig = null,
         IReadOnlyList<string>? customBypassDomains = null,

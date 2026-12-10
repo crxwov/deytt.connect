@@ -14,6 +14,10 @@ internal sealed class EngineProcessLifetime : IDisposable
 {
     private const uint JobObjectLimitKillOnJobClose = 0x00002000;
     private const int JobObjectExtendedLimitInformationClass = 9;
+    private const int JobObjectBasicAccountingInformationClass = 1;
+    private const uint TerminationExitCode = 1;
+    private const int SigTerm = 15;
+    private const int GracefulShutdownMilliseconds = 2_000;
     private SafeJobHandle? _job;
     private Process? _process;
 
@@ -61,6 +65,64 @@ internal sealed class EngineProcessLifetime : IDisposable
         }
     }
 
+    public bool TerminateAndWait(TimeSpan timeout)
+    {
+        var process = _process;
+        var job = _job;
+        var elapsed = Stopwatch.StartNew();
+        if (job is null)
+        {
+            if (process is null) return true;
+            // sing-box removes Linux policy routing rules during an orderly shutdown.
+            if (OperatingSystem.IsLinux() && !process.HasExited && SendSignal(process.Id, SigTerm) == 0 &&
+                process.WaitForExit(Math.Min(GracefulShutdownMilliseconds, RemainingMilliseconds(timeout, elapsed))))
+            {
+                _process = null;
+                return true;
+            }
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) when (process.HasExited) { }
+            if (!process.WaitForExit(RemainingMilliseconds(timeout, elapsed))) return false;
+            _process = null;
+            return true;
+        }
+
+        if (GetActiveProcessCount(job) != 0 && !TerminateJobObject(job, TerminationExitCode))
+        {
+            var error = Marshal.GetLastWin32Error();
+            if (GetActiveProcessCount(job) != 0)
+                throw new Win32Exception(error, "Could not terminate the local bypass process job.");
+        }
+        while (GetActiveProcessCount(job) != 0)
+        {
+            var remaining = timeout - elapsed.Elapsed;
+            if (remaining <= TimeSpan.Zero) return false;
+            Thread.Sleep((int)Math.Min(10, Math.Max(1, remaining.TotalMilliseconds)));
+        }
+        if (process is not null && !process.WaitForExit(RemainingMilliseconds(timeout, elapsed)))
+            return false;
+
+        _job = null;
+        job.Dispose();
+        _process = null;
+        return true;
+    }
+
+    private static int RemainingMilliseconds(TimeSpan timeout, Stopwatch elapsed) =>
+        (int)Math.Clamp(Math.Ceiling((timeout - elapsed.Elapsed).TotalMilliseconds), 0, int.MaxValue);
+
+    [DllImport("libc", EntryPoint = "kill")]
+    private static extern int SendSignal(int pid, int signal);
+
+    private static uint GetActiveProcessCount(SafeJobHandle job)
+    {
+        var accounting = new JobObjectBasicAccountingInformation();
+        if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformationClass, ref accounting,
+                (uint)Marshal.SizeOf<JobObjectBasicAccountingInformation>(), out _))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not query the local bypass process job.");
+        return accounting.ActiveProcesses;
+    }
+
     public void Dispose()
     {
         Interlocked.Exchange(ref _job, null)?.Dispose();
@@ -73,6 +135,15 @@ internal sealed class EngineProcessLifetime : IDisposable
 
     [DllImport("kernel32.dll", EntryPoint = "CreateJobObjectW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeJobHandle CreateJobObject(IntPtr jobAttributes, string? name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TerminateJobObject(SafeJobHandle job, uint exitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryInformationJobObject(SafeJobHandle job, int informationClass,
+        ref JobObjectBasicAccountingInformation information, uint informationLength, out uint returnLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -110,6 +181,19 @@ internal sealed class EngineProcessLifetime : IDisposable
         public ulong ReadTransferCount;
         public ulong WriteTransferCount;
         public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobObjectBasicAccountingInformation
+    {
+        public long TotalUserTime;
+        public long TotalKernelTime;
+        public long ThisPeriodTotalUserTime;
+        public long ThisPeriodTotalKernelTime;
+        public uint TotalPageFaultCount;
+        public uint TotalProcesses;
+        public uint ActiveProcesses;
+        public uint TotalTerminatedProcesses;
     }
 
     [StructLayout(LayoutKind.Sequential)]

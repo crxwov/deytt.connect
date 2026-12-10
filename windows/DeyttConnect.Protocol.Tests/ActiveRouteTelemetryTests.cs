@@ -10,16 +10,18 @@ public sealed class ActiveRouteTelemetryTests
 {
     private const string Profile = """
         {"route":{"final":"auto"},"outbounds":[
-        {"type":"urltest","tag":"auto","outbounds":["route:NL:VLESS","route:DE:TROJAN","route:DE:TUIC"]},
+        {"type":"urltest","tag":"auto","outbounds":["route:NL:VLESS","route:DE:TROJAN","route:DE:TUIC","route:IT:ANYTLS"]},
         {"type":"vless","tag":"route:NL:VLESS"},
         {"type":"trojan","tag":"route:DE:TROJAN"},
-        {"type":"tuic","tag":"route:DE:TUIC"}]}
+        {"type":"tuic","tag":"route:DE:TUIC"},
+        {"type":"anytls","tag":"route:IT:ANYTLS"}]}
         """;
 
     [Theory]
     [InlineData("route:NL:VLESS", "route:NL:VLESS")]
     [InlineData("route:DE:TROJAN", "route:DE:TROJAN")]
     [InlineData("route:DE:TUIC", "route:DE:TUIC")]
+    [InlineData("route:IT:ANYTLS", "route:IT:ANYTLS")]
     [InlineData("route:FI:VLESS", null)]
     [InlineData("direct", null)]
     [InlineData("", null)]

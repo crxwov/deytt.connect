@@ -8,6 +8,8 @@ public sealed class WindowsPreferencesAwgRouteTests
     [Theory]
     [InlineData("awg31")]
     [InlineData("awg31:aXQ")]
+    [InlineData("awg15")]
+    [InlineData("awg15:aXQ")]
     [InlineData("route:DE:TUIC")]
     public void PreferencesAcceptCurrentAwgGeneration(string routeId)
     {
@@ -15,8 +17,6 @@ public sealed class WindowsPreferencesAwgRouteTests
     }
 
     [Theory]
-    [InlineData("awg15")]
-    [InlineData("awg15:aXQ")]
     [InlineData("awg20:aXQ")]
     [InlineData("awg15:unsafe/id")]
     [InlineData("awg31:")]

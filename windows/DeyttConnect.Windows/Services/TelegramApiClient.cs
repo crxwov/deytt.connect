@@ -641,14 +641,22 @@ public sealed class TelegramApiClient
         fetchBudget.CancelAfter(OptionalAwgFetchBudget);
         var fetchToken = fetchBudget.Token;
 
-        // Windows exposes AmneziaWG 3.1 only. Do not request legacy profiles.
-        var diagnostics = new AwgDiagnosticBudget();
-        var profiles = await FetchAwgProfilesForGenerationAsync(
-            subscriptionUri, sessionToken, "31", fetchToken, cancellationToken, diagnostics);
+        var cacheKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            Encoding.UTF8.GetBytes(subscriptionUri.AbsoluteUri + "\n" + sessionToken)));
+        var cached = _lastAwgProfiles;
+        var previous = cached?.Key == cacheKey ? cached.Profiles : [];
+        var profiles = await Task.WhenAll(
+            FetchAwgProfilesForGenerationAsync(subscriptionUri, sessionToken, "15", fetchToken, cancellationToken, new AwgDiagnosticBudget(), previous),
+            FetchAwgProfilesForGenerationAsync(subscriptionUri, sessionToken, "31", fetchToken, cancellationToken, new AwgDiagnosticBudget(), previous));
         cancellationToken.ThrowIfCancellationRequested();
 
-        return MergeAwgProfiles(profiles);
+        var merged = MergeAwgProfiles(profiles);
+        _lastAwgProfiles = new AwgProfileCache(cacheKey, merged);
+        return merged;
     }
+
+    private AwgProfileCache? _lastAwgProfiles;
+    private sealed record AwgProfileCache(string Key, IReadOnlyList<WindowsAwgProfile> Profiles);
 
     internal static IReadOnlyList<WindowsAwgProfile> MergeAwgProfiles(
         params IReadOnlyList<WindowsAwgProfile>[] generations)
@@ -685,8 +693,10 @@ public sealed class TelegramApiClient
         string generation,
         CancellationToken fetchToken,
         CancellationToken cancellationToken,
-        AwgDiagnosticBudget diagnostics)
+        AwgDiagnosticBudget diagnostics,
+        IReadOnlyList<WindowsAwgProfile> previous)
     {
+        IReadOnlyList<WindowsAwgProfile> PreviousFamily() => previous.Where(profile => profile.Generation == generation).ToArray();
         AwgDownload? first;
         try
         {
@@ -695,7 +705,7 @@ public sealed class TelegramApiClient
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             diagnostics.Report(generation, "base_timeout", null);
-            return [];
+            return PreviousFamily();
         }
         catch (OperationCanceledException)
         {
@@ -704,7 +714,12 @@ public sealed class TelegramApiClient
         catch (TelegramApiException error)
         {
             diagnostics.Report(generation, "base_failed", error.StatusCode);
-            return [];
+            return (int)error.StatusCode >= 500 || error.StatusCode == HttpStatusCode.TooManyRequests ? PreviousFamily() : [];
+        }
+        catch (HttpRequestException)
+        {
+            diagnostics.Report(generation, "base_failed", null);
+            return PreviousFamily();
         }
         catch (Exception error) when (IsNonFatal(error))
         {
@@ -760,6 +775,7 @@ public sealed class TelegramApiClient
                 : [];
 
         var configs = new string?[servers.Count];
+        var retryable = Enumerable.Repeat(true, servers.Count).ToArray();
         if (TryValidateAwg(first.Config))
             configs[0] = first.Config;
 
@@ -781,6 +797,7 @@ public sealed class TelegramApiClient
                     {
                         var response = await DownloadAwgProfileAsync(
                             subscriptionUri, servers[index].Id, generation, sessionToken, token);
+                        retryable[index] = false;
                         if (TryValidateAwg(response?.Config))
                             configs[index] = response!.Config;
                         else
@@ -789,6 +806,7 @@ public sealed class TelegramApiClient
                     }
                     catch (TelegramApiException error)
                     {
+                        retryable[index] = (int)error.StatusCode >= 500 || error.StatusCode == HttpStatusCode.TooManyRequests;
                         diagnostics.Report(generation, "edge_failed", error.StatusCode);
                     }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && !fetchToken.IsCancellationRequested)
@@ -802,6 +820,7 @@ public sealed class TelegramApiClient
                     }
                     catch (Exception error) when (IsNonFatal(error))
                     {
+                        retryable[index] = error is HttpRequestException;
                         diagnostics.Report(generation, "edge_failed", null);
                     }
                 });
@@ -817,11 +836,13 @@ public sealed class TelegramApiClient
         var profilesBytes = 0;
         for (var index = 0; index < servers.Count; index++)
         {
-            var body = configs[index];
+            var server = servers[index];
+            var body = configs[index] ?? (retryable[index]
+                ? previous.FirstOrDefault(profile => profile.Generation == generation && profile.ServerId == server.Id)?.Config
+                : null);
             if (body is null)
                 continue;
 
-            var server = servers[index];
             var bodyBytes = Encoding.UTF8.GetByteCount(body);
             if (profilesBytes + bodyBytes <= MaxAwgProfilesTotalBytes)
             {

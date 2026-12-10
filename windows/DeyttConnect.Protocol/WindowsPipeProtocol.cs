@@ -15,6 +15,11 @@ public enum WindowsPipeCommand
     CancelProbe,
     ProbeProgress,
     MeasureTunnelLatency,
+    StartLocalBypass,
+    ProbeLocalBypass,
+    CancelLocalBypass,
+    LocalBypassProgress,
+    MeasureTunnelSpeed,
 }
 
 public sealed record WindowsPipeRequest
@@ -63,7 +68,8 @@ public sealed record WindowsTunnelSnapshot(
     DateTimeOffset? HealthCheckedAt = null,
     string? ActiveRouteTag = null,
     long? TunnelLatencyMilliseconds = null,
-    string? TunnelLatencyError = null);
+    string? TunnelLatencyError = null,
+    IReadOnlyList<LocalStrategyResult>? LocalResults = null);
 
 public sealed record WindowsRouteProbeResult(
     string RouteTag,
@@ -100,6 +106,10 @@ public static class WindowsPipeProtocol
     public static byte[] SerializeRequest(WindowsPipeRequest request) =>
         request.Command switch
         {
+            WindowsPipeCommand.StartLocalBypass => Serialize(new { command = "start-local-bypass", method = request.Method }, RequestOptions, MaximumRequestBytes),
+            WindowsPipeCommand.ProbeLocalBypass => Serialize(new { command = "probe-local-bypass" }, RequestOptions, MaximumRequestBytes),
+            WindowsPipeCommand.CancelLocalBypass => Serialize(new { command = "cancel-local-bypass" }, RequestOptions, MaximumRequestBytes),
+            WindowsPipeCommand.LocalBypassProgress => Serialize(new { command = "local-bypass-progress" }, RequestOptions, MaximumRequestBytes),
             WindowsPipeCommand.Status => Serialize(new { command = "status" }, RequestOptions, MaximumRequestBytes),
             WindowsPipeCommand.Disconnect => Serialize(new { command = "disconnect" }, RequestOptions, MaximumRequestBytes),
             WindowsPipeCommand.Connect => Serialize(new
@@ -120,6 +130,8 @@ public static class WindowsPipeProtocol
             WindowsPipeCommand.ProbeProgress => Serialize(new { command = "probe-progress" }, RequestOptions,
                 MaximumRequestBytes),
             WindowsPipeCommand.MeasureTunnelLatency => Serialize(new { command = "measure-tunnel-latency" },
+                RequestOptions, MaximumRequestBytes),
+            WindowsPipeCommand.MeasureTunnelSpeed => Serialize(new { command = "measure-tunnel-speed", token = request.Token },
                 RequestOptions, MaximumRequestBytes),
             _ => throw new JsonException("Unsupported pipe command."),
         };
@@ -258,6 +270,10 @@ public sealed class WindowsPipeCommandJsonConverter : JsonConverter<WindowsPipeC
 
         return reader.GetString() switch
         {
+            "start-local-bypass" => WindowsPipeCommand.StartLocalBypass,
+            "probe-local-bypass" => WindowsPipeCommand.ProbeLocalBypass,
+            "cancel-local-bypass" => WindowsPipeCommand.CancelLocalBypass,
+            "local-bypass-progress" => WindowsPipeCommand.LocalBypassProgress,
             "status" => WindowsPipeCommand.Status,
             "disconnect" => WindowsPipeCommand.Disconnect,
             "connect" => WindowsPipeCommand.Connect,
@@ -265,6 +281,7 @@ public sealed class WindowsPipeCommandJsonConverter : JsonConverter<WindowsPipeC
             "cancel-probe" => WindowsPipeCommand.CancelProbe,
             "probe-progress" => WindowsPipeCommand.ProbeProgress,
             "measure-tunnel-latency" => WindowsPipeCommand.MeasureTunnelLatency,
+            "measure-tunnel-speed" => WindowsPipeCommand.MeasureTunnelSpeed,
             _ => throw new JsonException("Unsupported pipe command."),
         };
     }
@@ -272,6 +289,10 @@ public sealed class WindowsPipeCommandJsonConverter : JsonConverter<WindowsPipeC
     public override void Write(Utf8JsonWriter writer, WindowsPipeCommand value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value switch
         {
+            WindowsPipeCommand.StartLocalBypass => "start-local-bypass",
+            WindowsPipeCommand.ProbeLocalBypass => "probe-local-bypass",
+            WindowsPipeCommand.CancelLocalBypass => "cancel-local-bypass",
+            WindowsPipeCommand.LocalBypassProgress => "local-bypass-progress",
             WindowsPipeCommand.Status => "status",
             WindowsPipeCommand.Disconnect => "disconnect",
             WindowsPipeCommand.Connect => "connect",
@@ -279,6 +300,7 @@ public sealed class WindowsPipeCommandJsonConverter : JsonConverter<WindowsPipeC
             WindowsPipeCommand.CancelProbe => "cancel-probe",
             WindowsPipeCommand.ProbeProgress => "probe-progress",
             WindowsPipeCommand.MeasureTunnelLatency => "measure-tunnel-latency",
+            WindowsPipeCommand.MeasureTunnelSpeed => "measure-tunnel-speed",
             _ => throw new JsonException("Unsupported pipe command."),
         });
 }

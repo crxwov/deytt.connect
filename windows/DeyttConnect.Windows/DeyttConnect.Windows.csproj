@@ -17,6 +17,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="..\..\third_party\flowseal\**\*" Condition="!$(RuntimeIdentifier.StartsWith('linux'))" Link="local-bypass\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="..\DeyttConnect.Windows.Service\RouteLatencyProbe.cs" Link="Shared\RouteLatencyProbe.cs" />
     <Folder Include="Models\" />
     <Content Include="Assets\deyttconnect.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -56,8 +57,8 @@
              Link="Assets\route-map\world-land.json"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\scripts\Install-VpnService.ps1" Link="Install-VpnService.ps1" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\scripts\Uninstall-VpnService.ps1" Link="Uninstall-VpnService.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\scripts\Install-VpnService.ps1" Condition="!$(RuntimeIdentifier.StartsWith('linux'))" Link="Install-VpnService.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\scripts\Uninstall-VpnService.ps1" Condition="!$(RuntimeIdentifier.StartsWith('linux'))" Link="Uninstall-VpnService.ps1" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

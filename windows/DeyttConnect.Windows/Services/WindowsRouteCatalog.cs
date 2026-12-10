@@ -34,20 +34,39 @@ public static class WindowsRouteCatalog
         ("TROJAN", "Trojan"),
         ("HYSTERIA2", "Hysteria 2"),
         ("TUIC", "TUIC"),
+        ("ANYTLS", "anytls"),
     ];
 
     private static readonly Regex RegionPrefix = new("^(NL|DE|RU|FI|IT)(?:$|[-_\\s])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    public static string FormatRouteTitle(WindowsRoute route)
+    public static string FormatCountryName(WindowsRoute route, bool english = false) => english
+        ? route.CountryCode.ToUpperInvariant() switch
+        {
+            "NL" => "netherlands",
+            "RU" => "russia",
+            "DE" => "germany",
+            "FI" => "finland",
+            "IT" => "italy",
+            "EU" or "RU-DE" => "europe",
+            "LOCAL" => "zapret",
+            "AUTO" => "auto-select",
+            _ => route.CountryName.ToLowerInvariant(),
+        }
+        : route.CountryName.ToLowerInvariant();
+
+    public static string FormatRouteTitle(WindowsRoute route, bool english = false)
     {
+        if (route.Protocol == "LOCAL") return english ? "zapret" : "запрет";
         if (route.Protocol == "AUTO")
-            return "✦ автоподбор";
+            return english ? "✦ auto-select" : "✦ автоподбор";
         if (route.Protocol == "LTE")
-            return "🇪🇺 lte • белые списки";
+            return english ? "🇪🇺 lte • allowlist" : "🇪🇺 lte • белые списки";
+        if (route.Protocol is "AWG15" or "AWG31")
+            return $"{route.CountryCode.ToLowerInvariant()} • {route.ProtocolName}";
         var isRu = string.Equals(route.CountryCode, "RU", StringComparison.OrdinalIgnoreCase);
         var isTrial = route.Tag.StartsWith("route:DE:TRIAL_", StringComparison.Ordinal);
-        var isDirect = isRu || isTrial || route.Protocol is "HYSTERIA2" or "TUIC" || route.Protocol.StartsWith("AWG", StringComparison.OrdinalIgnoreCase);
+        var isDirect = isRu || isTrial || route.Protocol is "HYSTERIA2" or "TUIC" or "ANYTLS" || route.Protocol.StartsWith("AWG", StringComparison.OrdinalIgnoreCase);
         var mark = isDirect ? "[⚡]" : "[🛰️]";
         var mode = isDirect ? "(speed)" : "(stable)";
         var cc = isTrial ? route.ProfileName ?? "de-2 · trial" : route.CountryCode.ToLowerInvariant();
@@ -57,7 +76,6 @@ public static class WindowsRouteCatalog
             "TROJAN" => "trojan",
             "HYSTERIA2" => "hysteria",
             "TUIC" => "tuic",
-            "AWG31" or "AWG15" => route.ProfileName ?? (route.Protocol == "AWG15" ? "amneziawg 1.5" : "amneziawg 3.1"),
             _ => route.ProtocolName.ToLowerInvariant(),
         };
         return $"{mark}  {cc} • {proto} {mode}";
@@ -72,6 +90,8 @@ public static class WindowsRouteCatalog
 
     public static string FormatRouteDetail(WindowsRoute route, bool english = false)
     {
+        if (route.Protocol == "LOCAL")
+            return english ? "local dpi bypass · keeps ip" : "локальный обход dpi · без смены ip";
         if (route.Tag.StartsWith("route:DE:TRIAL_", StringComparison.Ordinal))
             return english ? "direct · trial" : "прямой · триальный";
         return route.Protocol switch
@@ -81,8 +101,8 @@ public static class WindowsRouteCatalog
             "VLESS" or "TROJAN" => route.CountryCode == "RU"
                 ? (english ? "direct route" : "прямой маршрут")
                 : (english ? "cascade route" : "каскадный маршрут"),
-            "HYSTERIA2" or "TUIC" => english ? "direct route" : "прямой маршрут",
-            "AWG31" or "AWG15" => route.ProfileName ?? (english ? "direct · amneziawg" : "прямой · amneziawg"),
+            "HYSTERIA2" or "TUIC" or "ANYTLS" => english ? "direct route" : "прямой маршрут",
+            "AWG31" or "AWG15" => english ? "direct route" : "прямой маршрут",
             _ => route.ProtocolName,
         };
     }
@@ -144,6 +164,7 @@ public static class WindowsRouteCatalog
         var routes = new List<WindowsRoute>
         {
             new("auto", autoTag, "AUTO", "Автоподбор", "✦", "AUTO", "Автоподбор"),
+            new(LocalBypass.RouteId, LocalBypass.RouteId, "LOCAL", "запрет", "", "LOCAL", "запрет", Detail: "локальный обход dpi · без смены ip"),
         };
         if (outboundTags.Contains(CdnLteProfile.RouteTag) &&
             CdnLteProfile.HasValidMetadata(profile.GetRawText()))
@@ -173,7 +194,7 @@ public static class WindowsRouteCatalog
 
         foreach (var awgProfile in (awgProfiles ?? []).Take(32))
         {
-            if (awgProfile.Generation != "31" ||
+            if (awgProfile.Generation is not ("15" or "31") ||
                 awgProfile.RouteId != $"awg{awgProfile.Generation}" &&
                 !Regex.IsMatch(awgProfile.RouteId,
                     $"^awg{awgProfile.Generation}:[A-Za-z0-9_-]{{1,172}}$", RegexOptions.CultureInvariant))
@@ -197,7 +218,7 @@ public static class WindowsRouteCatalog
                 country.Name ?? "Регион не указан",
                 country.Flag ?? "◉",
                 "AWG" + awgProfile.Generation,
-                "amneziawg 3.1",
+                awgProfile.Generation == "15" ? "amneziawg 1.5" : "amneziawg 3.1",
                 awgProfile.RouteId,
                 awgProfile.Label));
         }

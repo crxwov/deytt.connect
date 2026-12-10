@@ -1,42 +1,35 @@
-# Стиль deytt./connect
+# `deytt./connect` Brand & Style Guide
 
-Эта памятка помогает сохранять один тон и визуальный язык в README, документации и материалах для Android и Windows.
+Guidelines for keeping consistent terminology and visual identity across the README, documentation, and Android/Windows/Linux assets.
 
-## Название и слова
+## Naming & Copy
 
-- Пишите название приложения как `deytt./connect`, а сервис — как `deytt.`. Оба названия всегда строчными буквами.
-- Пишите `Android` и `Windows` с заглавной буквы.
-- Называйте продукт приложением в единственном числе.
-- Пишите коротко и по делу: действие, нужная версия, затем важное ограничение или предупреждение.
-- Не обещайте совместимость, доступность или функции, которые не подтверждены текущим релизом.
+- Always write the application name as `deytt./connect` and the service as `deytt.`, both lowercase.
+- Always capitalize `Android`, `Windows`, and `Linux`.
+- Refer to the product in the singular ("the app" / "приложение").
+- Keep user-facing text concise and direct: action first, minimum OS/version next, then any critical warning or constraint.
+- Never promise compatibility, availability, or features not verified in the current release.
+- Note: Public GitHub `README.md` cards (`assets/readme-*.svg`) use Russian lowercase UI copy; keep SVG `alt`, `<title>`, and `<desc>` synchronized with the rendered artwork.
 
-## Цвета
+## Color Palette
 
-| Роль | Цвет | Использование |
-| --- | --- | --- |
-| Основной фон | `#09111F` | Баннеры и тёмные брендовые материалы |
-| Поверхность | `#0B1222` | Карточки и кнопки на светлом фоне |
-| Контур | `#34466D` | Тонкие границы карточек и кнопок |
-| Основной текст | `#F5F8FC` | Заголовки и важный текст на тёмном фоне |
-| Дополнительный текст | `#9EADC1` | Краткие пояснения на тёмном фоне |
-| Акцент | `#6378F6` | Индиго-свечение и фирменная деталь в баннере |
-| Android | `#65E6CD` | Значки, стрелки и ссылки Android |
-| Windows | `#A9BEFF` | Значки, стрелки и ссылки Windows |
+| Role | Hex | Usage |
+|---|---|---|
+| Primary background | `#09111F` | Banners and dark brand surfaces |
+| Surface | `#0B1222` | Cards and buttons on light backgrounds |
+| Border | `#34466D` | Thin card and button borders |
+| Primary text | `#F5F8FC` | Headings and primary copy on dark surfaces |
+| Secondary text | `#9EADC1` | Short captions on dark surfaces |
+| Accent | `#6378F6` | Indigo glow and brand highlight in banners |
+| Android | `#65E6CD` | Android badges, arrows, and links |
+| Windows | `#A9BEFF` | Windows badges, arrows, and links |
 
-Используйте системный шрифт `Inter`, `Segoe UI` или sans-serif. Не добавляйте декоративные цвета и внешние шрифты без необходимости.
+Use system `Inter`, `Segoe UI`, or `sans-serif` (in-app UI uses bundled `Inter Tight`, `Unbounded`, and `JetBrains Mono`). Do not introduce unapproved decorative colors or external fonts.
 
-## Изображения и ссылки
+## Images & Navigation
 
-- Держите проектные изображения в `assets/` и используйте относительные ссылки внутри репозитория.
-- Для SVG задавайте `<title>` и `<desc>`; для изображений в Markdown — точный `alt`.
-- Используйте акцент платформы только рядом с её загрузкой или инструкцией.
-- Подписывайте ссылку действием или содержимым: например, «Скачать APK» или «Сборка установщика Windows».
-- Ставьте предупреждение рядом с файлом или шагом, к которому оно относится.
-- Для платформенных загрузок используйте тёмную поверхность, тонкий сине-индиго контур и отдельный акцент платформы в значке и стрелке. Сохраняйте одинаковыми форму, высоту и отступы обеих кнопок.
-
-## Сетка и навигация
-
-- На страницах-входах группируйте короткие сведения в ровную сетку и центрируйте заголовки и подписи.
-- Длинные инструкции оставляйте в раскрываемых разделах с привычным выравниванием текста и списков.
-- Навигационные действия в README оформляйте отдельными ссылочными SVG-кнопками с точным `alt`, `<title>` и `<desc>`.
-- Сохраняйте одинаковую форму и высоту кнопок; не добавляйте декоративные полосы и линии маршрута.
+- Store repo assets in `assets/` and link them via relative repository paths.
+- Include `<title>` and `<desc>` in SVGs and accurate `alt` text in Markdown.
+- Use platform accents only next to that platform's download or instructions.
+- Keep platform download cards uniform in shape, height, and padding, without decorative stripes or route lines.
+- Group short landing facts in clean grids and place multi-step guides in collapsible sections or dedicated docs.

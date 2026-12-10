@@ -19,7 +19,8 @@ public sealed record WindowsPreferences(
     bool MapRegionConsentAsked = false,
     string ThemePreference = "dark",
     string WindowChromePreference = "deytt",
-    CustomMapPoint? MapPoint = null);
+    CustomMapPoint? MapPoint = null,
+    string LocalStrategy = "ALT11");
 
 public static class WindowsPreferencesStore
 {
@@ -51,7 +52,8 @@ public static class WindowsPreferencesStore
                 value.MapRegionConsentAsked,
                 value.ThemePreference is "system" or "light" or "dark" or "legacy" ? value.ThemePreference : "system",
                 value.WindowChromePreference is "deytt" or "system" ? value.WindowChromePreference : "deytt",
-                value.MapPoint?.IsValid() == true ? value.MapPoint : null);
+                value.MapPoint?.IsValid() == true ? value.MapPoint : null,
+                SafeStrategy(value.LocalStrategy));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -71,7 +73,8 @@ public static class WindowsPreferencesStore
             preferences.MapRegionConsentAsked,
             preferences.ThemePreference is "system" or "light" or "dark" or "legacy" ? preferences.ThemePreference : "system",
             preferences.WindowChromePreference is "deytt" or "system" ? preferences.WindowChromePreference : "deytt",
-            preferences.MapPoint?.IsValid() == true ? preferences.MapPoint : null);
+            preferences.MapPoint?.IsValid() == true ? preferences.MapPoint : null,
+            SafeStrategy(preferences.LocalStrategy));
         var path = PreferencesPath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -115,13 +118,16 @@ public static class WindowsPreferencesStore
         }
     }
 
-    internal static bool IsKnownRoute(string route) => route is "auto" or "ru-de" or "route:DE:LTE" ||
+    private static string SafeStrategy(string? strategy) => strategy is { Length: > 0 and <= 80 } &&
+        strategy.All(character => char.IsAsciiLetterOrDigit(character) || character is ' ' or '-') ? strategy : "ALT11";
+
+    internal static bool IsKnownRoute(string route) => route is "auto" or "ru-de" or "route:DE:LTE" or "local:zapret" ||
         System.Text.RegularExpressions.Regex.IsMatch(route,
-            "^route:(NL|RU|DE|FI|IT):(VLESS|TROJAN|HYSTERIA2|TUIC)$",
+            "^route:(NL|RU|DE|FI|IT):(VLESS|TROJAN|HYSTERIA2|TUIC|ANYTLS)$",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant) ||
-        route == "awg31" ||
+        route is "awg15" or "awg31" ||
         System.Text.RegularExpressions.Regex.IsMatch(route,
-            "^awg31:[A-Za-z0-9_-]{1,172}$",
+            "^awg(?:15|31):[A-Za-z0-9_-]{1,172}$",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     private static void EnsureWindows()
