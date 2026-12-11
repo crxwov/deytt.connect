@@ -9,37 +9,26 @@ namespace DeyttConnect.Windows.Service;
 
 internal static class TunnelProfileBuilder
 {
-    private static readonly (string Code, string Name)[] Countries =
-    [
-        ("NL", "Нидерланды"),
-        ("RU", "Россия"),
-        ("DE", "Германия"),
-        ("FI", "Финляндия"),
-        ("IT", "Италия"),
-    ];
-
-    private static readonly string[] Protocols = ["VLESS", "TROJAN", "HYSTERIA2", "TUIC", "ANYTLS"];
     private static readonly HashSet<string> DomainOnlyKeys =
         ["domain", "domain_suffix", "domain_keyword", "domain_regex"];
 
-    // The shared subscription includes Russia. Windows automatic selection is
-    // intentionally limited to the supported European, single-country routes.
-    private static void ConfigureEuropeanAutoRoute(JsonArray outbounds, string autoTag)
+    private static void ValidateAutomaticRoute(JsonArray outbounds, string autoTag)
     {
         var byTag = outbounds.OfType<JsonObject>().ToDictionary(
             outbound => ReadString(outbound, "tag")!, StringComparer.Ordinal);
         var automatic = byTag[autoTag];
-        if (ReadString(automatic, "type") is not ("urltest" or "selector"))
-            throw new InvalidDataException("Automatic route must select European servers.");
+        if (ReadString(automatic, "type") is not ("urltest" or "selector") || automatic["outbounds"] is not JsonArray members)
+            throw new InvalidDataException("Automatic route must select subscription servers.");
 
-        string[] countries = ["DE", "FI", "IT", "NL"];
-        var candidates = countries.SelectMany(country => Protocols.Select(protocol => $"route:{country}:{protocol}"))
-            .Where(tag => byTag.TryGetValue(tag, out var outbound) &&
+        var candidates = members.OfType<JsonValue>()
+            .Select(member => member.TryGetValue<string>(out var tag) ? tag : null)
+            .OfType<string>()
+            .Where(tag => RouteRegion.TryParseTag(tag, out _, out _) && byTag.TryGetValue(tag, out var outbound) &&
                           ReadString(outbound, "type") is "vless" or "trojan" or "hysteria2" or "tuic" or "anytls" &&
                           string.IsNullOrEmpty(ReadString(outbound, "detour")))
-            .ToArray();
+            .Distinct(StringComparer.Ordinal).ToArray();
         if (candidates.Length == 0)
-            throw new InvalidDataException("В подписке нет европейских серверов для автоподбора. Обновите доступ или выберите маршрут вручную.");
+            throw new InvalidDataException("The subscription has no servers for automatic selection.");
 
         automatic["outbounds"] = new JsonArray(candidates.Select(tag => (JsonNode?)JsonValue.Create(tag)).ToArray());
         if (ReadString(automatic, "default") is { } defaultTag && !candidates.Contains(defaultTag, StringComparer.Ordinal))
@@ -199,13 +188,12 @@ internal static class TunnelProfileBuilder
             if (IsAwgRoute(selectedTag))
                 throw new InvalidDataException("The selected AmneziaWG profile is unavailable.");
             if (selectedTag != autoTag && selectedTag != chainTag && selectedTag != CdnLteProfile.RouteTag &&
-                !Countries.Any(country => Protocols.Any(protocol =>
-                    selectedTag == $"route:{country.Code}:{protocol}")))
+                !RouteRegion.TryParseTag(selectedTag, out _, out _))
                 throw new InvalidDataException("Selected route is not supported.");
             if (!tags.Contains(selectedTag))
                 throw new InvalidDataException("Selected route is unavailable in the subscription.");
             if (selectedTag == autoTag)
-                ConfigureEuropeanAutoRoute(outboundArray, autoTag);
+                ValidateAutomaticRoute(outboundArray, autoTag);
             engineTag = selectedTag;
         }
 

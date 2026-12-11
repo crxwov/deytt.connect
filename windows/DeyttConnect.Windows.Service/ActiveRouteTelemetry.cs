@@ -207,10 +207,7 @@ internal sealed class ActiveRouteTelemetry : IDisposable
     {
         if (tag == "route:RU-DE:CHAIN")
             return true;
-        var parts = tag.Split(':');
-        return parts.Length == 3 && parts[0] == "route" &&
-            parts[1] is "NL" or "DE" or "RU" or "FI" or "IT" &&
-            parts[2] is "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC" or "ANYTLS";
+        return DeyttConnect.Protocol.RouteRegion.TryParseTag(tag, out _, out _);
     }
 
     private static Dictionary<string, Outbound> ReadOutbounds(JsonElement root)

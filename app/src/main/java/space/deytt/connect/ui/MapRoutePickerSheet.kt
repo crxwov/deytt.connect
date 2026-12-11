@@ -52,14 +52,7 @@ internal class MapRoutePickerSheet(
                 .show()
             return
         }
-        val countryCode = when (node) {
-            "nl" -> "NL"
-            "de" -> "DE"
-            "fi" -> "FI"
-            "ru" -> "RU"
-            "it" -> "IT"
-            else -> return
-        }
+        val countryCode = node.uppercase().takeIf(RouteCatalog::isCountryCode) ?: return
         val config = SubscriptionStore(host).readCurrent() ?: return
         val routes = RouteCatalog.from(config, AwgProfileStore(host).profiles(), OpenFluxProfileStore(host).profiles(host))
         val automatic = routes.firstOrNull { it.protocol == RouteProtocol.AUTO }
@@ -76,7 +69,7 @@ internal class MapRoutePickerSheet(
             "DE" -> mapCopy("германия", "germany")
             "FI" -> mapCopy("финляндия", "finland")
             "IT" -> mapCopy("италия", "italy")
-            else -> mapCopy("россия", "russia")
+            else -> mapCopy(RouteCatalog.countryName(countryCode), RouteCatalog.countryName(countryCode, java.util.Locale.ENGLISH))
         }
         if (choices.isEmpty()) {
             AppDialog.Builder(host)

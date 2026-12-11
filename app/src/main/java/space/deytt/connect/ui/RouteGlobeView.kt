@@ -44,7 +44,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         @JavascriptInterface
         fun onNodeTap(code: String) {
             val node = code.lowercase()
-            if (node !in setOf("nl", "de", "fi", "ru", "it", "user")) return
+            if (node != "user" && !RouteCatalog.isCountryCode(node.uppercase())) return
             post { onMapNodeTapped?.invoke(node) }
         }
 
@@ -167,8 +167,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     }
 
     internal fun setAvailableLocations(locations: Set<String>) {
-        val allowed = setOf("nl", "de", "fi", "ru", "it")
-        availableLocations = locations.map(String::lowercase).filter(allowed::contains).toSet()
+        availableLocations = locations.map(String::lowercase).filter { RouteCatalog.isCountryCode(it.uppercase()) }.toSet()
         if (pageLoaded) applyAvailableLocations()
     }
 
@@ -179,7 +178,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     }
 
     internal fun setEgressCountry(countryCode: String?) {
-        val normalized = countryCode?.uppercase()?.takeIf { connected && it in setOf("NL", "DE", "FI", "RU", "IT") }
+        val normalized = countryCode?.uppercase()?.takeIf { connected && RouteCatalog.isCountryCode(it) }
         if (egressCountryCode == normalized) return
         egressCountryCode = normalized
         atlas?.contentDescription = mapDescription(selectedRoute)
@@ -187,8 +186,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     }
 
     internal fun setActiveAutoRoute(routeKey: String?) {
-        val allowed = setOf("nl", "de", "fi", "ru", "it", "ru-de")
-        val normalized = routeKey?.lowercase()?.takeIf { connected && it in allowed }
+        val normalized = routeKey?.lowercase()?.takeIf { connected && RouteCatalog.isCountryCode(it.uppercase()) }
         if (activeAutoRouteKey == normalized) return
         activeAutoRouteKey = normalized
         applyActiveAutoRoute()
@@ -532,6 +530,9 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
             val routeTokens = selectedRouteId.uppercase().split(Regex("[^A-Z]+"))
                 .filter(String::isNotBlank)
                 .toSet()
+            if (selectedRouteId.startsWith("route:") && "LTE" !in routeTokens && !routeTokens.containsAll(setOf("RU", "DE")))
+                selectedRouteId.split(':').getOrNull(1)?.uppercase()?.takeIf(RouteCatalog::isCountryCode)?.let { return it.lowercase() }
+            if (RouteCatalog.isCountryCode(selectedRouteId.uppercase())) return selectedRouteId.lowercase()
             return when {
                 ("LTE" in routeTokens && "DE" in routeTokens) || routeTokens.containsAll(setOf("RU", "DE")) -> "ru-de"
                 "NL" in routeTokens -> "nl"

@@ -122,9 +122,7 @@ public static class WindowsPreferencesStore
         strategy.All(character => char.IsAsciiLetterOrDigit(character) || character is ' ' or '-') ? strategy : "ALT11";
 
     internal static bool IsKnownRoute(string route) => route is "auto" or "ru-de" or "route:DE:LTE" or "local:zapret" ||
-        System.Text.RegularExpressions.Regex.IsMatch(route,
-            "^route:(NL|RU|DE|FI|IT):(VLESS|TROJAN|HYSTERIA2|TUIC|ANYTLS)$",
-            System.Text.RegularExpressions.RegexOptions.CultureInvariant) ||
+        DeyttConnect.Protocol.RouteRegion.TryParseTag(route, out _, out _) ||
         route is "awg15" or "awg31" ||
         System.Text.RegularExpressions.Regex.IsMatch(route,
             "^awg(?:15|31):[A-Za-z0-9_-]{1,172}$",

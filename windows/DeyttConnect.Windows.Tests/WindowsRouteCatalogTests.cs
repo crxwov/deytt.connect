@@ -80,6 +80,31 @@ public sealed class WindowsRouteCatalogTests
     }
 
     [Fact]
+    public void SubscriptionCanReplaceCountriesAndTheirAvailableProtocols()
+    {
+        const string subscription = """
+            {
+              "inbounds":[{"type":"tun","address":["172.19.0.1/30"]}],
+              "outbounds":[
+                {"type":"urltest","tag":"автоподбор","outbounds":["route:US:HYSTERIA2"]},
+                {"type":"hysteria2","tag":"route:US:HYSTERIA2"}
+              ],
+              "route":{"final":"route:US:HYSTERIA2","rules":[{"protocol":"dns","action":"hijack-dns"}]}
+            }
+            """;
+        using var original = JsonDocument.Parse(subscription);
+        var us = Assert.Single(WindowsRouteCatalog.Parse(original.RootElement), route => route.CountryCode == "US");
+        Assert.Equal("HYSTERIA2", us.Protocol);
+        Assert.True(WindowsPreferencesStore.IsKnownRoute(us.Tag));
+
+        using var refreshed = JsonDocument.Parse(subscription.Replace("route:US:HYSTERIA2", "route:JP:TROJAN", StringComparison.Ordinal)
+            .Replace("hysteria2", "trojan", StringComparison.Ordinal));
+        var routes = WindowsRouteCatalog.Parse(refreshed.RootElement);
+        Assert.DoesNotContain(routes, route => route.CountryCode == "US");
+        Assert.Equal("TROJAN", Assert.Single(routes, route => route.CountryCode == "JP").Protocol);
+    }
+
+    [Fact]
     public void XrayTransportTakesPrecedenceOverRealityInTheRouteTitle()
     {
         const string source = """

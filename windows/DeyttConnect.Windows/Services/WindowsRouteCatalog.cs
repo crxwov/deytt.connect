@@ -19,15 +19,6 @@ public sealed record WindowsRoute(
 
 public static class WindowsRouteCatalog
 {
-    private static readonly (string Code, string Name, string Flag)[] Countries =
-    [
-        ("NL", "Нидерланды", "🇳🇱"),
-        ("RU", "Россия", "🇷🇺"),
-        ("DE", "Германия", "🇩🇪"),
-        ("FI", "Финляндия", "🇫🇮"),
-        ("IT", "италия", "🇮🇹"),
-    ];
-
     private static readonly (string Code, string Name)[] Protocols =
     [
         ("VLESS", "VLESS"),
@@ -37,8 +28,18 @@ public static class WindowsRouteCatalog
         ("ANYTLS", "anytls"),
     ];
 
-    private static readonly Regex RegionPrefix = new("^(NL|DE|RU|FI|IT)(?:$|[-_\\s])",
+    private static readonly Regex RegionPrefix = new("^([A-Z]{2})(?:$|[-_\\s])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static string CountryName(string code) => code switch
+    {
+        "NL" => "Нидерланды",
+        "RU" => "Россия",
+        "DE" => "Германия",
+        "FI" => "Финляндия",
+        "IT" => "италия",
+        _ => RouteRegion.Name(code),
+    };
 
     public static string FormatCountryName(WindowsRoute route, bool english = false) => english
         ? route.CountryCode.ToUpperInvariant() switch
@@ -51,7 +52,9 @@ public static class WindowsRouteCatalog
             "EU" or "RU-DE" => "europe",
             "LOCAL" => "zapret",
             "AUTO" => "auto-select",
-            _ => route.CountryName.ToLowerInvariant(),
+            _ => RouteRegion.IsCountryCode(route.CountryCode)
+                ? RouteRegion.Name(route.CountryCode, english: true).ToLowerInvariant()
+                : route.CountryName.ToLowerInvariant(),
         }
         : route.CountryName.ToLowerInvariant();
 
@@ -172,16 +175,15 @@ public static class WindowsRouteCatalog
                 "EU", "Европа", "🇪🇺", "LTE", "lte • белые списки"));
 
         var xrayTransports = XrayRouteProfile.DescribeTransports(profile);
-        foreach (var country in Countries)
-        foreach (var protocol in Protocols)
+        foreach (var (tag, outbound) in outboundByTag)
         {
-            var tag = $"route:{country.Code}:{protocol.Code}";
-            if (outboundTags.Contains(tag))
-                routes.Add(new WindowsRoute(tag, tag, country.Code, country.Name, country.Flag,
-                    protocol.Code, protocol.Name,
-                    Detail: xrayTransports.TryGetValue(tag, out var xrayTransport)
-                        ? xrayTransport
-                        : outboundByTag.TryGetValue(tag, out var outbound) ? DescribeTransport(outbound) : null));
+            if (!RouteRegion.TryParseTag(tag, out var country, out var protocolCode))
+                continue;
+            var protocol = Protocols.Single(item => item.Code == protocolCode);
+            routes.Add(new WindowsRoute(tag, tag, country, CountryName(country), RouteRegion.Flag(country),
+                protocol.Code, protocol.Name,
+                Detail: xrayTransports.TryGetValue(tag, out var xrayTransport)
+                    ? xrayTransport : DescribeTransport(outbound)));
         }
 
         foreach (var protocol in Protocols.Where(value => value.Code is "TROJAN" or "HYSTERIA2"))
@@ -210,13 +212,12 @@ public static class WindowsRouteCatalog
 
             var region = RegionPrefix.Match(awgProfile.ShortLabel.Trim());
             var countryCode = region.Success ? region.Groups[1].Value.ToUpperInvariant() : "AWG_UNKNOWN";
-            var country = Countries.FirstOrDefault(item => item.Code == countryCode);
             routes.Add(new WindowsRoute(
                 awgProfile.RouteId,
                 awgProfile.RouteId,
                 countryCode,
-                country.Name ?? "Регион не указан",
-                country.Flag ?? "◉",
+                region.Success ? CountryName(countryCode) : "Регион не указан",
+                RouteRegion.Flag(countryCode),
                 "AWG" + awgProfile.Generation,
                 awgProfile.Generation == "15" ? "amneziawg 1.5" : "amneziawg 3.1",
                 awgProfile.RouteId,

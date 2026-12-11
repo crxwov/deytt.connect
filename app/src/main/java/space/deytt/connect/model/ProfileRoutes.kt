@@ -12,13 +12,6 @@ data class RouteOption(
 
 object ProfileRoutes {
     private const val ROUTE_PREFIX = "route:"
-    private val countryPresentation = mapOf(
-        "NL" to Pair("🇳🇱", "нидерланды"),
-        "DE" to Pair("🇩🇪", "германия"),
-        "RU" to Pair("🇷🇺", "россия"),
-        "FI" to Pair("🇫🇮", "финляндия"),
-        "IT" to Pair("🇮🇹", "италия"),
-    )
 
     fun selected(config: String): String = parse(config)
         .getJSONObject("route")
@@ -47,11 +40,11 @@ object ProfileRoutes {
                 )
                 tag.startsWith(ROUTE_PREFIX) && tag.count { it == ':' } == 1 -> {
                     val code = tag.removePrefix(ROUTE_PREFIX).uppercase()
-                    val presentation = countryPresentation[code] ?: continue
+                    if (!RouteCatalog.isCountryCode(code)) continue
                     result += RouteOption(
                         tag = tag,
-                        label = presentation.second,
-                        flag = presentation.first,
+                        label = RouteCatalog.countryName(code),
+                        flag = RouteCatalog.flag(code),
                         detail = "vless · trojan · hysteria 2",
                     )
                 }

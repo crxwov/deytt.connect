@@ -11,7 +11,7 @@
   const ZOOM_EASE_MS = 120;
   const PAN_EASE_MS = 120;
   const NODE_TAP_CORE_RADIUS = 12;
-  const LOCATION_ORDER = ["ru", "fi", "nl", "de", "it", "moscow"];
+  const LOCATION_ORDER = ["moscow"];
   const COUNTRY_ACCENTS = { nl: "#7AC6FF", de: "#F4C681", fi: "#86E4D4", ru: "#CFB4F7", it: "#F39D9C" };
   const CONNECTED_LABEL_SIDE_PENALTY = 10000;
   const LABEL_OFFSETS = {
@@ -31,57 +31,44 @@
     user: { x: 18, y: 50, align: "left" }
   };
   const LOCATIONS = {
-    moscow: { code: "moscow", city: "москва", country: "россия", countryId: "643", lat: 55.7558, lon: 37.6176 },
-    nl: { code: "nl", city: "Амстердам", country: "Нидерланды", countryId: "528", lat: 52.3676, lon: 4.9041 },
-    de: { code: "de", city: "Франкфурт-на-Майне", country: "Германия", countryId: "276", lat: 50.1109, lon: 8.6821 },
-    fi: { code: "fi", city: "Хельсинки", country: "Финляндия", countryId: "246", lat: 60.1699, lon: 24.9384 },
-    ru: { code: "ru", city: "Санкт-Петербург", country: "Россия", countryId: "643", lat: 59.9311, lon: 30.3609 },
-    it: { code: "it", city: "Милан", country: "Италия", countryId: "380", lat: 45.4642, lon: 9.19 }
+    moscow: { code: "moscow", city: "москва", country: "россия", countryId: "643", lat: 55.7558, lon: 37.6176 }
   };
-  const COUNTRY_EXIT_KEYS = { NL: "nl", DE: "de", FI: "fi", RU: "ru", IT: "it" };
+  // Geographic identifiers from ISO 3166-1, independent of the subscription.
+  const COUNTRY_CODES = {
+    "004":"af", "008":"al", "010":"aq", "012":"dz", "016":"as", "020":"ad", "024":"ao", "028":"ag", "031":"az", "032":"ar",
+    "036":"au", "040":"at", "044":"bs", "048":"bh", "050":"bd", "051":"am", "052":"bb", "056":"be", "060":"bm", "064":"bt",
+    "068":"bo", "070":"ba", "072":"bw", "074":"bv", "076":"br", "084":"bz", "086":"io", "090":"sb", "092":"vg", "096":"bn",
+    "100":"bg", "104":"mm", "108":"bi", "112":"by", "116":"kh", "120":"cm", "124":"ca", "132":"cv", "136":"ky", "140":"cf",
+    "144":"lk", "148":"td", "152":"cl", "156":"cn", "158":"tw", "162":"cx", "166":"cc", "170":"co", "174":"km", "175":"yt",
+    "178":"cg", "180":"cd", "184":"ck", "188":"cr", "191":"hr", "192":"cu", "196":"cy", "203":"cz", "204":"bj", "208":"dk",
+    "212":"dm", "214":"do", "218":"ec", "222":"sv", "226":"gq", "231":"et", "232":"er", "233":"ee", "234":"fo", "238":"fk",
+    "239":"gs", "242":"fj", "246":"fi", "248":"ax", "250":"fr", "254":"gf", "258":"pf", "260":"tf", "262":"dj", "266":"ga",
+    "268":"ge", "270":"gm", "275":"ps", "276":"de", "288":"gh", "292":"gi", "296":"ki", "300":"gr", "304":"gl", "308":"gd",
+    "312":"gp", "316":"gu", "320":"gt", "324":"gn", "328":"gy", "332":"ht", "334":"hm", "336":"va", "340":"hn", "344":"hk",
+    "348":"hu", "352":"is", "356":"in", "360":"id", "364":"ir", "368":"iq", "372":"ie", "376":"il", "380":"it", "384":"ci",
+    "388":"jm", "392":"jp", "398":"kz", "400":"jo", "404":"ke", "408":"kp", "410":"kr", "414":"kw", "417":"kg", "418":"la",
+    "422":"lb", "426":"ls", "428":"lv", "430":"lr", "434":"ly", "438":"li", "440":"lt", "442":"lu", "446":"mo", "450":"mg",
+    "454":"mw", "458":"my", "462":"mv", "466":"ml", "470":"mt", "474":"mq", "478":"mr", "480":"mu", "484":"mx", "492":"mc",
+    "496":"mn", "498":"md", "499":"me", "500":"ms", "504":"ma", "508":"mz", "512":"om", "516":"na", "520":"nr", "524":"np",
+    "528":"nl", "531":"cw", "533":"aw", "534":"sx", "535":"bq", "540":"nc", "548":"vu", "554":"nz", "558":"ni", "562":"ne",
+    "566":"ng", "570":"nu", "574":"nf", "578":"no", "580":"mp", "581":"um", "583":"fm", "584":"mh", "585":"pw", "586":"pk",
+    "591":"pa", "598":"pg", "600":"py", "604":"pe", "608":"ph", "612":"pn", "616":"pl", "620":"pt", "624":"gw", "626":"tl",
+    "630":"pr", "634":"qa", "638":"re", "642":"ro", "643":"ru", "646":"rw", "652":"bl", "654":"sh", "659":"kn", "660":"ai",
+    "662":"lc", "663":"mf", "666":"pm", "670":"vc", "674":"sm", "678":"st", "682":"sa", "686":"sn", "688":"rs", "690":"sc",
+    "694":"sl", "702":"sg", "703":"sk", "704":"vn", "705":"si", "706":"so", "710":"za", "716":"zw", "724":"es", "728":"ss",
+    "729":"sd", "732":"eh", "740":"sr", "744":"sj", "748":"sz", "752":"se", "756":"ch", "760":"sy", "762":"tj", "764":"th",
+    "768":"tg", "772":"tk", "776":"to", "780":"tt", "784":"ae", "788":"tn", "792":"tr", "795":"tm", "796":"tc", "798":"tv",
+    "800":"ug", "804":"ua", "807":"mk", "818":"eg", "826":"gb", "831":"gg", "832":"je", "833":"im", "834":"tz", "840":"us",
+    "850":"vi", "854":"bf", "858":"uy", "860":"uz", "862":"ve", "876":"wf", "882":"ws", "887":"ye", "894":"zm",
+  };
   const ROUTES = {
     auto: {
       title: "автоподбор",
       eyebrow: "два доступных выхода",
-      nodes: ["nl", "de", "fi", "ru", "it"],
+      nodes: [],
       links: [],
-      steps: [["вы", "устройство"], ["auto", "проверка точек"], ["nl / de / fi / ru / it", "доступные выходы"], ["web", "интернет"]],
-      description: "общий адрес выбирает доступный выход из амстердама, франкфурта, хельсинки, санкт-петербурга или милана по состоянию сети."
-    },
-    nl: {
-      title: "нидерланды",
-      eyebrow: "прямой маршрут",
-      nodes: ["nl"], links: [],
-      steps: [["вы", "устройство"], ["nl", "амстердам"], ["web", "интернет"]],
-      description: "соединение входит в сеть и выходит в интернет через амстердам."
-    },
-    ru: {
-      title: "россия",
-      eyebrow: "прямой маршрут",
-      nodes: ["ru"], links: [],
-      steps: [["вы", "устройство"], ["ru", "петербург"], ["web", "интернет"]],
-      description: "прямой вход и выход через точку в санкт-петербурге."
-    },
-    de: {
-      title: "германия",
-      eyebrow: "прямой маршрут",
-      nodes: ["de"], links: [],
-      steps: [["вы", "устройство"], ["de", "франкфурт"], ["web", "интернет"]],
-      description: "соединение входит в сеть и выходит в интернет через франкфурт."
-    },
-    fi: {
-      title: "финляндия",
-      eyebrow: "прямой маршрут",
-      nodes: ["fi"], links: [],
-      steps: [["вы", "устройство"], ["fi", "хельсинки"], ["web", "интернет"]],
-      description: "соединение входит в сеть и выходит в интернет через хельсинки."
-    },
-    it: {
-      title: "италия",
-      eyebrow: "прямой маршрут",
-      nodes: ["it"], links: [],
-      steps: [["вы", "устройство"], ["it", "милан · италия"], ["web", "интернет"]],
-      description: "соединение входит в сеть и выходит в интернет через милан, италия."
+      steps: [["вы", "устройство"], ["auto", "проверка точек"], ["web", "интернет"]],
+      description: ""
     },
     "ru-de": {
       title: "россия + германия",
@@ -120,38 +107,8 @@
     auto: {
       title: "Auto-select",
       eyebrow: "available exits",
-      steps: [["you", "device"], ["auto", "checking nodes"], ["nl / de / fi / ru / it", "available exits"], ["web", "internet"]],
+      steps: [["you", "device"], ["auto", "checking nodes"], ["web", "internet"]],
       description: "The shared entry chooses an available exit in Amsterdam, Frankfurt, Helsinki, Saint Petersburg, or Milan based on network conditions."
-    },
-    nl: {
-      title: "Netherlands",
-      eyebrow: "direct route",
-      steps: [["you", "device"], ["nl", "Amsterdam"], ["web", "internet"]],
-      description: "Traffic enters the network and reaches the internet through Amsterdam."
-    },
-    ru: {
-      title: "Russia",
-      eyebrow: "direct route",
-      steps: [["you", "device"], ["ru", "Saint Petersburg"], ["web", "internet"]],
-      description: "A direct entry and exit through Saint Petersburg."
-    },
-    de: {
-      title: "Germany",
-      eyebrow: "direct route",
-      steps: [["you", "device"], ["de", "Frankfurt"], ["web", "internet"]],
-      description: "Traffic enters the network and reaches the internet through Frankfurt."
-    },
-    fi: {
-      title: "Finland",
-      eyebrow: "direct route",
-      steps: [["you", "device"], ["fi", "Helsinki"], ["web", "internet"]],
-      description: "Traffic enters the network and reaches the internet through Helsinki."
-    },
-    it: {
-      title: "Italy",
-      eyebrow: "direct route",
-      steps: [["you", "device"], ["it", "Milan · Italy"], ["web", "internet"]],
-      description: "Traffic enters the network and reaches the internet through Milan, Italy."
     },
     "ru-de": {
       title: "Russia + Germany",
@@ -262,9 +219,21 @@
         polygons: geometryPolygons(geometry)
       };
     });
-    const targetIds = new Set(LOCATION_ORDER.map(function (key) { return LOCATIONS[key].countryId; }));
-    const targetCountries = countries.filter(function (country) { return targetIds.has(country.id); });
-    const targetBoundaryLines = targetCountries.flatMap(function (country) {
+    for (const country of countries) {
+      const code = COUNTRY_CODES[country.id];
+      if (!code || LOCATIONS[code] || !country.polygons.length) continue;
+      const ring = country.polygons.reduce((largest, polygon) =>
+        polygon.rings[0].length > largest.length ? polygon.rings[0] : largest, []);
+      if (!ring.length) continue;
+      const center = locationFromVector(normalize(ring.reduce((total, point) => {
+        const v = vector(point[1], point[0]);
+        return { x: total.x + v.x, y: total.y + v.y, z: total.z + v.z };
+      }, { x: 0, y: 0, z: 0 })));
+      LOCATIONS[code] = { code, city: country.name || code.toUpperCase(), country: country.name || code.toUpperCase(), countryId: country.id, ...center };
+      LOCATION_ORDER.push(code);
+      ROUTES[code] = { title: LOCATIONS[code].city, eyebrow: "", nodes: [code], links: [], steps: [], description: "" };
+    }
+    const targetBoundaryLines = countries.flatMap(function (country) {
       return country.polygons.flatMap(function (polygon) {
         return polygon.rings.map(function (points) {
           return { countryId: country.id, points: boundaryLine(points) };
@@ -1207,7 +1176,7 @@
     activeRouteNodeKeys() {
       if (this.route === "auto") {
         if (this.autoExitRouteKey && ROUTES[this.autoExitRouteKey]) return ROUTES[this.autoExitRouteKey].nodes;
-        const key = COUNTRY_EXIT_KEYS[this.autoExitCountry];
+        const key = this.autoExitCountry?.toLowerCase();
         return key && this.availableLocationKeys.has(key) ? [key] : [];
       }
       return ROUTES[this.route].nodes;
@@ -1661,7 +1630,7 @@
 
     renderRouteCopy() {
       const source = ROUTES[this.route] || ROUTES.auto;
-      const route = this.language === "en" ? (EN_ROUTES[this.route] || EN_ROUTES.auto) : source;
+      const route = this.language === "en" ? (EN_ROUTES[this.route] || source) : source;
       const title = this.root.querySelector("[data-atlas-title]");
       const eyebrow = this.root.querySelector("[data-atlas-eyebrow]");
       const description = this.root.querySelector("[data-atlas-description]");
@@ -1735,7 +1704,7 @@
 
     setAutoExitCountry(countryCode) {
       const nextCountry = String(countryCode || "").toUpperCase();
-      const nextKey = COUNTRY_EXIT_KEYS[nextCountry] && this.availableLocationKeys.has(COUNTRY_EXIT_KEYS[nextCountry])
+      const nextKey = this.availableLocationKeys.has(nextCountry.toLowerCase())
         ? nextCountry
         : null;
       if (this.autoExitCountry === nextKey) return;
@@ -1747,7 +1716,7 @@
     setActiveAutoRoute(routeKey) {
       const allowed = ["nl", "de", "fi", "ru", "it", "ru-de"];
       const requestedKey = String(routeKey || "").toLowerCase();
-      const nextRouteKey = allowed.includes(requestedKey)
+      const nextRouteKey = (requestedKey === "ru-de" || this.availableLocationKeys.has(requestedKey))
         ? requestedKey
         : null;
       if (this.autoExitRouteKey === nextRouteKey) return;
