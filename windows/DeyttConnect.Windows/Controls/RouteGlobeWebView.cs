@@ -54,14 +54,6 @@ public sealed class RouteGlobeWebView : ContentControl
     {
         "auto", "nl", "de", "fi", "ru", "it", "ru-de", "local:zapret",
     };
-    private static readonly HashSet<string> LocationKeys = new(StringComparer.Ordinal)
-    {
-        "nl", "de", "fi", "ru", "it",
-    };
-    private static readonly HashSet<string> TapKeys = new(StringComparer.Ordinal)
-    {
-        "nl", "de", "fi", "ru", "it", "user",
-    };
 
     private NativeWebView? _webView;
     private AtlasLoopbackAssetHost? _linuxAssetHost;
@@ -497,7 +489,7 @@ public sealed class RouteGlobeWebView : ContentControl
         {
             var next = (value ?? Array.Empty<string>())
                 .Select(key => key?.Trim().ToLowerInvariant())
-                .Where(key => key is not null && LocationKeys.Contains(key))
+                .Where(key => NormalizeCountryCode(key) is not null)
                 .Cast<string>()
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
@@ -561,7 +553,7 @@ public sealed class RouteGlobeWebView : ContentControl
         set
         {
             var next = value?.Trim().ToLowerInvariant();
-            if (next is not ("nl" or "de" or "fi" or "ru" or "it" or "ru-de"))
+            if (next != "ru-de" && NormalizeCountryCode(next) is null)
                 next = null;
             if (_activeAutoRouteKey == next)
                 return;
@@ -641,7 +633,7 @@ public sealed class RouteGlobeWebView : ContentControl
         var value = selectedRouteId?.Trim().ToLowerInvariant();
         if (value is "local:zapret" or "zapret" or "local")
             return "local:zapret";
-        if (value is not null && RouteKeys.Contains(value))
+        if (value is not null && (RouteKeys.Contains(value) || NormalizeCountryCode(value) is not null))
             return value;
 
         var tokens = (selectedRouteId ?? string.Empty)
@@ -650,6 +642,8 @@ public sealed class RouteGlobeWebView : ContentControl
             .ToHashSet(StringComparer.Ordinal);
         if (tokens.Contains("DE") && (tokens.Contains("RU") || tokens.Contains("LTE")))
             return "ru-de";
+        if (selectedRouteId is not null && DeyttConnect.Protocol.RouteRegion.TryParseTag(selectedRouteId, out var country, out _))
+            return country.ToLowerInvariant();
         if (tokens.Contains("NL"))
             return "nl";
         if (tokens.Contains("DE"))
@@ -1423,7 +1417,7 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
             }
             return;
         }
-        if (!TapKeys.Contains(node))
+        if (node != "user" && NormalizeCountryCode(node) is null)
             return;
 
         Dispatcher.UIThread.Post(() =>
@@ -1821,6 +1815,6 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
     private static string? NormalizeCountryCode(string? countryCode)
     {
         var normalized = countryCode?.Trim().ToUpperInvariant();
-        return normalized is "NL" or "DE" or "FI" or "RU" or "IT" ? normalized : null;
+        return DeyttConnect.Protocol.RouteRegion.IsCountryCode(normalized) ? normalized : null;
     }
 }

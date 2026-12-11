@@ -3,6 +3,7 @@ package space.deytt.connect
 import android.content.Context
 import androidx.core.content.edit
 import org.json.JSONObject
+import java.util.Locale
 
 enum class TunnelEngine { LIBBOX, AMNEZIAWG, OPENFLUX, LOCAL }
 
@@ -129,7 +130,7 @@ class SelectedRouteStore(context: Context) {
                 flag = RouteCatalog.flag("DE")
                 protocol = RouteProtocol.OPENFLUX
             } else if (engine == TunnelEngine.AMNEZIAWG) {
-                val mark = Regex("^(NL|DE|RU|FI|IT)(?:$|[-_\\s:])", RegexOption.IGNORE_CASE)
+                val mark = Regex("^([A-Z]{2})(?:$|[-_\\s:])", RegexOption.IGNORE_CASE)
                     .find(id)?.groupValues?.get(1)?.uppercase()
                 if (mark != null) {
                     countryCode = mark
@@ -152,46 +153,30 @@ class SelectedRouteStore(context: Context) {
 }
 
 object RouteCatalog {
-    private val countries = mapOf(
-        "NL" to ("🇳🇱" to "нидерланды"),
-        "DE" to ("🇩🇪" to "германия"),
-        "RU" to ("🇷🇺" to "россия"),
-        "FI" to ("🇫🇮" to "финляндия"),
-        "IT" to ("🇮🇹" to "италия"),
-    )
+    private val countryCode = Regex("[A-Z]{2}")
+    private val leadingCountry = Regex("^([A-Z]{2})(?:$|[-_\\s])", RegexOption.IGNORE_CASE)
+    private val russian = Locale.forLanguageTag("ru")
 
-    fun flag(code: String): String = when (code.trim().uppercase()) {
-        "NL" -> "🇳🇱"
-        "DE" -> "🇩🇪"
-        "RU" -> "🇷🇺"
-        "FI" -> "🇫🇮"
-        "IT" -> "🇮🇹"
-        "AUTO" -> "✦"
-        else -> "🌐"
+    fun isCountryCode(code: String): Boolean = countryCode.matches(code)
+
+    fun countryName(code: String, locale: Locale = russian): String =
+        Locale.Builder().setRegion(code).build().getDisplayCountry(locale).lowercase(locale)
+
+    fun flag(code: String): String = when (val region = code.trim().uppercase(Locale.ROOT)) {
+        "AUTO" -> "\u2726"
+        "RU-DE" -> "${flag("RU")}\u2192${flag("DE")}"
+        else -> if (isCountryCode(region)) {
+            String(region.map { 0x1F1E6 + (it - 'A') }.toIntArray(), 0, region.length)
+        } else "\uD83C\uDF10"
     }
 
-    private val awgCountries = mapOf(
-        "NL" to ("🇳🇱" to "нидерланды"),
-        "DE" to ("🇩🇪" to "германия"),
-        "RU" to ("🇷🇺" to "россия"),
-        "FI" to ("🇫🇮" to "финляндия"),
-        "IT" to ("🇮🇹" to "италия"),
-    )
+    fun countryGroups(routes: List<DeyttRoute>): List<Pair<String, List<DeyttRoute>>> = routes
+        .filter { (isCountryCode(it.countryCode) && it.countryCode != "EU") || it.countryCode == "AWG_UNKNOWN" }
+        .groupBy { it.countryCode }
+        .map { (code, group) -> code to group.distinctBy { it.id } }
 
-    /** Derive visible countries from the same supported catalog used to parse routes. */
-    fun countryGroups(routes: List<DeyttRoute>): List<Pair<String, List<DeyttRoute>>> {
-        val grouped = routes.groupBy { it.countryCode }
-        return (countries.keys + "AWG_UNKNOWN").mapNotNull { code ->
-            grouped[code]?.distinctBy { it.id }?.takeIf { it.isNotEmpty() }?.let { code to it }
-        }
-    }
-
-    private fun awgCountry(profile: AwgProfile): Pair<String, Pair<String, String>>? {
-        val mark = Regex("^(NL|DE|RU|FI|IT)(?:$|[-_\\s])", RegexOption.IGNORE_CASE)
-            .find(profile.shortLabel.trim())?.groupValues?.get(1)?.uppercase()
-            ?: return null
-        return awgCountries[mark]?.let { mark to it }
-    }
+    private fun awgCountry(profile: AwgProfile): String? = leadingCountry
+        .find(profile.shortLabel.trim())?.groupValues?.get(1)?.uppercase(Locale.ROOT)
 
     @Suppress("UNUSED_PARAMETER")
     fun from(config: String, awgProfiles: List<AwgProfile>, openFluxProfiles: List<OpenFluxProfile> = emptyList()): List<DeyttRoute> {
@@ -216,7 +201,7 @@ object RouteCatalog {
                     }
                     continue
                 }
-                val presentation = countries[parts[1]] ?: continue
+                val country = parts[1].takeIf(::isCountryCode) ?: continue
                 val protocol = when (parts[2]) {
                     "VLESS" -> RouteProtocol.VLESS
                     "TROJAN", "TRIAL_TROJAN" -> RouteProtocol.TROJAN
@@ -231,7 +216,7 @@ object RouteCatalog {
                     else -> protocol.title
                 }
                 routes += DeyttRoute(
-                    tag, parts[1], presentation.second, presentation.first, protocol, TunnelEngine.LIBBOX, tag,
+                    tag, country, countryName(country), flag(country), protocol, TunnelEngine.LIBBOX, tag,
                     profileName = if (tag.startsWith("route:DE:TRIAL_")) "de-2 · trial" else null,
                     transportLabel = transportLabel,
                 )
@@ -247,9 +232,9 @@ object RouteCatalog {
             }
             routes += DeyttRoute(
                 profile.id,
-                country?.first ?: "AWG_UNKNOWN",
-                country?.second?.second ?: "регион не указан",
-                country?.second?.first ?: "AWG_MARK",
+                country ?: "AWG_UNKNOWN",
+                country?.let { countryName(it) } ?: "регион не указан",
+                country?.let(::flag) ?: "AWG_MARK",
                 protocol,
                 TunnelEngine.AMNEZIAWG,
                 profileName = profile.label,

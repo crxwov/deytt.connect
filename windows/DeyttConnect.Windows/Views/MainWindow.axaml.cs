@@ -1538,16 +1538,15 @@ public partial class MainWindow : Window
         else
         {
             var countryList = new StackPanel { Spacing = 10 };
-            var countryOrder = new[] { "NL", "DE", "RU", "FI", "IT", "AWG_UNKNOWN" };
-            var countries = _routes.Where(route => route.CountryCode is "NL" or "RU" or "DE" or "FI" or "IT" or "AWG_UNKNOWN")
-                .GroupBy(route => route.CountryCode)
-                .OrderBy(country => Array.IndexOf(countryOrder, country.Key)).ToArray();
+            var countries = _routes.Where(route => (DeyttConnect.Protocol.RouteRegion.IsCountryCode(route.CountryCode) && route.CountryCode != "EU") ||
+                    route.CountryCode == "AWG_UNKNOWN")
+                .GroupBy(route => route.CountryCode).ToArray();
             if (!_routeExpansionInitialized && countries.Length > 0)
             {
                 var selectedCountry = countries.FirstOrDefault(group => group.Any(route => route.Id == _selectedRoute));
                 var initialCountry = selectedCountry?.Key == "AUTO"
                     ? null
-                    : selectedCountry?.Key ?? countries.FirstOrDefault(group => group.Key == "NL")?.Key ?? countries[0].Key;
+                    : selectedCountry?.Key ?? countries[0].Key;
                 if (initialCountry is not null)
                     _expandedRouteCountries.Add(initialCountry);
                 _routeExpansionInitialized = true;
@@ -3488,7 +3487,6 @@ public partial class MainWindow : Window
         var tags = _routes.Where(route => route.CountryCode is not ("AUTO" or "EU" or "RU-DE" or "LOCAL") &&
                 route.Tag != DeyttConnect.Protocol.CdnLteProfile.RouteTag &&
                 _routeProbeResults.GetValueOrDefault(route.Tag)?.Stage != "complete")
-            .OrderBy(route => route.CountryCode switch { "NL" => 0, "DE" => 1, "RU" => 2, "FI" => 3, "IT" => 4, _ => 5 })
             .Select(route => route.Tag).Distinct(StringComparer.Ordinal)
             .Take(WindowsPipeProtocol.MaximumProbeRouteCount).ToArray();
         if (tags.Length == 0)

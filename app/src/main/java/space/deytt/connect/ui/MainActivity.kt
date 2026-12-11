@@ -702,11 +702,9 @@ class MainActivity : Activity() {
     data class RouteMapLocation(val key: String) { override fun toString(): String = key }
 
     fun availableMapLocations(): List<RouteMapLocation> {
-        return getCachedRouteCatalog().flatMap { route ->
-            when (route.countryCode.uppercase()) {
-                "NL" -> listOf(RouteMapLocation("nl")); "DE" -> listOf(RouteMapLocation("de")); "FI" -> listOf(RouteMapLocation("fi"))
-                "RU" -> listOf(RouteMapLocation("ru")); "IT" -> listOf(RouteMapLocation("it")); else -> emptyList()
-            }
+        return getCachedRouteCatalog().mapNotNull { route ->
+            route.countryCode.takeIf { RouteCatalog.isCountryCode(it) && it != "EU" }
+                ?.let { RouteMapLocation(it.lowercase()) }
         }.distinct()
     }
 

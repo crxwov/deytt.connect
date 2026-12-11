@@ -346,16 +346,9 @@ public partial class MainWindow
     private CustomMapPoint? _customMapPoint;
 
     private string[] GetAvailableMapLocations() => _routes
-        .SelectMany(route => route.CountryCode.ToUpperInvariant() switch
-        {
-            "NL" => new[] { "nl" },
-            "DE" => new[] { "de" },
-            "FI" => new[] { "fi" },
-            "RU" => new[] { "ru" },
-            "IT" => new[] { "it" },
-            "RU-DE" or "EU" => new[] { "de" },
-            _ => Array.Empty<string>(),
-        })
+        .Select(route => route.CountryCode is "RU-DE" or "EU" ? "DE" : route.CountryCode)
+        .Where(DeyttConnect.Protocol.RouteRegion.IsCountryCode)
+        .Select(code => code.ToLowerInvariant())
         .Distinct(StringComparer.Ordinal)
         .ToArray();
 
@@ -365,19 +358,7 @@ public partial class MainWindow
         if (_homeMapInitializationAllowed && _activeShellContentDialog is null)
         {
             var map = _routeGlobe ??= CreateRouteGlobe();
-            var availableLocations = _routes
-                .SelectMany(route => route.CountryCode.ToUpperInvariant() switch
-                {
-                    "NL" => new[] { "nl" },
-                    "DE" => new[] { "de" },
-                    "FI" => new[] { "fi" },
-                    "RU" => new[] { "ru" },
-                    "IT" => new[] { "it" },
-                    "RU-DE" or "EU" => new[] { "de" },
-                    _ => Array.Empty<string>(),
-                })
-                .Distinct(StringComparer.Ordinal)
-                .ToArray();
+            var availableLocations = GetAvailableMapLocations();
             map.SelectedRoute = RouteGlobeWebView.RouteKeyFor(_selectedRoute, _routes);
             map.Language = _language;
             map.AvailableLocations = availableLocations;
@@ -544,11 +525,7 @@ public partial class MainWindow
         var code = route?.CountryCode switch
         {
             "RU-DE" => "DE",
-            "NL" => "NL",
-            "DE" => "DE",
-            "FI" => "FI",
-            "IT" => "IT",
-            "RU" => "RU",
+            { } country when DeyttConnect.Protocol.RouteRegion.IsCountryCode(country) => country,
             _ => "AUTO",
         };
         var name = SelectedExitPlaceLabel(route);
@@ -577,7 +554,7 @@ public partial class MainWindow
         var endpoint = new StackPanel { Spacing = 7 };
         endpoint.Children.Add(DeyttTheme.TextBlock(eyebrow, 8, DeyttTheme.Muted,
             FontWeight.SemiBold, DeyttTheme.JetBrainsMono, wrap: false));
-        var hasLocationMarker = code is "NL" or "RU" or "DE" or "FI" or "IT";
+        var hasLocationMarker = DeyttConnect.Protocol.RouteRegion.IsCountryCode(code);
         var location = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions(hasLocationMarker ? "Auto,*" : "*"),
@@ -968,7 +945,7 @@ public partial class MainWindow
         };
         var measured = probe is not null && (PositiveLatency(probe.LatencyMilliseconds) is not null || probe.BytesPerSecond is > 0);
         var statusTone = connected ? "good" : failed ? "error" : startingTone(connecting, routeProbeActive, healthUnknown);
-        var countryCode = destination.Code is "NL" or "DE" or "RU" or "FI" or "IT" ? destination.Code : "";
+        var countryCode = DeyttConnect.Protocol.RouteRegion.IsCountryCode(destination.Code) ? destination.Code : "";
           var actionTone = connected ? "connected" : failed ? "error" :
               connecting || stopping || _vpnActionInProgress || routeProbeActive ? "connecting" : "idle";
           var isZapretRoute = displayedRoute?.Protocol == "LOCAL" || _selectedRoute == DeyttConnect.Protocol.LocalBypass.RouteId;

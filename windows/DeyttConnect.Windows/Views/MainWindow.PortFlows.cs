@@ -259,16 +259,8 @@ public partial class MainWindow
             return;
         }
 
-        var countryCode = node.ToLowerInvariant() switch
-        {
-            "nl" => "NL",
-            "de" => "DE",
-            "fi" => "FI",
-            "it" => "IT",
-            "ru" => "RU",
-            _ => null,
-        };
-        if (countryCode is null)
+        var countryCode = node.ToUpperInvariant();
+        if (!DeyttConnect.Protocol.RouteRegion.IsCountryCode(countryCode))
             return;
 
         var countryRoutes = _routes.Where(route =>

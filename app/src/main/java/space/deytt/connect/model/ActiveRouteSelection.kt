@@ -7,7 +7,7 @@ data class ActiveRouteSelection(
     val outboundTag: String = "",
 ) {
     companion object {
-        private val directRoute = Regex("^route:(NL|DE|FI|RU|IT)(?::|$)", RegexOption.IGNORE_CASE)
+        private val directRoute = Regex("^route:([A-Z]{2})(?::|$)", RegexOption.IGNORE_CASE)
 
         fun configuredAutoRoute(
             selected: SelectedRoute,
@@ -45,15 +45,7 @@ data class ActiveRouteSelection(
                 return ActiveRouteSelection("DE", "ru-de", normalized)
             }
             val country = directRoute.find(normalized)?.groupValues?.get(1)?.uppercase() ?: return null
-            val routeKey = when (country) {
-                "NL" -> "nl"
-                "DE" -> "de"
-                "FI" -> "fi"
-                "RU" -> "ru"
-                "IT" -> "it"
-                else -> return null
-            }
-            return ActiveRouteSelection(country, routeKey, normalized)
+            return ActiveRouteSelection(country, country.lowercase(), normalized)
         }
     }
 }

@@ -30,6 +30,15 @@ class RouteCountryGroupsTest {
     }
 
     @Test
+    fun subscriptionRefreshReplacesAnArbitraryCountry() {
+        val first = RouteCatalog.from(config.replace("route:IT:VLESS", "route:US:VLESS"), emptyList())
+        assertEquals(listOf("DE", "US"), RouteCatalog.countryGroups(first).map { it.first })
+        val next = RouteCatalog.from(config.replace("route:IT:VLESS", "route:JP:VLESS"), emptyList())
+        assertEquals(listOf("DE", "JP"), RouteCatalog.countryGroups(next).map { it.first })
+        assertEquals("JP", ActiveRouteSelection.fromOutboundTag("route:JP:VLESS")?.exitCountry)
+    }
+
+    @Test
     fun doesNotInventItalyWhenSubscriptionHasNoItalyProfile() {
         val routes = RouteCatalog.from(config.replace("route:IT:VLESS", "unrelated"), emptyList())
 
