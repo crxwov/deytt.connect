@@ -35,7 +35,7 @@ data class ActiveRouteSelection(
             val protocol = route.protocol.title.lowercase(java.util.Locale.ROOT).replace(" ", "")
             val transport = route.transportLabel.takeUnless { it.isBlank() || it.equals(route.protocol.title, ignoreCase = true) }
             val label = if (transport == null) protocol else "$protocol+${transport.lowercase(java.util.Locale.ROOT)}"
-            return "${route.countryCode.lowercase(java.util.Locale.ROOT)}./$label"
+            return "${RouteCatalog.displayCode(route.countryCode)}./$label"
         }
 
         fun fromOutboundTag(tag: String): ActiveRouteSelection? {

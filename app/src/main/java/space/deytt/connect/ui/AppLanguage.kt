@@ -15,6 +15,9 @@ internal object AppLanguage {
         ?.takeIf { it == RU || it == EN }
         ?: if (Locale.getDefault().language == EN) EN else RU
 
+    fun countryName(context: Context, code: String): String =
+        RouteCatalog.countryName(code, Locale.forLanguageTag(current(context)))
+
     fun label(context: Context): String = if (current(context) == EN) "english" else "русский"
 
     fun set(context: Context, language: String) {

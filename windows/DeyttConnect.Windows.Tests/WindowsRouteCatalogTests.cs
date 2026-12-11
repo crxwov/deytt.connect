@@ -95,6 +95,9 @@ public sealed class WindowsRouteCatalogTests
         using var original = JsonDocument.Parse(subscription);
         var us = Assert.Single(WindowsRouteCatalog.Parse(original.RootElement), route => route.CountryCode == "US");
         Assert.Equal("HYSTERIA2", us.Protocol);
+        Assert.Equal("\u0441\u0448\u0430", WindowsRouteCatalog.FormatCountryName(us));
+        Assert.Equal("USA", WindowsRouteCatalog.FormatCountryName(us, english: true));
+        Assert.Contains(" usa ", WindowsRouteCatalog.FormatRouteTitle(us));
         Assert.True(WindowsPreferencesStore.IsKnownRoute(us.Tag));
 
         using var refreshed = JsonDocument.Parse(subscription.Replace("route:US:HYSTERIA2", "route:JP:TROJAN", StringComparison.Ordinal)

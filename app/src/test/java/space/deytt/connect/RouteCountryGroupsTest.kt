@@ -30,6 +30,14 @@ class RouteCountryGroupsTest {
     }
 
     @Test
+    fun usaHasTheRequestedNameInEachAppLanguage() {
+        assertEquals("\u0441\u0448\u0430", RouteCatalog.countryName("US", java.util.Locale.forLanguageTag("ru")))
+        assertEquals("USA", RouteCatalog.countryName("US", java.util.Locale.ENGLISH))
+        assertEquals("usa", RouteCatalog.displayCode("US"))
+        assertEquals("jp", RouteCatalog.displayCode("JP"))
+    }
+
+    @Test
     fun subscriptionRefreshReplacesAnArbitraryCountry() {
         val first = RouteCatalog.from(config.replace("route:IT:VLESS", "route:US:VLESS"), emptyList())
         assertEquals(listOf("DE", "US"), RouteCatalog.countryGroups(first).map { it.first })

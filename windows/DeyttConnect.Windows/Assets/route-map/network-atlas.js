@@ -79,6 +79,7 @@
     }
   };
   const EN_COPY = {
+    "\u0441\u0448\u0430": "USA",
     "запрет": "zapret",
     "локальный обход": "local bypass",
     "локальный фильтр dpi": "local dpi filter",
@@ -235,7 +236,8 @@
         const v = vector(point[1], point[0]);
         return { x: total.x + v.x, y: total.y + v.y, z: total.z + v.z };
       }, { x: 0, y: 0, z: 0 })));
-      LOCATIONS[code] = { code, city: country.name || code.toUpperCase(), country: country.name || code.toUpperCase(), countryId: country.id, ...center };
+      const name = code === "us" ? "\u0441\u0448\u0430" : country.name || code.toUpperCase();
+      LOCATIONS[code] = { code, city: name, country: name, countryId: country.id, ...center };
       LOCATION_ORDER.push(code);
       ROUTES[code] = { title: LOCATIONS[code].city, eyebrow: "", nodes: [code], links: [], steps: [], description: "" };
     }
@@ -2189,7 +2191,7 @@
 
     renderRouteCopy() {
       const source = ROUTES[this.route] || ROUTES.auto;
-      const route = this.language === "en" ? (EN_ROUTES[this.route] || source) : source;
+      const route = this.language === "en" ? (EN_ROUTES[this.route] || { ...source, title: this.copy(source.title) }) : source;
       const title = this.root.querySelector("[data-atlas-title]");
       const eyebrow = this.root.querySelector("[data-atlas-eyebrow]");
       const description = this.root.querySelector("[data-atlas-description]");

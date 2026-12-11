@@ -144,7 +144,8 @@ class ProtocolActivity : Activity() {
                 "31" -> "amneziawg 3.1"
                 else -> "amneziawg"
             }
-        } else routes.firstOrNull()?.country ?: "Протокол"
+        } else if (RouteCatalog.isCountryCode(code)) AppLanguage.countryName(this, code)
+        else routes.firstOrNull()?.country ?: "Протокол"
         val root = screen()
         val selectedId = SelectedRouteStore(this).read().id
         root.addView(header(if (code == "AWG") "amneziawg" else "маршрут", title, true))
@@ -245,7 +246,7 @@ class ProtocolActivity : Activity() {
                 val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || isAwg
                 val mark = if (isDirect) "[⚡]" else "[🛰️]"
                 val mode = if (isDirect) "(speed)" else "(stable)"
-                val cc = route.countryCode.lowercase()
+                val cc = RouteCatalog.displayCode(route.countryCode)
                 val proto = when (route.protocol) {
                     RouteProtocol.VLESS -> route.transportLabel
                     RouteProtocol.TROJAN -> "trojan"

@@ -159,8 +159,12 @@ object RouteCatalog {
 
     fun isCountryCode(code: String): Boolean = countryCode.matches(code)
 
-    fun countryName(code: String, locale: Locale = russian): String =
-        Locale.Builder().setRegion(code).build().getDisplayCountry(locale).lowercase(locale)
+    fun countryName(code: String, locale: Locale = russian): String = when (code) {
+        "US" -> if (locale.language == "ru") "\u0441\u0448\u0430" else "USA"
+        else -> Locale.Builder().setRegion(code).build().getDisplayCountry(locale).lowercase(locale)
+    }
+
+    fun displayCode(code: String): String = if (code == "US") "usa" else code.lowercase(Locale.ROOT)
 
     fun flag(code: String): String = when (val region = code.trim().uppercase(Locale.ROOT)) {
         "AUTO" -> "\u2726"

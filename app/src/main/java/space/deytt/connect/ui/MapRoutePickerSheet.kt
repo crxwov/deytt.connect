@@ -113,7 +113,7 @@ internal class MapRoutePickerSheet(
             val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || route.protocol == RouteProtocol.AWG15 || route.protocol == RouteProtocol.AWG31
             val mark = if (isDirect) "[⚡]" else "[🛰️]"
             val mode = if (isDirect) "(speed)" else "(stable)"
-            val cc = route.countryCode.lowercase()
+            val cc = RouteCatalog.displayCode(route.countryCode)
             val title = when (route.protocol) {
                 RouteProtocol.AUTO -> mapCopy("автоподбор", "auto-select")
                 RouteProtocol.LTE -> "lte • белые списки"
