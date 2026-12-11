@@ -241,7 +241,7 @@ internal class RoutePageView(
                     val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || isAwg || isTrial
                     val mark = if (isDirect) "[⚡]" else "[🛰️]"
                     val mode = if (isDirect) "(speed)" else "(stable)"
-                    val cc = if (isTrial) route.profileName ?: "de-2 · trial" else route.countryCode.lowercase()
+                    val cc = if (isTrial) route.profileName ?: "de-2 · trial" else RouteCatalog.displayCode(route.countryCode)
                     val proto = when (route.protocol) {
                         RouteProtocol.VLESS -> route.transportLabel
                         RouteProtocol.TROJAN -> "trojan"
@@ -330,7 +330,7 @@ internal class RoutePageView(
             }
             if (code in expandedCountryCodes) countryState.value
             val countryHeader = host.row(
-                if (code == "AWG_UNKNOWN") "Регион не указан" else first.country,
+                if (RouteCatalog.isCountryCode(code)) AppLanguage.countryName(host, code) else first.country,
                 if (protocolSummary.isBlank()) "Маршруты не найдены" else protocolSummary,
                 first.flag,
                 "⌄",

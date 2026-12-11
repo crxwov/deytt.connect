@@ -38,6 +38,7 @@ public static class WindowsRouteCatalog
         "DE" => "Германия",
         "FI" => "Финляндия",
         "IT" => "италия",
+        "US" => "США",
         _ => RouteRegion.Name(code),
     };
 
@@ -49,6 +50,7 @@ public static class WindowsRouteCatalog
             "DE" => "germany",
             "FI" => "finland",
             "IT" => "italy",
+            "US" => "USA",
             "EU" or "RU-DE" => "europe",
             "LOCAL" => "zapret",
             "AUTO" => "auto-select",
@@ -72,7 +74,8 @@ public static class WindowsRouteCatalog
         var isDirect = isRu || isTrial || route.Protocol is "HYSTERIA2" or "TUIC" or "ANYTLS" || route.Protocol.StartsWith("AWG", StringComparison.OrdinalIgnoreCase);
         var mark = isDirect ? "[⚡]" : "[🛰️]";
         var mode = isDirect ? "(speed)" : "(stable)";
-        var cc = isTrial ? route.ProfileName ?? "de-2 · trial" : route.CountryCode.ToLowerInvariant();
+        var cc = isTrial ? route.ProfileName ?? "de-2 · trial"
+            : route.CountryCode == "US" ? "usa" : route.CountryCode.ToLowerInvariant();
         var proto = route.Protocol switch
         {
             "VLESS" => VlessTransportLabel(route.Detail),

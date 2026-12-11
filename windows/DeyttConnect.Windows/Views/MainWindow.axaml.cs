@@ -2879,7 +2879,7 @@ public partial class MainWindow : Window
         "EU" => Copy("Европа", "Europe"),
         "AWG_UNKNOWN" => Copy("Другие регионы", "Other regions"),
         "RU-DE" => Copy("lte белые списки", "lte allowlist"),
-        _ => route.CountryName,
+        _ => WindowsRouteCatalog.FormatCountryName(route, english: _language == "en"),
     };
 
     private void SelectRoute(string routeId)

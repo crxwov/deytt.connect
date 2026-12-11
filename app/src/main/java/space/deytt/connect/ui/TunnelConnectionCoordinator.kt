@@ -395,16 +395,11 @@ internal class TunnelConnectionCoordinator(
         ) return host.uiCopy("ноду выбирает сервер")
         val route = activeAutoRoute ?: routes.firstOrNull { it.id == selected.id }
         if (route == null) return host.uiCopy(selected.title)
-        val country = when (route.countryCode) {
-            "NL" -> "Нидерланды"
-            "DE", "RU-DE" -> "Германия"
-            "RU" -> "Россия"
-            "FI" -> "Финляндия"
-            "IT" -> "Италия"
-            else -> return host.uiCopy(selected.title)
-        }
+        val code = if (route.countryCode == "RU-DE") "DE" else route.countryCode
+        if (!RouteCatalog.isCountryCode(code)) return host.uiCopy(selected.title)
+        val country = AppLanguage.countryName(host, code)
         val title = activeAutoRoute?.profileName?.let { "$country · $it" } ?: country
-        return (if (route.countryCode == "RU-DE") "🇩🇪" else route.flag) + " " + host.uiCopy(title)
+        return RouteCatalog.flag(code) + " " + title
     }
 
     fun updateRouteFlow(route: DeyttRoute) {
