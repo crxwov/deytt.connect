@@ -458,6 +458,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         "FI" -> if (AppLanguage.current(context) == AppLanguage.EN) "Finland" else "Финляндии"
         "RU" -> if (AppLanguage.current(context) == AppLanguage.EN) "Russia" else "России"
         "IT" -> if (AppLanguage.current(context) == AppLanguage.EN) "Italy" else "Италии"
+        "US" -> if (AppLanguage.current(context) == AppLanguage.EN) "USA" else "США"
         else -> code
     }
 
@@ -540,6 +541,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
                 "FI" in routeTokens -> "fi"
                 "RU" in routeTokens -> "ru"
                 "IT" in routeTokens -> "it"
+                "US" in routeTokens -> "us"
                 else -> "auto"
             }
         }

@@ -164,6 +164,7 @@ class ProtocolActivity : Activity() {
                     "fi" -> "FI"
                     "ru" -> "RU"
                     "it" -> "IT"
+                    "us" -> "US"
                     else -> null
                 }
                 if (tappedCountry != null && tappedCountry != code) {

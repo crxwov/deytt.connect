@@ -69,6 +69,7 @@ internal class MapRoutePickerSheet(
             "DE" -> mapCopy("германия", "germany")
             "FI" -> mapCopy("финляндия", "finland")
             "IT" -> mapCopy("италия", "italy")
+            "US" -> mapCopy("сша", "usa")
             else -> mapCopy(RouteCatalog.countryName(countryCode), RouteCatalog.countryName(countryCode, java.util.Locale.ENGLISH))
         }
         if (choices.isEmpty()) {
