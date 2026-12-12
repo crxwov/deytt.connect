@@ -291,6 +291,7 @@ public partial class MainWindow
             "DE" => Copy("Германия", "Germany"),
             "FI" => Copy("Финляндия", "Finland"),
             "IT" => Copy("Италия", "Italy"),
+            "US" => Copy("США", "USA"),
             _ => Copy("Россия", "Russia"),
         };
         if (choices.Count == 0)

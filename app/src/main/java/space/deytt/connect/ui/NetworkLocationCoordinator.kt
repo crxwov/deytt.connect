@@ -180,6 +180,7 @@ internal class NetworkLocationCoordinator(
                 "FI" -> listOf("fi")
                 "RU" -> listOf("ru")
                 "IT" -> listOf("it")
+                "US" -> listOf("us")
                 else -> emptyList()
             }
         }.toSet()
