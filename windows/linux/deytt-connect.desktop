@@ -8,3 +8,4 @@ Type=Application
 Categories=Network;
 MimeType=x-scheme-handler/deytt.connect;
 StartupNotify=true
+StartupWMClass=deytt-connect

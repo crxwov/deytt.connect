@@ -1,2 +1,18 @@
 #!/bin/sh
+# Avalonia embeds GTK in an X11 child window, including on XWayland.
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${DISPLAY:-}" ]; then
+    export GDK_BACKEND=x11
+    # Some XWayland compositors fail GBM allocation even after WebKit reports ready.
+    export WEBKIT_DISABLE_DMABUF_RENDERER="${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+fi
+# Refresh newly granted membership for a normal desktop launch before relogin.
+# Never interpolate import links into a shell command.
+if [ "$#" -eq 0 ] && [ -S /run/deytt-connect.sock ] && [ ! -w /run/deytt-connect.sock ] &&
+   id -nG "$(id -un)" | grep -qw deytt-connect; then
+    if command -v sg >/dev/null; then
+        exec sg deytt-connect -c 'exec /usr/lib/deytt-connect/DeyttConnect.Windows'
+    elif newgrp --help 2>&1 | grep -q -- '--command'; then
+        exec newgrp deytt-connect -c 'exec /usr/lib/deytt-connect/DeyttConnect.Windows'
+    fi
+fi
 exec /usr/lib/deytt-connect/DeyttConnect.Windows "$@"
