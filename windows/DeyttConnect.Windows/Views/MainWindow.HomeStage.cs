@@ -20,7 +20,6 @@ namespace DeyttConnect.Windows.Views;
 public partial class MainWindow
 {
     private Control? _homeMapPanel;
-    private ContentControl? _linuxHomeActions;
     private CancellationTokenSource? _homeProbeCancellation;
     private readonly WindowsRouteMetricCache _routeMetricCache = new();
     private HomeProbeContext? _homeProbeContext;
@@ -245,33 +244,7 @@ public partial class MainWindow
             oldHost.Children.Remove(map);
         _homeMapPanel = map;
         UpdateHomeColumns();
-        if (!OperatingSystem.IsLinux())
-            return map;
-
-        _linuxHomeActions = new ContentControl
-        {
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            MaxWidth = 680,
-            Margin = new Thickness(24),
-        };
-        RefreshLinuxHomeActions(map);
-        Grid.SetRow(map, 1);
-        return new Grid
-        {
-            RowDefinitions = new RowDefinitions("Auto,*"),
-            Children = { _linuxHomeActions, map },
-        };
-    }
-
-    private void RefreshLinuxHomeActions(RouteGlobeWebView map)
-    {
-        if (_linuxHomeActions is null)
-            return;
-        _linuxHomeActions.IsVisible = UseNativeDesktopShell;
-        if (UseNativeDesktopShell)
-            _linuxHomeActions.Content = BuildConnectionCard();
-        map.MinHeight = UseNativeDesktopShell ? 380 : 0;
+        return map;
     }
 
     private void RefreshHomePageInPlace()
@@ -281,18 +254,6 @@ public partial class MainWindow
 
         ConfigureHomeMap(map);
         _homeMapPanel = map;
-        if (_linuxHomeActions?.Parent is Grid linuxHome)
-        {
-            if (!linuxHome.Children.Contains(map))
-            {
-                if (map.Parent is Panel oldHost)
-                    oldHost.Children.Remove(map);
-                linuxHome.Children.Add(map);
-            }
-            RefreshLinuxHomeActions(map);
-            return;
-        }
-
         if (_pageViews.TryGetValue(MainTab.Home, out var homePage) &&
             !homePage.View.Children.Contains(map))
         {
@@ -352,130 +313,22 @@ public partial class MainWindow
         .Distinct(StringComparer.Ordinal)
         .ToArray();
 
-    private Control BuildMapPanel()
-    {
-        var layout = new Grid();
-        if (_homeMapInitializationAllowed && _activeShellContentDialog is null)
-        {
-            var map = _routeGlobe ??= CreateRouteGlobe();
-            var availableLocations = GetAvailableMapLocations();
-            map.SelectedRoute = RouteGlobeWebView.RouteKeyFor(_selectedRoute, _routes);
-            map.Language = _language;
-            map.AvailableLocations = availableLocations;
-            map.OriginConsentGranted = _mapRegionEnabled && _mapRegionConsentGranted;
-            map.OriginLocation = _mapOriginLocation;
-            map.CustomMapPoint = _customMapPoint;
-            map.TrafficActive = IsVpnDisplayConnected();
-            map.ReducedMotion = _reduceMotion;
-            // A normal IP lookup follows the machine's upstream VPN (for example Happ).
-            // It cannot prove which exit the DEYTT tunnel selected.
-            map.EgressCountryCode = null;
-            map.ActiveAutoRouteKey = IsVpnDisplayConnected()
-                ? ConfirmedHomeRouteKey()
-                : null;
-
-            if (map.Parent is Panel oldHost)
-                oldHost.Children.Remove(map);
-            layout.Children.Add(map);
-        }
-        else
-        {
-            layout.Children.Add(BuildMapLoadingView());
-        }
-
-        return layout;
-    }
-
     private Control BuildMapLoadingView()
     {
-        // Clean transparent panel during startup: typewriter splash (./c) covers the window
-        // until the globe map is fully ready, preventing any radar/text flicker.
+        if (OperatingSystem.IsLinux() && !_qaFixture)
+        {
+            var status = DeyttTheme.TextBlock(Copy("загружаем ./connect…", "loading ./connect…"),
+                16, DeyttTheme.Muted, FontWeight.SemiBold);
+            status.HorizontalAlignment = HorizontalAlignment.Center;
+            status.VerticalAlignment = VerticalAlignment.Center;
+            return status;
+        }
         return new Panel
         {
             Background = Brushes.Transparent,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };
-    }
-
-    private Control BuildHomeRouteDetails()
-    {
-        var selected = _routes.FirstOrDefault(route => route.Id == _selectedRoute);
-        var displayedRoute = IsVpnDisplayConnected()
-            ? _routes.FirstOrDefault(route => route.Tag == (_vpnSnapshot.ActiveRouteTag ?? _vpnSnapshot.RouteTag)) ?? selected
-            : selected;
-        var details = new StackPanel { Spacing = _compactLayout ? 18 : 24 };
-        var routeName = displayedRoute?.CountryCode switch
-        {
-            "EU" when displayedRoute?.Protocol == "LTE" => "lte • белые списки",
-            "RU-DE" => Copy("lte · белые списки", "lte · allowlist"),
-            "LOCAL" => Copy("запрет", "zapret"),
-            "AUTO" or null => Copy("автоподбор", "auto-select"),
-            _ => RouteCountryName(displayedRoute!),
-        };
-        var destination = GetHomeDestinationParts(displayedRoute);
-        var location = new StackPanel { Spacing = 4 };
-        location.Children.Add(DeyttTheme.TextBlock(routeName, 18, DeyttTheme.Muted,
-            FontWeight.SemiBold));
-        location.Children.Add(DeyttTheme.TextBlock(destination.Name, 32, DeyttTheme.Text,
-            FontWeight.Bold));
-        location.Children.Add(DeyttTheme.TextBlock(ProtocolDescriptor(displayedRoute), 18,
-            DeyttTheme.Text, FontWeight.SemiBold));
-        details.Children.Add(location);
-        details.Children.Add(BuildHomeRouteDiagnostic(displayedRoute?.Tag));
-        return details;
-    }
-
-    private Control BuildHomeTrafficPath(WindowsRoute? route)
-    {
-        var origin = GetHomeOriginParts();
-        var destination = route?.CountryCode == "AUTO"
-            ? ("AUTO", Copy("Выход", "Exit"), Copy("выберется автоматически", "selected automatically"))
-            : GetHomeDestinationParts(route);
-        var points = route?.CountryCode == "RU-DE"
-            ? new[]
-            {
-                (Copy("СЕТЬ", "NETWORK"), origin.Code, origin.Name, origin.Hint),
-                (Copy("УЗЕЛ", "HOP"), "RU", Copy("Россия", "Russia"), Copy("узел маршрута", "route node")),
-                (Copy("ВЫХОД", "EXIT"), destination.Item1, destination.Item2, destination.Item3),
-            }
-            : new[]
-            {
-                (Copy("СЕТЬ", "NETWORK"), origin.Code, origin.Name, origin.Hint),
-                (Copy("ВЫХОД", "EXIT"), destination.Item1, destination.Item2, destination.Item3),
-            };
-        var columns = new List<string>();
-        for (var index = 0; index < points.Length; index++)
-        {
-            columns.Add("*");
-            if (index < points.Length - 1)
-                columns.Add("Auto");
-        }
-        var path = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions(string.Join(",", columns)),
-            ColumnSpacing = 8,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        for (var index = 0; index < points.Length; index++)
-        {
-            var point = points[index];
-            var node = RoutePathNode(point.Item1, point.Item2, point.Item3, point.Item4);
-            Grid.SetColumn(node, index * 2);
-            path.Children.Add(node);
-            if (index >= points.Length - 1)
-                continue;
-            var arrow = DeyttTheme.TextBlock("→", 19, DeyttTheme.Sky, FontWeight.Medium, wrap: false);
-            arrow.HorizontalAlignment = HorizontalAlignment.Center;
-            arrow.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(arrow, index * 2 + 1);
-            path.Children.Add(arrow);
-        }
-
-        var card = DeyttTheme.Card(path, DeyttTheme.Surface, DeyttTheme.Line,
-            16, new Thickness(13, 11));
-        AutomationProperties.SetAutomationId(card, "HomeTrafficPath");
-        return card;
     }
 
     private string ProtocolDescriptor(WindowsRoute? route)
@@ -499,27 +352,6 @@ public partial class MainWindow
         };
     }
 
-    private (string Code, string Name, string Hint) GetHomeOriginParts()
-    {
-        if (!_mapRegionEnabled || !_mapRegionConsentGranted)
-            return ("—", Copy("Регион скрыт", "Region hidden"), Copy("по настройкам приватности", "privacy setting"));
-        if (_mapOriginLocation is { } origin)
-        {
-            var city = !string.IsNullOrWhiteSpace(origin.City)
-                ? origin.City
-                : !string.IsNullOrWhiteSpace(origin.Region)
-                    ? origin.Region
-                    : Copy("Ваша сеть", "Your network");
-            return (string.IsNullOrWhiteSpace(origin.CountryCode) ? "IP" : origin.CountryCode,
-                city, Copy("примерно по IP · не GPS", "approx. by IP · not GPS"));
-        }
-        if (_mapLocationCancellation is not null && !_mapLocationRequestIsEgress)
-            return ("IP", Copy("Определяем…", "Looking up…"), Copy("данные не сохраняются", "not stored"));
-        if (_mapLocationIssue is not null)
-            return ("—", Copy("Регион недоступен", "Region unavailable"), Copy("проверьте соединение", "check connection"));
-        return ("IP", Copy("Текущая сеть", "Current network"), Copy("примерное определение", "approximate lookup"));
-    }
-
     private (string Code, string Name, string Hint) GetHomeDestinationParts(WindowsRoute? route)
     {
         var code = route?.CountryCode switch
@@ -535,47 +367,6 @@ public partial class MainWindow
         return (code, name, hint);
     }
 
-    private static string ProtocolPath(WindowsRoute? route) => route?.Protocol.ToUpperInvariant() switch
-    {
-        "VLESS" => "./vless+ws",
-        "TROJAN" => "./trojan+ws",
-        "HYSTERIA2" => "./hysteria2",
-        "TUIC" => "./tuic",
-        "ANYTLS" => "./anytls",
-        "AWG15" => "./amnezia1.5",
-        "AWG31" => "./amnezia3.1",
-        "LTE" => "./lte",
-        "CHAIN" => "./lte ru+de",
-        _ => "./auto",
-    };
-
-    private static Control RoutePathNode(string eyebrow, string code, string name, string hint)
-    {
-        var endpoint = new StackPanel { Spacing = 7 };
-        endpoint.Children.Add(DeyttTheme.TextBlock(eyebrow, 8, DeyttTheme.Muted,
-            FontWeight.SemiBold, DeyttTheme.JetBrainsMono, wrap: false));
-        var hasLocationMarker = DeyttConnect.Protocol.RouteRegion.IsCountryCode(code);
-        var location = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions(hasLocationMarker ? "Auto,*" : "*"),
-            ColumnSpacing = 6,
-        };
-        if (hasLocationMarker)
-            location.Children.Add(RouteFlagVisual.Create(code, 23, 15));
-        var locationText = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        var locationName = DeyttTheme.TextBlock(name, 13, DeyttTheme.Text,
-            FontWeight.SemiBold, DeyttTheme.InterTight, wrap: false);
-        locationName.TextTrimming = TextTrimming.CharacterEllipsis;
-        locationText.Children.Add(locationName);
-        var detail = DeyttTheme.TextBlock(hint, 9, DeyttTheme.Muted, wrap: false);
-        detail.TextTrimming = TextTrimming.CharacterEllipsis;
-        locationText.Children.Add(detail);
-        Grid.SetColumn(locationText, hasLocationMarker ? 1 : 0);
-        location.Children.Add(locationText);
-        endpoint.Children.Add(location);
-        return endpoint;
-    }
-
     private RouteGlobeWebView CreateRouteGlobe()
     {
         var map = new RouteGlobeWebView(_disableNativeMapInitialization)
@@ -585,14 +376,6 @@ public partial class MainWindow
             Language = _language,
             ReducedMotion = _reduceMotion,
         };
-        if (OperatingSystem.IsLinux())
-        {
-            map.AtlasAvailabilityChanged += () => Dispatcher.UIThread.Post(() =>
-            {
-                if (ReferenceEquals(_routeGlobe, map) && IsVisible)
-                    ShowTab(_activeTab, reuseCachedPage: true);
-            });
-        }
         map.NodeTapped += node => _ = ShowMapRoutePickerAsync(node);
         map.HomeActionRequested += HandleHomeActionRequested;
         map.ImmersiveModeRequested += SetMapImmersive;

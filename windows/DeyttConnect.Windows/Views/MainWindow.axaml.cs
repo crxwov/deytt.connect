@@ -83,12 +83,8 @@ public partial class MainWindow : Window
     private bool _responsiveLayoutInitialized;
     private bool _mapImmersive;
     private Avalonia.Controls.WindowState _windowStateBeforeMapImmersive = Avalonia.Controls.WindowState.Normal;
-    private Border? _homeConnectionCard;
-    private Grid? _homeConnectionLayout;
-    private Border? _homeConnectionPrimaryAction;
     private RouteGlobeWebView? _routeGlobe;
-    private bool UseNativeDesktopShell => _disableNativeMapInitialization ||
-        (OperatingSystem.IsLinux() && _routeGlobe?.IsAtlasReady != true);
+    private bool UseNativeDesktopShell => _disableNativeMapInitialization;
 
     public MainWindow() : this((string?)null)
     {
@@ -267,13 +263,13 @@ public partial class MainWindow : Window
         if (_startupFlowStarted)
             return;
         _startupFlowStarted = true;
-        _homeMapInitializationAllowed = true;
+        // Switching to setup destroys a pending WebKit adapter before its first navigation.
+        _homeMapInitializationAllowed = !OperatingSystem.IsLinux();
         UpdateResponsiveLayout();
 
         await Task.Delay(200);
 
-        if (OperatingSystem.IsWindows())
-            await ShowStartupExternalVpnNoticeAsync();
+        await ShowStartupExternalVpnNoticeAsync();
 
         using var startupRestoreTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         try
@@ -310,7 +306,7 @@ public partial class MainWindow : Window
         // Resolve the initial account/setup flow before creating the Windows WebView2
         // child HWND. Replacing the Home page during controller creation aborts COM init.
         _homeMapInitializationAllowed = true;
-        if (OperatingSystem.IsWindows() && IsVisible && _activeTab == MainTab.Home)
+        if (IsVisible && _activeTab == MainTab.Home)
             ShowTab(MainTab.Home);
         SplashOverlay.RequestDismiss();
     }
@@ -468,9 +464,17 @@ public partial class MainWindow : Window
 
         _activeTab = tab;
         _shellViewModel.ActivePage = tab.ToString();
-        var pageFingerprint = GetPageStateFingerprint(tab);
+        var webTab = OperatingSystem.IsLinux() && !UseNativeDesktopShell &&
+            _routeGlobe is not null && _pageViews.ContainsKey(MainTab.Home) &&
+            tab is MainTab.Routes or MainTab.Profile or MainTab.Settings;
+        var pageFingerprint = webTab ? default : GetPageStateFingerprint(tab);
         Control page;
-        if (IsPersistentPage(tab) && _pageViews.TryGetValue(tab, out var cachedPage))
+        if (webTab)
+        {
+            // The desktop HTML owns these tabs. Do not construct hidden native pages.
+            page = _pageViews[MainTab.Home].View;
+        }
+        else if (IsPersistentPage(tab) && _pageViews.TryGetValue(tab, out var cachedPage))
         {
             page = cachedPage.View;
             if (tab == MainTab.Home && _homeMapInitializationAllowed && _routeGlobe is null)
@@ -511,11 +515,11 @@ public partial class MainWindow : Window
         }
 
         ShowPageInHost(tab, page);
-        if (!_qaFixture && previousTab != tab && tab == MainTab.Routes && _sessionToken is not null)
+        if (_sessionRestoreComplete && !_qaFixture && previousTab != tab && tab == MainTab.Routes && _sessionToken is not null)
             _ = RefreshSignedInAccountAsync();
         if (previousTab != tab)
             _pageEntranceCancellation?.Cancel();
-        if (previousTab != tab && tab != MainTab.Home)
+        if (!webTab && previousTab != tab && tab != MainTab.Home)
             _ = PlayEntranceAsync(page);
         SetNavigation(HomeNav, NavigationIconKind.Home, Copy("Главная", "Home"), tab == MainTab.Home);
         SetNavigation(RoutesNav, NavigationIconKind.Routes, Copy("Маршруты", "Routes"), tab == MainTab.Routes);
@@ -1018,22 +1022,6 @@ public partial class MainWindow : Window
             PageHost.Width = availableWidth;
     }
 
-    private void UpdateHomeConnectionLayout()
-    {
-        if (_homeConnectionCard is null || _homeConnectionLayout is null ||
-            _homeConnectionPrimaryAction is null)
-            return;
-
-        _homeConnectionLayout.ColumnDefinitions = new ColumnDefinitions("*");
-        _homeConnectionLayout.RowDefinitions = new RowDefinitions("Auto,Auto,Auto");
-        _homeConnectionLayout.RowSpacing = _compactLayout ? 18 : 28;
-        Grid.SetColumn(_homeConnectionPrimaryAction, 0);
-        Grid.SetRow(_homeConnectionPrimaryAction, 2);
-        _homeConnectionPrimaryAction.Height = 64;
-        _homeConnectionCard.Padding = new Thickness(0);
-        _homeConnectionCard.CornerRadius = new CornerRadius(0);
-    }
-
     private void ApplyVisualPreferences()
     {
         var dark = _themePreference switch
@@ -1211,179 +1199,6 @@ public partial class MainWindow : Window
             "RU" => Copy("Санкт-Петербург", "Saint Petersburg"),
             _ => RouteTitle(),
         };
-    }
-
-    private Control BuildConnectionCard()
-    {
-        var signedIn = _sessionToken is not null || _keysSnapshot?.HappAvailable == true;
-        var restoringSession = !_sessionRestoreComplete && !_qaFixture;
-        var subscriptionReady = _keysSnapshot?.HappAvailable == true;
-        var profileReady = !string.IsNullOrWhiteSpace(_keysSnapshot?.ProfileJson);
-        var connected = IsVpnDisplayConnected();
-        var tunnelActive = IsVpnTunnelActive(_vpnSnapshot.State);
-        var healthUnknown = tunnelActive && !connected;
-        var connecting = _vpnSnapshot.State is "starting" or "checking";
-        var stopping = _vpnSnapshot.State == "stopping" || _vpnCancelInProgress;
-        var starting = connecting || stopping || _vpnActionInProgress || _routeProbeInProgress || healthUnknown;
-        var canCancel = connecting && !_vpnCancelRequested && !_routeProbeInProgress;
-        var isError = _vpnSnapshot.State == "error";
-        var contents = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*"),
-            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
-            RowSpacing = _compactLayout ? 10 : 12,
-        };
-        var stateTitle = restoringSession
-            ? Copy("Подготавливаем подключение", "Preparing connection")
-            : _qaFixture && isError
-            ? Copy("Ошибка VPN", "VPN error")
-            : !_vpnServiceAvailable && isError
-            ? Copy("Статус VPN неизвестен", "VPN status unknown")
-            : healthUnknown
-            ? Copy("Проверяем VPN-трафик…", "Checking VPN traffic…")
-            : connected
-            ? Copy("Подключено", "Connected")
-            : starting
-                ? _routeProbeInProgress
-                    ? Copy("Проверяем маршруты…", "Checking routes…")
-                    : stopping
-                        ? Copy("Останавливаем VPN…", "Stopping VPN…")
-                    : healthUnknown || _vpnSnapshot.State is "checking" or "degraded"
-                        ? Copy("Проверяем VPN-трафик…", "Verifying VPN traffic…")
-                        : Copy("Подключаем VPN…", "Connecting VPN…")
-                : Copy("Не подключено", "Not connected");
-        var connectionDetail = restoringSession
-            ? Copy("Восстанавливаем сохранённую сессию…", "Restoring your saved session…")
-            : connected
-            ? _qaFixture
-                ? Copy("Синтетический статус · туннель не запускался", "Synthetic status · no tunnel was started")
-                : _vpnSnapshot.RouteTag == LocalBypass.RouteId ? "запрет · локальный обход dpi · без смены ip"
-                : $"{RouteTitleForTag(_vpnSnapshot.RouteTag)} · {Copy("проверка трафика пройдена", "traffic verified")}"
-            : healthUnknown
-                ? _vpnSnapshot.State == "unknown"
-                    ? _vpnSnapshot.Detail
-                    : Copy("Туннель оставлен включённым; ждём успешную проверку трафика", "Tunnel remains on; waiting for a successful traffic check")
-            : starting
-                ? _routeProbeInProgress
-                    ? Copy("Проверяем HTTPS и скорость каждого выхода", "Measuring HTTPS and speed for each exit")
-                    : stopping
-                        ? Copy("Завершаем подключение и освобождаем туннель", "Finishing the connection and releasing the tunnel")
-                    : Copy("Подождите несколько секунд", "This may take a few seconds")
-                : isError
-                    ? _vpnSnapshot.Detail
-                    : signedIn && !_vpnServiceAvailable
-                        ? Copy("Установите службу VPN в настройках приложения", "Install the VPN service in app settings")
-                        : signedIn && subscriptionReady && profileReady
-                            ? Copy("Подписка готова · выберите маршрут и подключитесь", "Subscription ready · choose a route and connect")
-                : signedIn
-                    ? _profileLoadIssue ?? Copy("Нет активной подписки", "No active subscription")
-                    : Copy("Войдите через Telegram, чтобы загрузить подписку", "Sign in with Telegram to load your subscription");
-        var primaryLabel = restoringSession
-            ? Copy("Загрузка…", "Loading…")
-            : tunnelActive
-            ? Copy("Отключить", "Disconnect")
-            : starting
-                ? canCancel
-                    ? Copy("Отменить подключение", "Cancel connection")
-                : _routeProbeInProgress
-                    ? Copy("Идёт диагностика…", "Diagnostics running…")
-                    : stopping
-                        ? Copy("Отключаем…", "Disconnecting…")
-                        : Copy("Подключение…", "Connecting…")
-            : !signedIn
-                ? Copy("Войти через Telegram", "Sign in with Telegram")
-                : !subscriptionReady || !profileReady
-                    ? Copy("Открыть профиль", "Open profile")
-                    : !_vpnServiceAvailable
-                        ? Copy("Настроить VPN", "Set up VPN")
-                        : Copy("Подключиться", "Connect");
-
-        var stateCopy = new StackPanel { Spacing = 8 };
-        var stateTitleText = DeyttTheme.TextBlock(stateTitle, _compactLayout ? 32 : _mediumLayout ? 44 : 56,
-            isError ? DeyttTheme.Coral : DeyttTheme.Text,
-            FontWeight.Bold, DeyttTheme.Unbounded, wrap: false);
-        stateCopy.Children.Add(stateTitleText);
-        if (isError || healthUnknown)
-            stateCopy.Children.Add(DeyttTheme.TextBlock(connectionDetail, 14,
-                isError ? DeyttTheme.Coral : DeyttTheme.Muted));
-        var status = stateCopy;
-
-        var actionLabel = DeyttTheme.TextBlock(primaryLabel, 18,
-            Colors.White, FontWeight.SemiBold, DeyttTheme.InterTight, wrap: false);
-        actionLabel.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
-        actionLabel.TextAlignment = TextAlignment.Center;
-        AutomationProperties.SetAutomationId(actionLabel, "HomeConnectionActionLabel");
-
-        var primary = DeyttTheme.Action(actionLabel, () =>
-        {
-            if (_qaFixture || restoringSession)
-                return;
-            if (canCancel)
-            {
-                _ = CancelVpnConnectionAsync();
-                return;
-            }
-            if (starting && !healthUnknown)
-                return;
-            if (tunnelActive)
-                _ = ToggleVpnAsync(disconnectOnly: true);
-            else if (!signedIn)
-                ShowSignInDialog();
-            else if (!subscriptionReady || !profileReady)
-                ShowTab(MainTab.Profile);
-            else if (!_vpnServiceAvailable)
-                ShowTab(MainTab.Settings);
-            else
-                _ = ToggleVpnAsync();
-        });
-        primary.IsEnabled = !restoringSession && (!starting || canCancel || healthUnknown);
-        primary.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-        primary.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
-        primary.HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center;
-        primary.VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center;
-        primary.Padding = new Thickness(16, 12, 16, 12);
-        AutomationProperties.SetAutomationId(primary, "HomeConnectionAction");
-        status.IsVisible = true;
-        status.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
-        status.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
-        status.Margin = new Thickness(0);
-        status.IsHitTestVisible = false;
-        AutomationProperties.SetAutomationId(status, "HomeConnectionStatus");
-        Grid.SetColumn(status, 0);
-        Grid.SetRow(status, 0);
-        contents.Children.Add(status);
-
-        var actionTile = new Border
-        {
-            IsVisible = !restoringSession,
-            Height = 64,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(12),
-            Background = DeyttTheme.Brush(isError ? DeyttTheme.Coral :
-                starting ? DeyttTheme.Surface2 : DeyttTheme.BlueDeep),
-            Child = primary,
-        };
-        AutomationProperties.SetAutomationId(actionTile, "HomeConnectionActionTile");
-        Grid.SetColumn(actionTile, 0);
-        Grid.SetRow(actionTile, 2);
-        contents.Children.Add(actionTile);
-        var routeDetails = BuildHomeRouteDetails();
-        Grid.SetColumn(routeDetails, 0);
-        Grid.SetRow(routeDetails, 1);
-        contents.Children.Add(routeDetails);
-
-        _homeConnectionCard = new Border
-        {
-            Background = DeyttTheme.Brush(Colors.Transparent),
-            Padding = new Thickness(0),
-            Child = contents,
-        };
-        _homeConnectionLayout = contents;
-        _homeConnectionPrimaryAction = actionTile;
-        UpdateHomeConnectionLayout();
-        return _homeConnectionCard;
     }
 
     private Control BuildRoutesPage()
@@ -4180,6 +3995,14 @@ public partial class MainWindow : Window
         }
 
         _sessionToken = token;
+        // A saved session can show the shared desktop shell while the API loads.
+        // Keep first-run pairing and explicit imports outside WebKit startup.
+        if (OperatingSystem.IsLinux() && IsVisible && _activeTab == MainTab.Home &&
+            _initialImportUrl is null && _pendingExternalImportUrl is null)
+        {
+            _homeMapInitializationAllowed = true;
+            ShowTab(MainTab.Home);
+        }
         var subscriptionSnapshotLoaded = false;
         try
         {

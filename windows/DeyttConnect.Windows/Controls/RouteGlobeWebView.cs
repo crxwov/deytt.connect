@@ -1602,14 +1602,11 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
 
     internal bool IsAtlasReady => _pageReady;
 
-    internal event Action? AtlasAvailabilityChanged;
-
     private void SetPageReady(bool ready)
     {
         if (_pageReady == ready)
             return;
         _pageReady = ready;
-        AtlasAvailabilityChanged?.Invoke();
     }
 
     private string BuildStateScript()
