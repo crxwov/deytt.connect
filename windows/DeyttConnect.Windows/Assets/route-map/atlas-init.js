@@ -4,6 +4,9 @@
   const root = document.querySelector(".network-atlas");
   const mainPanel = root.querySelector(".home-panel-shell");
   const compactPanel = root.querySelector(".home-compact");
+  // Linux serves the desktop UI through AtlasLoopbackAssetHost.
+  const linuxWebKit = location.hostname === "127.0.0.1" && /Linux/.test(navigator.platform);
+  if (linuxWebKit) root.classList.add("linux-webkit");
   const DEFAULT_ZOOM = 0.85;
   const panelTiltStartZoom = 1;
   const panelTiltRampZoom = 0.25;
@@ -540,7 +543,7 @@
     const next = Boolean(active), changed = window.deyttMapHostActive !== next;
     window.deyttMapHostActive = next;
     root.dataset.hostActive = String(next);
-    if (window.deyttMapAtlas) window.deyttMapAtlas.setHostActive(next);
+    if (window.deyttMapAtlas) window.deyttMapAtlas.setHostActive(next && !root.classList.contains("is-blurred"));
     if (!next) {
       entranceAnimations.forEach(animation => animation.cancel());
       entranceAnimations = [];
@@ -553,7 +556,7 @@
   };
   window.deyttResumeMap = function () {
     window.deyttSetMapHostActive(true);
-    if (window.deyttMapAtlas) window.deyttMapAtlas.resumeHost();
+    if (window.deyttMapAtlas && !root.classList.contains("is-blurred")) window.deyttMapAtlas.resumeHost();
   };
   systemReducedMotion.addEventListener("change", () => {
     root.classList.toggle("reduce-motion", motionIsReduced());
@@ -692,7 +695,7 @@
     initialZoom: DEFAULT_ZOOM,
     initialLon: 15,
     initialLat: 50,
-    pixelRatioFloor: 1.25,
+    pixelRatioFloor: linuxWebKit ? 1 : 1.25,
     pixelRatioCap: 1.5,
     interactionPixelRatio: 1.25,
     stableGeography: true,
@@ -712,6 +715,7 @@
   }).then(function (atlas) {
     window.deyttMapAtlas = atlas;
     atlas.variant = "windows-home";
+    if (root.classList.contains("is-blurred")) atlas.setHostActive(false);
     const originalStart = atlas.start.bind(atlas);
     let lastZoomPres = -1;
     atlas.start = function () {

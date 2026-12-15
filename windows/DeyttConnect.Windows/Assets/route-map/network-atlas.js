@@ -623,7 +623,7 @@
       this.radius = this.root.classList.contains("is-immersive")
         ? Math.min(this.width, this.height) * 0.47
         : this.width < 1180
-          ? Math.min(this.width, this.height) * 0.405
+          ? Math.min(this.width, this.height) * (this.root.id === "stage-home" ? .51 : .405)
           : Math.min(this.width * 0.33, this.height * 0.48);
       this.targetCenterX = this.width * (this.width >= 1180 && !this.root.classList.contains("is-zoomed") && !this.root.classList.contains("is-immersive") ? .34 : .5);
       if (!Number.isFinite(this.centerX) || previousWidth !== this.width) this.centerX = this.targetCenterX;

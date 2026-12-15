@@ -668,3 +668,33 @@ html[data-theme="light"] .traffic-inspector__path, html[data-theme="light"] .tra
   35% { transform: scale(1.025); border-color: rgba(57, 232, 189, 0.65); box-shadow: 0 0 30px rgba(57, 232, 189, 0.35); }
   100% { transform: scale(1); border-color: rgba(255, 255, 255, 0.08); box-shadow: none; }
 }
+
+/* Keep the globe and controls in separate regions on tiled desktops. */
+@media (max-width: 1179px) {
+  #stage-home:not(.is-zoomed):not(.is-immersive) .home-scene {
+    position: absolute; inset: 0; min-height: 100%; padding: 0;
+  }
+  #stage-home:not(.is-zoomed):not(.is-immersive) .network-atlas__canvas-wrap {
+    position: absolute; inset: 0 auto 0 0; width: calc(95.5% - 350px); top: 54px; height: calc(100% - 54px);
+  }
+  #stage-home:not(.is-zoomed):not(.is-immersive) .home-panel-shell {
+    position: absolute; top: 50%; right: 4.5%; width: 340px; margin: 0;
+    transform: translateY(-50%) !important;
+  }
+}
+@media (max-width: 779px) {
+  #stage-home:not(.is-zoomed):not(.is-immersive) .home-scene {
+    position: relative; display: flex; flex-direction: column; align-items: center; padding: var(--desktop-header-height, 68px) 0 24px;
+  }
+  #stage-home:not(.is-zoomed):not(.is-immersive) .network-atlas__canvas-wrap {
+    position: relative; top: auto; width: 100%; height: clamp(170px, calc(100vh - 300px - var(--desktop-header-height, 68px)), 92vw);
+  }
+  #stage-home:not(.is-zoomed):not(.is-immersive) .home-panel-shell {
+    position: relative; top: auto; right: auto; width: min(90%, 400px); transform: none !important;
+  }
+}
+/* Avoid continuous conic-gradient repaints in the software compositor. */
+.linux-webkit :is(.home-action, .home-measure, .compact-action):not(:hover)::before,
+.linux-webkit :is(.home-action, .home-measure, .compact-action):not(:hover) {
+  animation: none !important;
+}

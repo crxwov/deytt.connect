@@ -6472,7 +6472,7 @@
         Math.abs(dockState.pos - dockState.targetPos) < 0.0015 &&
         Math.abs(dockState.posVel) < 0.01
       );
-      if (settled && !dockState.hovering && !dockState.dragging) {
+      if (settled && !dockState.dragging && (!dockState.hovering || stageHome?.classList.contains("linux-webkit"))) {
         dockState.pos = dockState.targetPos;
         dockState.posVel = 0;
         dockState.lastTimeMs = 0;
@@ -6604,6 +6604,8 @@
       if (stageHome) {
         stageHome.classList.toggle("is-blurred", !isHome);
         stageHome.inert = !isHome;
+        // Opacity and inert do not stop the traffic canvas behind other tabs.
+        window.deyttMapAtlas?.setHostActive(isHome && window.deyttMapHostActive !== false);
       }
 
       [stageRoutes, stageProfile, stageSettings].forEach(stage => {
