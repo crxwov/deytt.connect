@@ -16,12 +16,17 @@ internal sealed class ActiveRouteTelemetry : IDisposable
     private readonly string _selectedTag;
     private readonly string _engineTag;
 
-    private sealed record Outbound(string Type, IReadOnlySet<string> Members);
+    private sealed record Outbound(string Type, IReadOnlySet<string> Members, bool IsLocalXray = false);
 
-    private ActiveRouteTelemetry(string runtimeProfile, string selectedTag, int port, string secret, string? engineTag)
+    private ActiveRouteTelemetry(string runtimeProfile, string selectedTag, int port, string secret, string? engineTag, IReadOnlyDictionary<string, int>? localPorts)
     {
         using var document = JsonDocument.Parse(runtimeProfile);
         _outbounds = ReadOutbounds(document.RootElement);
+        // Only a service-created Xray adapter represents a measured VPN leaf.
+        if (localPorts is not null)
+            foreach (var tag in localPorts.Keys)
+                if (_outbounds.TryGetValue(tag, out var leaf) && leaf.Type == "socks")
+                    _outbounds[tag] = leaf with { IsLocalXray = true };
         _selectedTag = selectedTag;
         _engineTag = engineTag ?? document.RootElement.GetProperty("route").GetProperty("final").GetString()!;
         _http = new HttpClient(new SocketsHttpHandler
@@ -38,7 +43,7 @@ internal sealed class ActiveRouteTelemetry : IDisposable
     }
 
     public static (string Profile, ActiveRouteTelemetry Telemetry) Create(string runtimeProfile, string selectedTag,
-        string? engineTag = null)
+        string? engineTag = null, IReadOnlyDictionary<string, int>? localPorts = null)
     {
         // The engine binds the released ephemeral port. A bind collision causes its normal
         // verified startup to fail; the client never connects to another engine's API without this secret.
@@ -67,7 +72,7 @@ internal sealed class ActiveRouteTelemetry : IDisposable
             },
         };
         var profile = root.ToJsonString();
-        return (profile, new ActiveRouteTelemetry(profile, selectedTag, port, secret, engineTag));
+        return (profile, new ActiveRouteTelemetry(profile, selectedTag, port, secret, engineTag, localPorts));
     }
 
     public async Task<string?> ReadActiveRouteTagAsync(CancellationToken cancellationToken)
@@ -148,6 +153,8 @@ internal sealed class ActiveRouteTelemetry : IDisposable
                 explicitRoute ??= tag;
             if (outbound.Type is not ("selector" or "urltest"))
             {
+                if (outbound.IsLocalXray)
+                    return tag == "route:AUTO:VLESS" ? selectedTag : tag;
                 if (outbound.Type is not ("vless" or "trojan" or "hysteria2" or "tuic" or "anytls" or "wireguard" or "awg"))
                     return null;
                 if (explicitRoute is not null)
@@ -182,7 +189,7 @@ internal sealed class ActiveRouteTelemetry : IDisposable
             if (!visited.Add(tag) || !outbounds.TryGetValue(tag, out var outbound))
                 return null;
             if (outbound.Type is not ("selector" or "urltest"))
-                return outbound.Type is "vless" or "trojan" or "hysteria2" or "tuic" or "anytls" or "wireguard" or "awg"
+                return outbound.IsLocalXray || outbound.Type is "vless" or "trojan" or "hysteria2" or "tuic" or "anytls" or "wireguard" or "awg"
                     ? tag : null;
             if (!proxies.TryGetProperty(tag, out var group) || group.ValueKind != JsonValueKind.Object ||
                 !group.TryGetProperty("now", out var now) || now.ValueKind != JsonValueKind.String ||

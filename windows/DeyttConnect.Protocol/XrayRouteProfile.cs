@@ -14,7 +14,10 @@ public static class XrayRouteProfile
     private static readonly Regex RouteTag = new(@"\Aroute:(AUTO|[A-Z]{2}):[A-Z0-9_]{1,20}\z",
         RegexOptions.CultureInvariant);
 
-    public sealed record Runtime(string Profile, string Xray, IReadOnlyList<int> Ports);
+    public sealed record Runtime(string Profile, string Xray, IReadOnlyList<int> Ports)
+    {
+        public IReadOnlyDictionary<string, int> LocalPorts { get; init; } = new Dictionary<string, int>();
+    }
 
     public static void Validate(string profile) => ReadRoutes(JsonNode.Parse(profile)!.AsObject());
 
@@ -138,7 +141,10 @@ public static class XrayRouteProfile
             ["outbounds"] = outbounds,
             ["routing"] = new JsonObject { ["rules"] = rules },
         };
-        return new Runtime(root.ToJsonString(), xray.ToJsonString(), ports);
+        return new Runtime(root.ToJsonString(), xray.ToJsonString(), ports)
+        {
+            LocalPorts = routes.Zip(ports).ToDictionary(pair => pair.First.Tag, pair => pair.Second, StringComparer.Ordinal),
+        };
     }
 
     private static void AddToSelector(JsonArray proxies, string routeTag, Func<string, bool> selector)

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using DeyttConnect.Protocol;
 using Xunit;
+using DeyttConnect.Windows.Service;
 
 namespace DeyttConnect.Protocol.Tests;
 
@@ -25,6 +26,28 @@ public sealed class XrayRouteProfileTests
           }}}
         }
         """;
+
+    [Theory]
+    [InlineData("route:DE:VLESS")]
+    [InlineData("route:AUTO:VLESS")]
+    public async Task AutoAcceptsOnlyMatchingServiceCreatedXrayEndpoints(string tag)
+    {
+        var input = JsonNode.Parse(Profile.Replace("route:DE:VLESS", tag))!.AsObject();
+        input["inbounds"] = JsonNode.Parse("""[{"type":"tun","address":["172.19.0.1/30"]}]""");
+        input["route"] = JsonNode.Parse("""{"final":"автоподбор","rules":[]}""");
+        input["dns"] = JsonNode.Parse("""{"servers":[]}""");
+        var runtime = await XrayRouteProfile.PrepareAsync(input.ToJsonString(),
+            (_, _) => Task.FromResult(new[] { IPAddress.Parse("192.0.2.2") }), CancellationToken.None);
+        Assert.NotNull(runtime);
+        string Build(string json) => TunnelProfileBuilder.Build(json, "автоподбор", localPorts: runtime.LocalPorts);
+        var result = JsonNode.Parse(Build(runtime.Profile))!["outbounds"]!.AsArray();
+        Assert.Equal(tag, Assert.Single(result[0]!["outbounds"]!.AsArray())!.GetValue<string>());
+        Assert.Throws<InvalidDataException>(() => TunnelProfileBuilder.Build(runtime.Profile, "автоподбор"));
+        var changed = JsonNode.Parse(runtime.Profile)!;
+        changed["outbounds"]![1]!["server_port"] = runtime.LocalPorts[tag] + 1;
+        Assert.Throws<InvalidDataException>(() => Build(changed.ToJsonString()));
+        Assert.Throws<InvalidDataException>(() => Build(runtime.Profile.Replace("127.0.0.1", "192.0.2.1")));
+    }
 
     [Fact]
     public async Task KeepsRouteTagsWhenTheSubscriptionChangesTransport()

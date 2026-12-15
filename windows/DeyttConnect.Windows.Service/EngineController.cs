@@ -206,7 +206,7 @@ internal sealed partial class EngineController
             // A full TUN must bootstrap on the physical network; binding it to Happ creates a routing loop.
             var runtimeProfile = TunnelProfileBuilder.Build(xrayRoutes?.Profile ?? profile, routeTag, awgConfig,
                 null, customBypassDomains, customBypassProcesses, splitTunnelMode,
-                cdnLteSocksPort: lteSocksPort);
+                cdnLteSocksPort: lteSocksPort, localPorts: xrayRoutes?.LocalPorts);
             var connectionHosts = await ResolveConnectionHostsAsync(runtimeProfile, awgConfig is not null,
                 _resolveConnectionAddress, cancellationToken).ConfigureAwait(false);
             runtimeProfile = connectionHosts.Profile;
@@ -234,7 +234,7 @@ internal sealed partial class EngineController
             var measurementOutbound = awgConfig is null ? routeTag : TunnelProfileBuilder.AwgEndpointTag(routeTag);
             runtimeProfile = TunnelProfileBuilder.AddConnectedProbe(runtimeProfile, probe, measurementOutbound);
             _connectedProbe = probe;
-            (runtimeProfile, _activeRouteTelemetry) = ActiveRouteTelemetry.Create(runtimeProfile, routeTag, measurementOutbound);
+            (runtimeProfile, _activeRouteTelemetry) = ActiveRouteTelemetry.Create(runtimeProfile, routeTag, measurementOutbound, xrayRoutes?.LocalPorts);
             _tunInterfaceName = PrimaryTunInterfaceName;
             if (OperatingSystem.IsWindows())
                 (runtimeProfile, _tunInterfaceName) = WithFreshTunInterface(runtimeProfile);
@@ -289,7 +289,7 @@ internal sealed partial class EngineController
         catch (InvalidDataException error)
         {
             StopCore();
-            SetError($"Профиль подписки не подходит для Windows: {error.Message}");
+            SetError($"Ошибка профиля подписки: {error.Message}");
         }
         catch (InvalidOperationException error)
         {
@@ -356,7 +356,7 @@ internal sealed partial class EngineController
             var xrayRoutes = await XrayRouteProfile.PrepareAsync(profile, ResolveDnsAddressesAsync, probeToken)
                 .ConfigureAwait(false);
             var probeProfile = TunnelProfileBuilder.BuildProbeProfile(xrayRoutes?.Profile ?? profile, endpoints,
-                FindActiveHappTunnel());
+                FindActiveHappTunnel(), xrayRoutes?.LocalPorts);
             var resolvedProbe = await ResolveProbeAwgHostsAsync(probeProfile, endpoints,
                 ResolveDnsAddressesAsync, probeToken).ConfigureAwait(false);
             endpoints = resolvedProbe.Endpoints;

@@ -12,7 +12,7 @@ internal static class TunnelProfileBuilder
     private static readonly HashSet<string> DomainOnlyKeys =
         ["domain", "domain_suffix", "domain_keyword", "domain_regex"];
 
-    private static void ValidateAutomaticRoute(JsonArray outbounds, string autoTag)
+    private static void ValidateAutomaticRoute(JsonArray outbounds, string autoTag, IReadOnlyDictionary<string, int>? localPorts)
     {
         var byTag = outbounds.OfType<JsonObject>().ToDictionary(
             outbound => ReadString(outbound, "tag")!, StringComparer.Ordinal);
@@ -23,9 +23,14 @@ internal static class TunnelProfileBuilder
         var candidates = members.OfType<JsonValue>()
             .Select(member => member.TryGetValue<string>(out var tag) ? tag : null)
             .OfType<string>()
-            .Where(tag => RouteRegion.TryParseTag(tag, out _, out _) && byTag.TryGetValue(tag, out var outbound) &&
-                          ReadString(outbound, "type") is "vless" or "trojan" or "hysteria2" or "tuic" or "anytls" &&
-                          string.IsNullOrEmpty(ReadString(outbound, "detour")))
+            .Where(tag => byTag.TryGetValue(tag, out var outbound) &&
+                          string.IsNullOrEmpty(ReadString(outbound, "detour")) &&
+                          ((RouteRegion.TryParseTag(tag, out _, out _) &&
+                            ReadString(outbound, "type") is "vless" or "trojan" or "hysteria2" or "tuic" or "anytls") ||
+                           (localPorts is not null && localPorts.TryGetValue(tag, out var port) &&
+                            !tag.StartsWith("route:RU:", StringComparison.Ordinal) &&
+                            ReadString(outbound, "type") == "socks" && ReadString(outbound, "server") == "127.0.0.1" &&
+                            outbound["server_port"] is JsonValue value && value.TryGetValue<int>(out var actual) && actual == port)))
             .Distinct(StringComparer.Ordinal).ToArray();
         if (candidates.Length == 0)
             throw new InvalidDataException("The subscription has no servers for automatic selection.");
@@ -63,7 +68,7 @@ internal static class TunnelProfileBuilder
         IReadOnlyList<string>? customBypassDomains = null,
         IReadOnlyList<string>? customBypassProcesses = null,
         string? splitTunnelMode = null, bool pruneUnusedDependencies = true,
-        int? cdnLteSocksPort = null)
+        int? cdnLteSocksPort = null, IReadOnlyDictionary<string, int>? localPorts = null)
     {
         if (selectedTag == CdnLteProfile.RouteTag)
         {
@@ -193,7 +198,7 @@ internal static class TunnelProfileBuilder
             if (!tags.Contains(selectedTag))
                 throw new InvalidDataException("Selected route is unavailable in the subscription.");
             if (selectedTag == autoTag)
-                ValidateAutomaticRoute(outboundArray, autoTag);
+                ValidateAutomaticRoute(outboundArray, autoTag, localPorts);
             engineTag = selectedTag;
         }
 
@@ -239,7 +244,7 @@ internal static class TunnelProfileBuilder
     }
 
     public static string BuildProbeProfile(string profileJson, IReadOnlyList<ProbeRouteEndpoint> endpoints,
-        string? upstreamInterface = null)
+        string? upstreamInterface = null, IReadOnlyDictionary<string, int>? localPorts = null)
     {
         if (endpoints.Count is < 1 or > 32 ||
             endpoints.Select(endpoint => endpoint.RouteTag).Distinct(StringComparer.Ordinal).Count() != endpoints.Count ||
@@ -251,11 +256,11 @@ internal static class TunnelProfileBuilder
             if (endpoint.Port is < 1 or > 65535 || string.IsNullOrWhiteSpace(endpoint.Username) ||
                 string.IsNullOrWhiteSpace(endpoint.Password))
                 throw new InvalidDataException("A diagnostic proxy endpoint is invalid.");
-            _ = Build(profileJson, endpoint.RouteTag, endpoint.AwgConfig, upstreamInterface);
+            _ = Build(profileJson, endpoint.RouteTag, endpoint.AwgConfig, upstreamInterface, localPorts: localPorts);
         }
 
         var root = JsonNode.Parse(Build(profileJson, endpoints[0].RouteTag,
-            endpoints[0].AwgConfig, upstreamInterface, pruneUnusedDependencies: false)) as JsonObject
+            endpoints[0].AwgConfig, upstreamInterface, pruneUnusedDependencies: false, localPorts: localPorts)) as JsonObject
                    ?? throw new InvalidDataException("Subscription JSON is invalid.");
         var endpointArray = root["endpoints"] as JsonArray ?? new JsonArray();
         var endpointTags = new HashSet<string>(StringComparer.Ordinal);
