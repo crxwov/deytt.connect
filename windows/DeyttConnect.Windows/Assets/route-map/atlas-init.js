@@ -196,7 +196,7 @@
       const contactZoom = Math.max(1.18, (readableLeft - atlas.width * .34 - 20) / Math.max(1, atlas.radius));
       root.dataset.dockZoom = Math.max(1.22, contactZoom * 1.06).toFixed(3);
     }
-    const dockZoom = wide ? Number(root.dataset.dockZoom || 1.62) : 1.62;
+    const dockZoom = wide ? Number(root.dataset.dockZoom || 1.62) : atlas.width >= 780 ? .98 : 1.62;
     if (!compact && zoom >= dockZoom) setCompact(true);
     else if (compact && zoom < dockZoom / 1.12) setCompact(false);
   }
@@ -466,8 +466,11 @@
     }
   }
 
+  let appliedLanguage;
   function setLanguage(value) {
-    language = value === "en" ? "en" : "ru";
+    const next = value === "en" ? "en" : "ru";
+    if (appliedLanguage === next && document.documentElement.lang === next) return;
+    appliedLanguage = language = next;
     document.documentElement.lang = language;
     document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark";
     root.querySelector("#latency-label").textContent = strings[language].latency;

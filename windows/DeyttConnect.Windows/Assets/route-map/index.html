@@ -6649,6 +6649,8 @@
     window.deyttSwitchStage = function(stageId) {
       const item = document.querySelector(`.nav-item[data-tab="${stageId}"]`);
       if (item) {
+        // The native acknowledgement must not snap an in-flight dock animation.
+        if (item.classList.contains("is-active") && stageHome.inert === (stageId !== "home")) return;
         activateDockItem(item, false, false);
       } else {
         switchStage(stageId);
@@ -6792,6 +6794,7 @@
 
     window.deyttUpdateRouteProbe = function(tag, latency, speedMbps, stage, error) {
       if (!tag) return;
+      lastCatalogSnapshot = null;
       const en = document.documentElement.lang === "en";
       const msUnit = en ? "ms" : "мс";
       const spdUnit = en ? "mbps" : "мбит/с";
@@ -7340,6 +7343,7 @@
     });
 
     let currentRouteCatalog = [];
+    let lastCatalogSnapshot = null;
     const routeProtocolKey = route => {
       const protocol = String(route.protocol || route.protocolName || "").toLowerCase();
       if (protocol === "awg15") return "awg15";
@@ -7380,6 +7384,8 @@
 
     window.deyttSetRoutesData = function(routes) {
       if (!Array.isArray(routes)) return;
+      const snapshot = document.documentElement.lang + JSON.stringify(routes);
+      if (snapshot === lastCatalogSnapshot) return;
       currentRouteCatalog = routes;
       document.querySelectorAll(".proto-row, .smart-route-row").forEach(card => {
         const route = routeForCard(card, routes);
@@ -7445,6 +7451,7 @@
         const btn = card.querySelector(".btn-select-route[data-action-route]");
         if (btn) btn.textContent = isCurrent ? (en ? "active ✓" : "активен ✓") : (en ? "select" : "выбрать");
       });
+      lastCatalogSnapshot = snapshot;
     };
 
     // Routes Selection & Syncing with Globe (Authentic Routes from WindowsRouteCatalog)
@@ -7494,6 +7501,7 @@
     };
 
     function selectRoute(key) {
+      lastCatalogSnapshot = null;
       postHost('route:select:' + key);
       const en = document.documentElement.lang === "en";
       const route = routeForUiKey(key);

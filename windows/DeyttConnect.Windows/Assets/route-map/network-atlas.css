@@ -675,7 +675,7 @@ html[data-theme="light"] .traffic-inspector__path, html[data-theme="light"] .tra
     position: absolute; inset: 0; min-height: 100%; padding: 0;
   }
   #stage-home:not(.is-zoomed):not(.is-immersive) .network-atlas__canvas-wrap {
-    position: absolute; inset: 0 auto 0 0; width: calc(95.5% - 350px); top: 54px; height: calc(100% - 54px);
+    position: absolute; inset: 0; width: 100%; height: 100%;
   }
   #stage-home:not(.is-zoomed):not(.is-immersive) .home-panel-shell {
     position: absolute; top: 50%; right: 4.5%; width: 340px; margin: 0;

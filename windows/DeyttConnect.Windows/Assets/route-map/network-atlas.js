@@ -159,6 +159,34 @@
     return from + ((((target - from) + 540) % 360) - 180);
   }
 
+  // A vertex average can fall in a bay or lake. Keep a valid center, otherwise
+  // use the midpoint of the widest interior span near the same latitude.
+  function inlandCenter(polygon, center) {
+    const outer = polygon.rings[0];
+    const lon = nearestLongitude(outer[0][0], center.lon);
+    let south = 90, north = -90;
+    for (const [, y] of outer) { south = Math.min(south, y); north = Math.max(north, y); }
+    for (const lat of [center.lat, (south + north) / 2]) {
+      const crossings = [];
+      for (const ring of polygon.rings) {
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const [x0, y0] = ring[j], [x1, y1] = ring[i];
+          if ((y0 > lat) !== (y1 > lat))
+            crossings.push(x0 + (lat - y0) * (x1 - x0) / (y1 - y0));
+        }
+      }
+      crossings.sort((a, b) => a - b);
+      let widest = 0, midpoint = 0;
+      for (let i = 1; i < crossings.length; i += 2) {
+        const left = crossings[i - 1], right = crossings[i];
+        if (lat === center.lat && left < lon && lon < right) return center;
+        if (right - left > widest) { widest = right - left; midpoint = (left + right) / 2; }
+      }
+      if (widest > 0) return { lat, lon: nearestLongitude(0, midpoint) };
+    }
+    return center;
+  }
+
   function decodeTopology(topology) {
     const scale = topology.transform.scale;
     const translate = topology.transform.translate;
@@ -229,15 +257,16 @@
     for (const country of countries) {
       const code = COUNTRY_CODES[country.id];
       if (!code || LOCATIONS[code] || !country.polygons.length) continue;
-      const ring = country.polygons.reduce((largest, polygon) =>
-        polygon.rings[0].length > largest.length ? polygon.rings[0] : largest, []);
+      const polygon = country.polygons.reduce((largest, item) =>
+        item.rings[0].length > largest.rings[0].length ? item : largest);
+      const ring = polygon.rings[0];
       if (!ring.length) continue;
       const center = locationFromVector(normalize(ring.reduce((total, point) => {
         const v = vector(point[1], point[0]);
         return { x: total.x + v.x, y: total.y + v.y, z: total.z + v.z };
       }, { x: 0, y: 0, z: 0 })));
       const name = code === "us" ? "\u0441\u0448\u0430" : country.name || code.toUpperCase();
-      LOCATIONS[code] = { code, city: name, country: name, countryId: country.id, ...center };
+      LOCATIONS[code] = { code, city: name, country: name, countryId: country.id, ...inlandCenter(polygon, center) };
       LOCATION_ORDER.push(code);
       ROUTES[code] = { title: LOCATIONS[code].city, eyebrow: "", nodes: [code], links: [], steps: [], description: "" };
     }
@@ -620,14 +649,21 @@
       this.setCanvasResolution(this.interactionQuality
         ? this.options.stableGeography ? this.preferredPixelRatio : Math.min(this.preferredPixelRatio, this.options.interactionPixelRatio || .85)
         : this.preferredPixelRatio);
+      // Keep the bitmap and sphere size stable while the panel docks. Only
+      // the camera moves, so crossing the breakpoint never crops the left column.
+      const tiled = this.root.id === "stage-home" && this.width >= 780 && this.width < 1180 &&
+        !this.root.classList.contains("is-immersive");
+      const globeWidth = tiled ? this.width * .955 - 350 : this.width;
       this.radius = this.root.classList.contains("is-immersive")
         ? Math.min(this.width, this.height) * 0.47
         : this.width < 1180
-          ? Math.min(this.width, this.height) * (this.root.id === "stage-home" ? .51 : .405)
+          ? Math.min(globeWidth, tiled ? this.height - 54 : this.height) * (this.root.id === "stage-home" ? .51 : .405)
           : Math.min(this.width * 0.33, this.height * 0.48);
       this.targetCenterX = this.width * (this.width >= 1180 && !this.root.classList.contains("is-zoomed") && !this.root.classList.contains("is-immersive") ? .34 : .5);
+      if (tiled && !this.root.classList.contains("is-zoomed")) this.targetCenterX = globeWidth / 2;
       if (!Number.isFinite(this.centerX) || previousWidth !== this.width) this.centerX = this.targetCenterX;
       this.targetCenterY = this.height * (this.root.classList.contains("is-zoomed") || this.root.classList.contains("is-immersive") ? .62 : .5);
+      if (tiled) this.targetCenterY = this.height / 2 + 27;
       if (!Number.isFinite(this.centerY) || previousHeight !== this.height) this.centerY = this.targetCenterY;
       this.markMapDirty();
       if (this.currentBasis) {

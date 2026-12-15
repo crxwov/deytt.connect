@@ -26,7 +26,7 @@ const context = {
 const start = html.indexOf('    let currentRouteCatalog = [];');
 const end = html.indexOf('    // Routes Selection & Syncing', start);
 assert.ok(start >= 0 && end > start);
-vm.runInNewContext('let activeRouteKey = "auto";\n' + html.slice(start, end) + '\nthis.resolve = routeForUiKey; this.active = () => activeRouteKey;', context);
+vm.runInNewContext(html.slice(start, end) + '\nthis.resolve = routeForUiKey;', context);
 const routes = ['NL', 'DE', 'FI', 'IT', 'RU'].map(country => ({
   id: `route:${country}:TUIC`, tag: `route:${country}:TUIC`, countryCode: country,
   protocol: 'TUIC', protocolName: 'tuic', isSelected: country === 'DE'
@@ -38,7 +38,13 @@ for (let i = 0; i < cards.length; i++) {
   assert.equal(cards[i].label.textContent, 'tuic');
   assert.equal(context.resolve(cards[i].dataset.routeKey), routes[i]);
 }
-assert.equal(context.active(), 'de-tuic');
+assert.deepEqual(cards.filter(card => card.classes.has('is-selected')).map(card => card.dataset.routeKey), ['de-tuic']);
+context.window.deyttSetRoutesData(routes);
+context.document.documentElement.lang = 'en';
+context.window.deyttSetRoutesData(routes);
+assert.equal(cards[1].button.textContent, 'active ✓');
+context.document.documentElement.lang = 'ru';
+context.window.deyttSetRoutesData(routes);
 assert.equal(cards[1].button.textContent, 'активен ✓');
 assert.deepEqual(messages, []); // Rendering a subscription must never select/connect a route.
 context.window.deyttSetRoutesData([{ id: 'route:NL:VLESS', tag: 'route:NL:VLESS', countryCode: 'NL', protocol: 'VLESS' }]);
