@@ -272,7 +272,8 @@
         : code === "pl" ? "польша"
         : code === "ca" ? "канада"
         : country.name || code.toUpperCase();
-      LOCATIONS[code] = { code, city: name, country: name, countryId: country.id, ...inlandCenter(polygon, center) };
+      const coords = code === "ca" ? { lat: 56.1304, lon: -106.3468 } : inlandCenter(polygon, center);
+      LOCATIONS[code] = { code, city: name, country: name, countryId: country.id, ...coords };
       LOCATION_ORDER.push(code);
       ROUTES[code] = { title: LOCATIONS[code].city, eyebrow: "", nodes: [code], links: [], steps: [], description: "" };
     }

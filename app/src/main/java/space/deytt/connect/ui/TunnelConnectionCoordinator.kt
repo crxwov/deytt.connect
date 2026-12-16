@@ -291,10 +291,16 @@ internal class TunnelConnectionCoordinator(
     }
 
     fun renderStoredState() {
+        val libboxRunning = ConnectVpnService.isRunning()
+        val awgRunning = AwgTunnelController.isRunning()
+        val systemTunnelActive = isSystemTunnelActive()
+        if (!libboxRunning && !awgRunning && VpnRecoveryReceiver.enabled(host)) {
+            VpnRecoveryReceiver.disable(host)
+        }
         val snapshot = VpnStateStore(host).reconcile(
-            ConnectVpnService.isRunning(),
-            AwgTunnelController.isRunning(),
-            systemTunnelActive = isSystemTunnelActive(),
+            libboxRunning,
+            awgRunning,
+            systemTunnelActive = systemTunnelActive,
             recoveryEnabled = VpnRecoveryReceiver.enabled(host),
         )
         renderStatus(snapshot.phase, snapshot.title, snapshot.detail)

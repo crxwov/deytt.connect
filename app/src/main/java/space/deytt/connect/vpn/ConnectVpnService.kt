@@ -220,7 +220,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 }
             }
             wakeLock?.let {
-                if (!it.isHeld) it.acquire()
+                if (!it.isHeld) it.acquire(30_000L)
             }
         } catch (e: Throwable) {
             Log.w(TAG, "Failed to acquire wake lock", e)
@@ -295,7 +295,11 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_RECOVER && !VpnRecoveryReceiver.enabled(this)) {
-            if (!started) stopSelf(startId)
+            if (!started) {
+                runCatching { startForegroundCompat("Отключение…") }
+                runCatching { stopForegroundCompat() }
+                stopSelf(startId)
+            }
             return if (runtimeRunning) START_STICKY else START_NOT_STICKY
         }
         if (!started) {
@@ -340,6 +344,13 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!started && !runtimeRunning && !routeProbeOnly) {
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         operation.incrementAndGet()
         val probing = this is RouteProbeVpnService || routeProbeOnly
@@ -350,7 +361,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 sendRouteProbeResult(requestId, "", null, null, complete = true, stage = "cancelled")
                 activeRouteProbeRequestId = null
             }
-        } else {
+        } else if (!executor.isShutdown) {
             executor.execute {
                 stopTunnel()
                 openFluxExecutor.shutdownNow()
@@ -1663,7 +1674,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         return false
     }
 
-    private fun startForegroundCompat(text: String) {
+    private fun buildForegroundNotification(text: String): Notification {
         notificationText = text
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1736,6 +1747,11 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         check(!ForegroundNotificationContract.isUserClearable(notification.flags)) {
             "Foreground notification must not be user-clearable"
         }
+        return notification
+    }
+
+    private fun startForegroundCompat(text: String) {
+        val notification = buildForegroundNotification(text)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
         } else {
@@ -1760,7 +1776,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     private fun updateNotification(text: String) {
         if (!started) return
-        startForegroundCompat(text)
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, buildForegroundNotification(text))
+        }.onFailure { Log.w(TAG, "Unable to update foreground notification", it) }
     }
 
     // CommandServerHandler

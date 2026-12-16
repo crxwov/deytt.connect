@@ -86,6 +86,8 @@
   };
   const EN_COPY = {
     "\u0441\u0448\u0430": "USA",
+    "польша": "Poland",
+    "канада": "Canada",
     "москва": "Moscow",
     "амстердам": "Amsterdam",
     "нидерланды": "Netherlands",
@@ -236,8 +238,12 @@
         const v = vector(point[1], point[0]);
         return { x: total.x + v.x, y: total.y + v.y, z: total.z + v.z };
       }, { x: 0, y: 0, z: 0 })));
-      const name = code === "us" ? "\u0441\u0448\u0430" : country.name || code.toUpperCase();
-      LOCATIONS[code] = { code, city: name, country: name, countryId: country.id, ...center };
+      const name = code === "us" ? "\u0441\u0448\u0430"
+        : code === "pl" ? "польша"
+        : code === "ca" ? "канада"
+        : country.name || code.toUpperCase();
+      const coords = code === "ca" ? { lat: 56.1304, lon: -106.3468 } : center;
+      LOCATIONS[code] = { code, city: name, country: name, countryId: country.id, ...coords };
       LOCATION_ORDER.push(code);
       ROUTES[code] = { title: LOCATIONS[code].city, eyebrow: "", nodes: [code], links: [], steps: [], description: "" };
     }

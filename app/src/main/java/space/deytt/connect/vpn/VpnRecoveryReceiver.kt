@@ -14,7 +14,7 @@ class VpnRecoveryReceiver : BroadcastReceiver() {
     companion object {
         private const val PREFS = "vpn_recovery"
         private const val KEY_ENABLED = "enabled"
-        private const val CHECK_INTERVAL_MS = 60_000L
+        private const val CHECK_INTERVAL_MS = 900_000L
 
         fun enabled(context: Context): Boolean =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
@@ -36,7 +36,7 @@ class VpnRecoveryReceiver : BroadcastReceiver() {
 
         private fun schedule(context: Context) {
             context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                AlarmManager.ELAPSED_REALTIME,
                 SystemClock.elapsedRealtime() + CHECK_INTERVAL_MS,
                 pendingIntent(context),
             )
