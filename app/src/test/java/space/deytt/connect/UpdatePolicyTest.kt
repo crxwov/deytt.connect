@@ -36,6 +36,7 @@ class UpdatePolicyTest {
         assertEquals("app-universal-release.apk", ReleaseAssetPolicy.preferredName(names, listOf("armeabi-v7a")))
         assertNull(ReleaseAssetPolicy.preferredName(listOf("app-arm64-v8a-debug.apk"), listOf("arm64-v8a")))
         assertNull(ReleaseAssetPolicy.preferredName(listOf("app-x86_64-release.apk", "unrelated.apk"), listOf("arm64-v8a")))
+        assertEquals("connect-android-0.11.211.apk", ReleaseAssetPolicy.preferredName(listOf("connect-android-0.11.211.apk"), listOf("arm64-v8a")))
     }
 
     @Test fun ignoresPrereleasesAndDraftsWhenSelectingUpdaterRelease() {

@@ -68,7 +68,7 @@ internal object ReleaseAssetPolicy {
             val name = "app-$abi-release.apk"
             if (name in names) return name
         }
-        return null
+        return names.firstOrNull { it.matches(Regex("^connect-android-[0-9]+\\.[0-9]+\\.[0-9]+\\.apk$")) }
     }
 }
 

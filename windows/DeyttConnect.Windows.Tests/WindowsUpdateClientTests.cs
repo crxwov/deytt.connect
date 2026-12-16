@@ -427,5 +427,47 @@ public sealed class WindowsUpdateClientTests
         Assert.Equal(serverRelease.AssetUrl, merged.AssetUrl);
         Assert.Contains("починен зум глобуса", merged.Notes);
     }
+
+    [Fact]
+    public void SupportsConnectWindowsMsiNamingInGitHubAndServerManifest()
+    {
+        var sha = new string('b', 64);
+        var githubJson = $$"""
+            [{
+              "draft": false,
+              "prerelease": false,
+              "tag_name": "connect./0.11.212",
+              "html_url": "https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.212",
+              "assets": [
+                {
+                  "name": "connect-windows-0.11.212.msi",
+                  "browser_download_url": "https://github.com/crxwov/deytt.connect/releases/download/connect./0.11.212/connect-windows-0.11.212.msi",
+                  "size": 91477366,
+                  "digest": "sha256:{{sha}}"
+                }
+              ]
+            }]
+            """;
+        var githubRelease = WindowsUpdateClient.ParseLatestWindowsReleaseResponse(githubJson, WindowsUpdatePackageKind.Msi);
+        Assert.NotNull(githubRelease);
+        Assert.Equal("connect-windows-0.11.212.msi", githubRelease.AssetName);
+        Assert.Equal("0.11.212", githubRelease.PackageVersion);
+        Assert.True(githubRelease.CanDownloadVerifiedPackage);
+
+        var serverJson = $$"""
+            {
+              "version": "0.11.212",
+              "tag": "connect./0.11.212",
+              "page_url": "https://deytt.space/download/",
+              "windows_msi_url": "https://deytt.space/connect/releases/connect-windows-0.11.212.msi",
+              "windows_msi_size": 91477366,
+              "windows_msi_sha256": "{{sha}}"
+            }
+            """;
+        var serverRelease = WindowsUpdateClient.ParseServerManifestResponse(serverJson, WindowsUpdatePackageKind.Msi);
+        Assert.NotNull(serverRelease);
+        Assert.Equal("connect-windows-0.11.212.msi", serverRelease.AssetName);
+        Assert.True(serverRelease.CanDownloadVerifiedPackage);
+    }
 }
 

@@ -427,6 +427,19 @@ public static class WindowsUpdateClient
             }
         }
 
+        if (name.StartsWith("connect-windows-", StringComparison.Ordinal))
+        {
+            if (name.EndsWith("-portable.zip", StringComparison.Ordinal) &&
+                TryParseReleaseVersion(name["connect-windows-".Length..^"-portable.zip".Length], out assetVersion))
+                return true;
+            if (name.EndsWith(".msi", StringComparison.Ordinal) &&
+                TryParseReleaseVersion(name["connect-windows-".Length..^".msi".Length], out assetVersion))
+            {
+                packageKind = WindowsUpdatePackageKind.Msi;
+                return true;
+            }
+        }
+
         return false;
     }
 
