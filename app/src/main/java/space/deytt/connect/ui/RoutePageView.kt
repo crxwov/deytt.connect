@@ -341,10 +341,56 @@ internal class RoutePageView(
                 findViewWithTag<android.widget.ImageView>("country-chevron")?.rotation = if (code in expandedCountryCodes) 270f else 90f
                 setOnClickListener {
                     val expanded = detail.visibility != View.VISIBLE
+                    detail.animate().cancel()
+                    for (i in 0 until detail.childCount) {
+                        detail.getChildAt(i).animate().cancel()
+                    }
                     detail.visibility = if (expanded) View.VISIBLE else View.GONE
                     headerDivider.visibility = if (expanded) View.VISIBLE else View.GONE
                     if (expanded) expandedCountryCodes.add(code) else expandedCountryCodes.remove(code)
-                    findViewWithTag<android.widget.ImageView>("country-chevron")?.rotation = if (expanded) 270f else 90f
+                    val chevron = findViewWithTag<android.widget.ImageView>("country-chevron")
+                    val targetRotation = if (expanded) 270f else 90f
+                    val canAnimate = with(DeyttUi) { host.motionAllowed() }
+                    chevron?.animate()?.cancel()
+                    if (canAnimate && chevron != null) {
+                        chevron.animate()
+                            .rotation(targetRotation)
+                            .setDuration(260L)
+                            .setInterpolator(DeyttUi.appleEase)
+                            .start()
+                    } else {
+                        chevron?.rotation = targetRotation
+                    }
+                    if (expanded && canAnimate) {
+                        detail.alpha = 0f
+                        detail.translationY = -host.dp(6).toFloat()
+                        detail.animate()
+                            .alpha(1f)
+                            .translationY(0f)
+                            .setDuration(240L)
+                            .setInterpolator(DeyttUi.appleEase)
+                            .start()
+                        for (i in 0 until detail.childCount) {
+                            val child = detail.getChildAt(i)
+                            child.alpha = 0f
+                            child.translationY = host.dp(6).toFloat()
+                            child.animate()
+                                .alpha(1f)
+                                .translationY(0f)
+                                .setStartDelay(minOf(i * 22L, 140L))
+                                .setDuration(220L)
+                                .setInterpolator(DeyttUi.appleEase)
+                                .start()
+                        }
+                    } else {
+                        detail.alpha = 1f
+                        detail.translationY = 0f
+                        for (i in 0 until detail.childCount) {
+                            val child = detail.getChildAt(i)
+                            child.alpha = 1f
+                            child.translationY = 0f
+                        }
+                    }
                     if (expanded) presenter.startCountryProbe(countryState.value)
                     else presenter.cancelCountryProbe(countryState.value)
                 }

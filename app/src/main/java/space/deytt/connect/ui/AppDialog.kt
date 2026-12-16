@@ -382,6 +382,21 @@ object AppDialog {
                     setLayout(minOf(host.resources.displayMetrics.widthPixels - host.dp(32), host.dp(390)), ViewGroup.LayoutParams.WRAP_CONTENT)
                     setDimAmount(.48f)
                 }
+                if (with(DeyttUi) { host.motionAllowed() }) {
+                    root.animate().cancel()
+                    root.alpha = 0f
+                    root.scaleX = 0.93f
+                    root.scaleY = 0.93f
+                    root.translationY = host.dp(16).toFloat()
+                    root.animate()
+                        .alpha(1f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .translationY(0f)
+                        .setDuration(260L)
+                        .setInterpolator(DeyttUi.appleEase)
+                        .start()
+                }
             }
 
             return dialog

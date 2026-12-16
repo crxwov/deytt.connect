@@ -368,6 +368,32 @@ internal class TunnelConnectionCoordinator(
         action.foreground = host.ripple(DeyttUi.CONTROL_RADIUS, onLight = currentPhase == VpnPhase.IDLE)
         action.isEnabled = currentPhase != VpnPhase.STOPPING && !homeConnectQueued
         action.alpha = if (action.isEnabled) 1f else .66f
+        if (previousPhase != currentPhase) {
+            when (currentPhase) {
+                VpnPhase.CONNECTED -> {
+                    with(DeyttUi) { host.animateSpringPop(action, 0.94f) }
+                    val haptic = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                        android.view.HapticFeedbackConstants.CONFIRM
+                    } else {
+                        android.view.HapticFeedbackConstants.VIRTUAL_KEY
+                    }
+                    action.performHapticFeedback(haptic)
+                }
+                VpnPhase.ERROR -> {
+                    with(DeyttUi) { host.animateErrorShake(action) }
+                    val haptic = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                        android.view.HapticFeedbackConstants.REJECT
+                    } else {
+                        android.view.HapticFeedbackConstants.LONG_PRESS
+                    }
+                    action.performHapticFeedback(haptic)
+                }
+                VpnPhase.STARTING, VpnPhase.CHECKING -> {
+                    with(DeyttUi) { host.animateSpringPop(action, 0.98f) }
+                }
+                else -> Unit
+            }
+        }
         updateQualityStrip?.invoke()
     }
 

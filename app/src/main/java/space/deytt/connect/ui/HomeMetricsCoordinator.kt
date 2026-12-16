@@ -205,14 +205,24 @@ internal class HomeMetricsCoordinator(
         val en = AppLanguage.current(host) == AppLanguage.EN
         val latencyLoading = probing && selectedRouteLatencyInFlight
         val speedLoading = probing && homeSpeedInFlight
-        downloadText.text = HomeMetricPresentation.markStale(
+        val prevDownload = downloadText.text?.toString()
+        val prevLatency = latencyText.text?.toString()
+        val nextDownload = HomeMetricPresentation.markStale(
             HomeMetricPresentation.speedLabel(speed, speedBypassed, speedNeedsLogin, speedError != null, en),
             speedStale && speed != null, en,
         )
-        latencyText.text = HomeMetricPresentation.markStale(
+        val nextLatency = HomeMetricPresentation.markStale(
             HomeMetricPresentation.latencyLabel(latency, pingBypassed, latencyError, en),
             latencyStale && latency != null, en,
         )
+        downloadText.text = nextDownload
+        latencyText.text = nextLatency
+        if (prevDownload == "—" && nextDownload != "—") {
+            with(DeyttUi) { host.animateMetricPop(downloadText) }
+        }
+        if (prevLatency == "—" && nextLatency != "—") {
+            with(DeyttUi) { host.animateMetricPop(latencyText) }
+        }
         latencyText.setTextColor(when {
             pingBypassed -> DeyttUi.AMBER
             latencyStale -> DeyttUi.MUTED

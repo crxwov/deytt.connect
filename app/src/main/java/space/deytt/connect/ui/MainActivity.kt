@@ -321,6 +321,19 @@ class MainActivity : Activity() {
         }
         pager = ViewPager2(this).apply {
             orientation = ViewPager2.ORIENTATION_HORIZONTAL; offscreenPageLimit = 3; isUserInputEnabled = true; adapter = pageAdapter
+            setPageTransformer { page, position ->
+                if (!pageMotionEnabled) {
+                    page.alpha = 1f
+                    page.scaleX = 1f
+                    page.scaleY = 1f
+                    return@setPageTransformer
+                }
+                val absPos = kotlin.math.abs(position).coerceIn(0f, 1f)
+                page.alpha = 1f - absPos * 0.14f
+                val scale = 1f - absPos * 0.025f
+                page.scaleX = scale
+                page.scaleY = scale
+            }
         }
         navigationBar = LiquidGlassDock(this, initialPage, { globeStage }, ::selectTab)
         val dock = FrameLayout(this).apply {
@@ -419,15 +432,17 @@ class MainActivity : Activity() {
         })
         daytiMascot = DaytiMascotView(this)
         daytiMascot.setDock(dock)
-        tunnelConnectionCoordinator.onPhaseChanged = { phase, city ->
+        tunnelConnectionCoordinator.onPhaseChanged = { phase, _ ->
+            val en = AppLanguage.current(this) == AppLanguage.EN
             val (label, tone) = when (phase) {
-                VpnPhase.CONNECTED -> "подключено" to "good"
-                VpnPhase.ERROR -> "ошибка подключения" to "error"
-                VpnPhase.STARTING, VpnPhase.CHECKING -> "подключаюсь" to "pending"
-                VpnPhase.STOPPING -> "отключаюсь" to "idle"
-                VpnPhase.IDLE -> "отключено" to "idle"
+                VpnPhase.CONNECTED -> (if (en) "connected" else "подключено") to "good"
+                VpnPhase.ERROR -> (if (en) "connection error" else "ошибка подключения") to "error"
+                VpnPhase.STARTING, VpnPhase.CHECKING -> (if (en) "connecting" else "подключаюсь") to "pending"
+                VpnPhase.STOPPING -> (if (en) "disconnecting" else "отключаюсь") to "idle"
+                VpnPhase.IDLE -> (if (en) "disconnected" else "отключено") to "idle"
             }
-            if (phase != VpnPhase.IDLE) daytiMascot.onTunnelStatusChanged(label, tone, city)
+            val destination = tunnelConnectionCoordinator.selectedExitLabel(SelectedRouteStore(this).read())
+            if (phase != VpnPhase.IDLE) daytiMascot.onTunnelStatusChanged(label, tone, destination)
         }
         globeStage = FrameLayout(this).apply {
             tag = "globe-stage"; background = DeyttUi.starfieldBackground(this@MainActivity)
@@ -587,7 +602,22 @@ class MainActivity : Activity() {
         val hasFlag = label.codePointAt(0) in 0x1F1E6..0x1F1FF
         val flag = if (hasFlag) label.substringBefore(' ') else "◎"; val title = if (hasFlag) label.substringAfter(' ') else label
         if (::homeDestinationTitle.isInitialized) {
-            homeDestinationFlag.text = flag; homeDestinationTitle.text = title.lowercase(java.util.Locale.ROOT); homeDestinationTitle.contentDescription = uiCopy("Выбранный выход: $title")
+            val nextTitle = title.lowercase(java.util.Locale.ROOT)
+            val changed = homeDestinationTitle.text?.toString() != nextTitle
+            homeDestinationFlag.text = flag
+            homeDestinationTitle.text = nextTitle
+            homeDestinationTitle.contentDescription = uiCopy("Выбранный выход: $title")
+            if (changed && with(DeyttUi) { motionAllowed() }) {
+                homeDestinationTitle.animate().cancel()
+                homeDestinationTitle.alpha = 0.35f
+                homeDestinationTitle.translationY = dp(6).toFloat()
+                homeDestinationTitle.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(220L)
+                    .setInterpolator(DeyttUi.appleEase)
+                    .start()
+            }
         }
     }
 
@@ -611,7 +641,7 @@ class MainActivity : Activity() {
 
     internal fun selectTab(index: Int): Unit {
         if (!::pager.isInitialized || index !in 0..3) return
-        pager.setCurrentItem(index, false)
+        pager.setCurrentItem(index, pageMotionEnabled)
     }
 
     internal fun openSetup(): Unit = startActivity(Intent(this, SetupActivity::class.java))

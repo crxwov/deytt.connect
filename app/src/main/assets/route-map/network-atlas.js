@@ -15,19 +15,25 @@
   const COUNTRY_ACCENTS = { nl: "#7AC6FF", de: "#F4C681", fi: "#86E4D4", ru: "#CFB4F7", it: "#F39D9C", pl: "#82E0AA", us: "#9CC4FF", ca: "#F6A6B2" };
   const CONNECTED_LABEL_SIDE_PENALTY = 10000;
   const LABEL_OFFSETS = {
+    pl: { x: -22, y: -38, align: "right" },
     nl: { x: -24, y: -42, align: "right" },
     de: { x: -24, y: 54, align: "right" },
     fi: { x: -22, y: -38, align: "right" },
     it: { x: -24, y: 52, align: "right" },
     ru: { x: 20, y: -84, align: "left" },
+    us: { x: 22, y: -36, align: "left" },
+    ca: { x: 22, y: -36, align: "left" },
     user: { x: 22, y: -38, align: "left" }
   };
   const COMPACT_LABEL_OFFSETS = {
+    pl: { x: -20, y: -38, align: "right" },
     nl: { x: -20, y: -42, align: "right" },
     de: { x: -20, y: 56, align: "right" },
     fi: { x: -20, y: -38, align: "right" },
     it: { x: -22, y: 54, align: "right" },
     ru: { x: 18, y: -84, align: "left" },
+    us: { x: 20, y: -36, align: "left" },
+    ca: { x: 20, y: -36, align: "left" },
     user: { x: 18, y: 50, align: "left" }
   };
   const LOCATIONS = {
@@ -361,8 +367,6 @@
       this.resize();
       if (this.requestedAvailableLocationKeys) {
         this.setAvailableLocations(this.requestedAvailableLocationKeys);
-      } else {
-        this.setAvailableLocations(LOCATION_ORDER.filter((key) => key !== "moscow"));
       }
       this.setRoute(this.requestedRoute || this.options.route || "auto", false);
       if (this.requestedAutoExitCountry !== null) this.setAutoExitCountry(this.requestedAutoExitCountry);
@@ -697,6 +701,13 @@
       context.fillStyle = gradient;
       context.fill();
       if (colors.matte) {
+        context.restore();
+        context.save();
+        context.strokeStyle = "rgba(110, 128, 150, 0.24)";
+        context.lineWidth = 0.9;
+        context.beginPath();
+        context.arc(x, y, radius, 0, TAU);
+        context.stroke();
         context.restore();
         return;
       }
@@ -1214,22 +1225,46 @@
       if (projected.z <= 0.015) return;
       const hovered = this.hovered === key;
       if (window.DeyttAtlasBridge) {
-        const tint = COUNTRY_ACCENTS[key] || colors.routeHot;
-        const radius = active || hovered ? 2.8 : 2.1;
+        const isUser = kind === "user";
+        let fill = "#60A5FA";
+        let stroke = null;
+        let radius = 2.6;
+        let blur = 3;
+        if (hovered) {
+          fill = "#FFFFFF";
+          stroke = "#FFFFFF";
+          radius = 4.2;
+          blur = 6;
+        } else if (isUser) {
+          fill = "#38BDF8";
+          stroke = "#BAE6FD";
+          radius = 3.4;
+          blur = 4;
+        } else if (active) {
+          fill = "#10B981";
+          stroke = "#6EE7B7";
+          radius = 3.6;
+          blur = 5;
+        }
         context.save();
-        context.beginPath();
-        context.arc(projected.x, projected.y, radius, 0, TAU);
-        context.fillStyle = tint;
-        context.shadowColor = tint;
-        context.shadowBlur = active || hovered ? 4 : 2;
-        context.fill();
         if (active || hovered) {
           context.beginPath();
-          context.arc(projected.x, projected.y, 5, 0, TAU);
+          context.arc(projected.x, projected.y, 7, 0, TAU);
+          context.fillStyle = hovered ? "rgba(255,255,255,0.22)" : isUser ? "rgba(56,189,248,0.24)" : "rgba(16,185,129,0.26)";
+          context.fill();
+        }
+        context.beginPath();
+        context.arc(projected.x, projected.y, radius, 0, TAU);
+        context.fillStyle = fill;
+        context.shadowColor = fill;
+        context.shadowBlur = blur;
+        context.fill();
+        if (stroke) {
+          context.beginPath();
+          context.arc(projected.x, projected.y, radius, 0, TAU);
           context.shadowBlur = 0;
-          context.globalAlpha = .32;
-          context.strokeStyle = tint;
-          context.lineWidth = .7;
+          context.strokeStyle = stroke;
+          context.lineWidth = 1.0;
           context.stroke();
         }
         context.restore();
@@ -1244,11 +1279,11 @@
         context.globalAlpha = 1;
       }
       context.beginPath();
-      const radius = hovered ? 5 : active ? 4.1 : 2.1;
+      const radius = hovered ? 5 : active ? 4.1 : 3.2;
       context.arc(projected.x, projected.y, radius, 0, TAU);
-      context.fillStyle = kind === "user" ? colors.routeHot : active || hovered ? colors.nodeCore : colors.landDim;
-      context.shadowColor = kind === "user" ? colors.routeHot : active || hovered ? colors.nodeCore : colors.border;
-      context.shadowBlur = hovered ? 9 : active ? 6 : 0;
+      context.fillStyle = kind === "user" ? colors.routeHot : active || hovered ? colors.nodeCore : "#60A5FA";
+      context.shadowColor = kind === "user" ? colors.routeHot : active || hovered ? colors.nodeCore : "rgba(96,165,250,0.45)";
+      context.shadowBlur = hovered ? 9 : active ? 6 : 3;
       context.fill();
       context.shadowBlur = 0;
       if (active || hovered) {
@@ -1256,6 +1291,12 @@
         context.arc(projected.x, projected.y, radius, 0, TAU);
         context.lineWidth = 1.15;
         context.strokeStyle = kind === "user" ? colors.node : colors.routeHot;
+        context.stroke();
+      } else if (kind !== "user") {
+        context.beginPath();
+        context.arc(projected.x, projected.y, radius, 0, TAU);
+        context.lineWidth = 0.9;
+        context.strokeStyle = "rgba(147, 197, 253, 0.75)";
         context.stroke();
       }
     }
@@ -1274,7 +1315,7 @@
       const compact = this.width < 520;
       const glass = Boolean(window.DeyttAtlasBridge) && !colors.matte;
       const labelScale = this.options.labelScale || 1;
-      const baseOffset = compact ? COMPACT_LABEL_OFFSETS[key] : LABEL_OFFSETS[key];
+      const baseOffset = (compact ? COMPACT_LABEL_OFFSETS[key] : LABEL_OFFSETS[key]) || { x: -20, y: -38, align: "right" };
       const offset = { x: baseOffset.x * labelScale, y: baseOffset.y * labelScale, align: baseOffset.align };
       const title = key === "user" ? (this.copy(location.city) || this.copy("ваша сеть")) : this.copy(location.city);
       const meta = key === "user" ? (location.country || this.copy("вход в сеть")) : location.code + " · " + this.copy(location.country);

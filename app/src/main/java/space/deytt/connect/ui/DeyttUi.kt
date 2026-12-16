@@ -77,6 +77,70 @@ object DeyttUi {
 
     private val typefaceCache = mutableMapOf<String, Typeface>()
     private val pressInterpolator = PathInterpolator(.23f, 1f, .32f, 1f)
+    internal val appleEase = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+    internal val appleSpring = android.view.animation.OvershootInterpolator(1.25f)
+
+    fun Activity.motionAllowed(): Boolean =
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()) && !prefersReducedMotion()
+
+    fun Activity.animateSpringPop(view: View, fromScale: Float = 0.95f) {
+        view.animate().cancel()
+        if (!motionAllowed()) {
+            view.scaleX = 1f
+            view.scaleY = 1f
+            view.alpha = 1f
+            return
+        }
+        view.scaleX = fromScale
+        view.scaleY = fromScale
+        view.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(260L)
+            .setInterpolator(appleSpring)
+            .start()
+    }
+
+    fun Activity.animateMetricPop(view: View) {
+        view.animate().cancel()
+        if (!motionAllowed()) {
+            view.scaleX = 1f
+            view.scaleY = 1f
+            view.alpha = 1f
+            return
+        }
+        view.alpha = 0.35f
+        view.scaleX = 0.94f
+        view.scaleY = 0.94f
+        view.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(240L)
+            .setInterpolator(appleSpring)
+            .start()
+    }
+
+    fun Activity.animateErrorShake(view: View) {
+        view.animate().cancel()
+        view.translationX = 0f
+        if (!motionAllowed()) return
+        val step = dp(6).toFloat()
+        android.animation.ObjectAnimator.ofFloat(
+            view,
+            View.TRANSLATION_X,
+            0f,
+            -step,
+            step,
+            -step * 0.6f,
+            step * 0.6f,
+            0f,
+        ).apply {
+            duration = 320L
+            interpolator = appleEase
+            start()
+        }
+    }
 
     internal fun Activity.typeface(family: FontFamily, weight: Int): Typeface =
         typefaceCache.getOrPut("${family.name}-$weight") {
@@ -457,35 +521,40 @@ object DeyttUi {
         }
     }
 
-    fun Activity.pressFeedback(view: View, pressedScale: Float = .99f) {
+    fun Activity.pressFeedback(view: View, pressedScale: Float = .965f) {
         var inside = false
-        fun animateScale(target: View, scale: Float, duration: Long) {
+        val targetPressedScale = minOf(pressedScale, 0.97f)
+        fun animateScale(target: View, scale: Float, alpha: Float, duration: Long, interpolator: android.view.animation.Interpolator) {
             target.animate().cancel()
-            val motionEnabled = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()
-            if (motionEnabled && !prefersReducedMotion()) {
-                target.animate().scaleX(scale).scaleY(scale)
-                    .setDuration(duration).setInterpolator(pressInterpolator).start()
+            if (motionAllowed()) {
+                target.animate().scaleX(scale).scaleY(scale).alpha(alpha)
+                    .setDuration(duration).setInterpolator(interpolator).start()
             } else {
                 target.scaleX = 1f
                 target.scaleY = 1f
+                target.alpha = 1f
             }
         }
         view.setOnTouchListener { target, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     inside = true
-                    animateScale(target, pressedScale, 95L)
+                    animateScale(target, targetPressedScale, 0.90f, 80L, appleEase)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val over = event.x >= 0f && event.x < target.width && event.y >= 0f && event.y < target.height
                     if (inside != over) {
                         inside = over
-                        animateScale(target, if (over) pressedScale else 1f, if (over) 120L else 140L)
+                        if (over) {
+                            animateScale(target, targetPressedScale, 0.90f, 95L, appleEase)
+                        } else {
+                            animateScale(target, 1f, 1f, 220L, appleSpring)
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     inside = false
-                    animateScale(target, 1f, 140L)
+                    animateScale(target, 1f, 1f, 220L, appleSpring)
                 }
             }
             false
