@@ -129,8 +129,8 @@ object RouteProxyProbe {
     // Neither host is bypassed by SplitTunnelProfile direct rules (cp.cloudflare.com)
     // or pinned to route:DE (googleDomains), so probes always traverse the selected tunnel.
     internal val LATENCY_ENDPOINTS = listOf(
-        LatencyProbeEndpoint("deytt.space", "/generate_204"),
         LatencyProbeEndpoint("speed.cloudflare.com", "/__down?bytes=0"),
+        LatencyProbeEndpoint("1.1.1.1", "/cdn-cgi/trace"),
     )
     private const val PROBE_PORT = 443
     private const val HTTP_OK = 200
@@ -1156,10 +1156,18 @@ object RouteProbeClient {
         if (activeRequestId == requestId) activeRequestId = null
     }
 
+    fun clearAll() {
+        activeRequestId = null
+    }
+
     fun cancel(context: Context, requestId: String? = activeRequestId) {
         if (requestId == null || activeRequestId != requestId) return
-        context.startService(Intent(context, RouteProbeVpnService::class.java)
-            .setAction(ConnectVpnService.ACTION_CANCEL_ROUTE_PROBE)
-            .putExtra(EXTRA_REQUEST_ID, requestId))
+        runCatching {
+            context.startService(Intent(context, RouteProbeVpnService::class.java)
+                .setAction(ConnectVpnService.ACTION_CANCEL_ROUTE_PROBE)
+                .putExtra(EXTRA_REQUEST_ID, requestId))
+        }.onFailure {
+            clear(context, requestId)
+        }
     }
 }

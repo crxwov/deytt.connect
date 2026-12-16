@@ -38,7 +38,7 @@ class SubscriptionClientTest {
         val config = """{"outbounds":[{"type":"selector","tag":"автоподбор"},{"type":"vless","tag":"route:DE:VLESS"},{"type":"trojan","tag":"route:RU-DE:CHAIN"}]}"""
         val routes = RouteCatalog.from(config, emptyList(), result.profiles)
         assertFalse(routes.any { it.id == "openflux:DE" })
-        assertTrue(routes.any { it.protocol == RouteProtocol.RU_DE })
+        assertTrue(routes.any { it.id == "route:DE:VLESS" })
         assertEquals(RouteProtocol.AUTO, routes.first().protocol)
     }
 

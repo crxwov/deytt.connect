@@ -252,8 +252,8 @@ internal class RoutePageView(
                     }
                     val rowTitle = when (route.protocol) {
                         RouteProtocol.LTE -> "lte • белые списки"
-                        RouteProtocol.AWG15, RouteProtocol.AWG31 -> if (isDirect) "$cc • $proto" else "$mark  $cc • $proto $mode"
-                        else -> "$mark  $cc • $proto $mode"
+                        RouteProtocol.AWG15, RouteProtocol.AWG31 -> if (isDirect) "$cc • $proto" else "$mark $cc • $proto $mode"
+                        else -> "$mark $cc • $proto $mode"
                     }
                     val rowSubtitle = if (isTrial) {
                         copy("прямой · триальный", "direct · trial")
@@ -291,7 +291,7 @@ internal class RoutePageView(
                     }
                     val item = host.row(rowTitle, rowSubtitle, leading, "",
                         emphasis = route.id == selectedId)
-                    item.background = presenter.styling.routeRankBackground(grade, route.id == selectedId)
+                    presenter.styling.applyRankBackground(item, grade, route.id == selectedId)
                     val protocolDrawable = when (route.protocol) {
                         RouteProtocol.AWG15, RouteProtocol.AWG31 -> R.drawable.ic_amneziawg
                         RouteProtocol.VLESS -> R.drawable.ic_xray
@@ -319,7 +319,7 @@ internal class RoutePageView(
                     val probeRow = ProbeRouteRow(route, metric, progress, item)
                     if (isAwg) {
                         metric.text = cached?.let { presenter.styling.sampleLabel(it, isBest, isWorst) }
-                            ?: copy("Отклик: — · Скорость: —", "Response: — · Speed: —")
+                            ?: copy("отклик: — · скорость: —", "response: — · speed: —")
                         metric.setOnClickListener { presenter.startAwgProbe(probeRow) }
                     }
                     rowById[route.id] = probeRow
@@ -328,14 +328,15 @@ internal class RoutePageView(
                 CountryProbeState(code, networkRoutes + awgRoutes, rowById, summary, summaryProgress)
             }
             if (code in expandedCountryCodes) countryState.value
+            val countryTitle = if (RouteCatalog.isCountryCode(code)) AppLanguage.countryName(host, code) else first.country
             val countryHeader = host.row(
-                if (RouteCatalog.isCountryCode(code)) AppLanguage.countryName(host, code) else first.country,
+                countryTitle,
                 if (protocolSummary.isBlank()) "Маршруты не найдены" else protocolSummary,
                 first.flag,
                 "⌄",
                 emphasis = countryRoutes.any { it.id == selectedId },
             ).apply {
-                contentDescription = host.uiCopy("Раскрыть выходы ${first.country}; откроется проверка HTTP маршрутов")
+                contentDescription = host.uiCopy("Раскрыть выходы $countryTitle; откроется проверка HTTP маршрутов")
                 background = ColorDrawable(Color.TRANSPARENT)
                 findViewWithTag<android.widget.ImageView>("country-chevron")?.rotation = if (code in expandedCountryCodes) 270f else 90f
                 setOnClickListener {

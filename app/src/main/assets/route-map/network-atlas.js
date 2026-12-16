@@ -12,7 +12,7 @@
   const PAN_EASE_MS = 120;
   const NODE_TAP_CORE_RADIUS = 12;
   const LOCATION_ORDER = ["moscow"];
-  const COUNTRY_ACCENTS = { nl: "#7AC6FF", de: "#F4C681", fi: "#86E4D4", ru: "#CFB4F7", it: "#F39D9C" };
+  const COUNTRY_ACCENTS = { nl: "#7AC6FF", de: "#F4C681", fi: "#86E4D4", ru: "#CFB4F7", it: "#F39D9C", pl: "#82E0AA", us: "#9CC4FF", ca: "#F6A6B2" };
   const CONNECTED_LABEL_SIDE_PENALTY = 10000;
   const LABEL_OFFSETS = {
     nl: { x: -24, y: -42, align: "right" },
@@ -273,6 +273,11 @@
       this.autoExitRouteKey = null;
       this.labelPlacements = new Map();
       this.routeInitialized = false;
+      this.topologyLoaded = false;
+      this.requestedAvailableLocationKeys = null;
+      this.requestedRoute = null;
+      this.requestedAutoExitCountry = null;
+      this.requestedAutoRouteKey = null;
       this.lastFocusSignature = null;
       this.availableLocationKeys = new Set(LOCATION_ORDER.filter(key => key !== "moscow"));
       this.showcaseFocused = false;
@@ -350,10 +355,18 @@
       this.boundaryLines = geography.boundaryLines;
       this.targetBoundaryLines = geography.targetBoundaryLines;
       this.landPolygons = geography.landPolygons;
+      this.topologyLoaded = true;
       this.root.dataset.atlasStatus = "ready";
       this.root.classList.add("is-ready");
       this.resize();
-      this.setRoute(this.options.route || "auto", false);
+      if (this.requestedAvailableLocationKeys) {
+        this.setAvailableLocations(this.requestedAvailableLocationKeys);
+      } else {
+        this.setAvailableLocations(LOCATION_ORDER.filter((key) => key !== "moscow"));
+      }
+      this.setRoute(this.requestedRoute || this.options.route || "auto", false);
+      if (this.requestedAutoExitCountry !== null) this.setAutoExitCountry(this.requestedAutoExitCountry);
+      if (this.requestedAutoRouteKey !== null) this.setActiveAutoRoute(this.requestedAutoRouteKey);
       this.render(performance.now());
       this.root.dispatchEvent(new CustomEvent("deytt:atlas-ready", { detail: { atlas: this } }));
       return this;
@@ -592,7 +605,7 @@
       if (document.documentElement.dataset.atlasPalette === "android") return {
         matte: true,
         sphereLight: "#232323", sphereMid: "#101010", sphereShade: "#000000",
-        sphereEdge: "transparent", atmosphere: "transparent", atmosphereSoft: "transparent", rimLight: "transparent",
+        sphereEdge: "rgba(120,145,175,.34)", atmosphere: "transparent", atmosphereSoft: "transparent", rimLight: "rgba(180,205,235,.28)",
         grid: null, land: "#5C5C5C", landDim: "#323232", landHot: "#848484",
         landHighlight: "#707070", landRelief: "#101010", landLow: "#0D0D0D",
         border: "#ABABAB", borderAlpha: .28, borderWidth: .7, borderHot: "#A8D0C0",
@@ -1605,6 +1618,7 @@
     }
 
     setRoute(key, announce) {
+      this.requestedRoute = key;
       if (!ROUTES[key]) return;
       this.resetIdleMotion();
       if (this.variant === "showcase" && announce !== false) this.showcaseFocused = true;
@@ -1674,7 +1688,12 @@
     }
 
     setAvailableLocations(keys) {
-      const next = new Set((Array.isArray(keys) ? keys : []).map((key) => String(key).toLowerCase()).filter((key) => LOCATION_ORDER.includes(key)));
+      const normalized = (Array.isArray(keys) ? keys : []).map((key) => String(key).toLowerCase());
+      this.requestedAvailableLocationKeys = normalized;
+      const filtered = this.topologyLoaded
+        ? normalized.filter((key) => LOCATION_ORDER.includes(key))
+        : normalized;
+      const next = new Set(filtered);
       const changed = next.size !== this.availableLocationKeys.size || Array.from(next).some((key) => !this.availableLocationKeys.has(key));
       if (!changed) return;
       this.availableLocationKeys = next;
@@ -1705,6 +1724,7 @@
     }
 
     setAutoExitCountry(countryCode) {
+      this.requestedAutoExitCountry = countryCode;
       const nextCountry = String(countryCode || "").toUpperCase();
       const nextKey = this.availableLocationKeys.has(nextCountry.toLowerCase())
         ? nextCountry
@@ -1716,7 +1736,7 @@
     }
 
     setActiveAutoRoute(routeKey) {
-      const allowed = ["nl", "de", "fi", "ru", "it", "ru-de"];
+      this.requestedAutoRouteKey = routeKey;
       const requestedKey = String(routeKey || "").toLowerCase();
       const nextRouteKey = (requestedKey === "ru-de" || this.availableLocationKeys.has(requestedKey))
         ? requestedKey

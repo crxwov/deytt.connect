@@ -61,7 +61,7 @@ internal object ReleaseUrlPolicy {
 }
 
 internal object ReleaseAssetPolicy {
-    fun isStableRelease(draft: Boolean, prerelease: Boolean): Boolean = !draft
+    fun isStableRelease(draft: Boolean, prerelease: Boolean): Boolean = !draft && !prerelease
 
     fun preferredName(names: List<String>, supportedAbis: List<String>): String? {
         for (abi in supportedAbis + "universal") {

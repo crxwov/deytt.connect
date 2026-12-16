@@ -270,8 +270,14 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         }
         if (intent?.action == ACTION_CANCEL_ROUTE_PROBE) {
             val requestId = intent.getStringExtra(RouteProbeClient.EXTRA_REQUEST_ID)
-            if (routeProbeOnly && requestId == activeRouteProbeRequestId) cancelRouteProbe()
-            else if (!started) stopSelf(startId)
+            if (routeProbeOnly && requestId == activeRouteProbeRequestId) {
+                cancelRouteProbe()
+            } else {
+                if (!requestId.isNullOrBlank()) {
+                    sendRouteProbeResult(requestId, "", null, null, complete = true, stage = "cancelled")
+                }
+                if (!started) stopSelf(startId)
+            }
             return if (runtimeRunning && !LocalStrategyProbe.running) START_STICKY else START_NOT_STICKY
         }
         if (intent?.action == ACTION_STOP) {
@@ -340,6 +346,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         if (probing) {
             routeProbeCancellation?.cancel()
             probeWorkers?.shutdownNow()
+            activeRouteProbeRequestId?.let { requestId ->
+                sendRouteProbeResult(requestId, "", null, null, complete = true, stage = "cancelled")
+                activeRouteProbeRequestId = null
+            }
         } else {
             executor.execute {
                 stopTunnel()
@@ -634,6 +644,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         operation.incrementAndGet()
         routeProbeCancellation?.cancel()
         probeWorkers?.shutdownNow()
+        Thread({ closeRouteProbeCore() }, "deytt-probe-cancel").apply {
+            isDaemon = true
+            start()
+        }
         // The run worker owns tunnel teardown and the final cancellation acknowledgement.
     }
 
@@ -872,6 +886,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 val customDomains = userSplitStore.readDomains()
                 val customPackages = userSplitStore.readPackages()
                 val splitMode = userSplitStore.readMode()
+                val geoRuleSets = ensureLocalGeoRuleSets()
                 val routed = if (pendingOpenFlux != null) {
                     check(openFluxOwner != null && OpenFluxProfileStore.owner(this) == openFluxOwner) { "Аккаунт изменён" }
                     val proxy = pendingOpenFlux!!
@@ -879,7 +894,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                     pendingOpenFlux = null
                     openFluxExpiry = openFluxProfile!!.expiresAt
                     check(proxy.isConnected()) { "Маршрут обхода ещё не подтвердил защищённое соединение" }
-                    SplitTunnelProfile.forOpenFlux(config, proxy.port(), openFluxUsername, openFluxPassword, customDomains, customPackages, splitMode)
+                    SplitTunnelProfile.forOpenFlux(config, proxy.port(), openFluxUsername, openFluxPassword, customDomains, customPackages, splitMode, geoRuleSets)
                 } else if (parsedAwg != null) {
                     val local = parsedAwg.`interface`
                     val username = UUID.randomUUID().toString()
@@ -893,7 +908,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                         local.mtu.orElse(1280), username, password, this::protect,
                     )
                     awgProxy = proxy
-                    SplitTunnelProfile.forAwg(config, proxy.port, username, password, customDomains, customPackages, splitMode)
+                    SplitTunnelProfile.forAwg(config, proxy.port, username, password, customDomains, customPackages, splitMode, geoRuleSets)
                 } else {
                     val source = xrayRoutes?.profile ?: config
                     val selectedTag = if (selected.id == "auto") {
@@ -903,7 +918,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                     val routedConfig = cdnLteSocksPort?.let {
                         CdnLteProfile.useSocksPort(selectedConfig, it)
                     } ?: selectedConfig
-                    SplitTunnelProfile.apply(routedConfig, customDomains, customPackages, splitMode)
+                    SplitTunnelProfile.apply(routedConfig, customDomains, customPackages, splitMode, geoRuleSets = geoRuleSets)
                 }
                 val health = if (openFluxProfile == null) RouteProxyProbe.newSession() else null
                 val runtimeConfig = runtimeConfig(health?.let { RouteProxyProbe.withHealthCheck(routed, it) } ?: routed)
@@ -1383,6 +1398,24 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             libboxSetup = true
             Log.i(TAG, "libbox setup complete: basePath=${baseDirectory.absolutePath}")
         }
+    }
+
+    private fun ensureLocalGeoRuleSets(): SplitTunnelProfile.LocalGeoRuleSets? =
+        try {
+            val geoDir = File(filesDir, "geo").apply { mkdirs() }
+            val geositeFile = extractGeoAsset("geo/geosite-ru.srs", File(geoDir, "geosite-ru.srs"))
+            val geoipFile = extractGeoAsset("geo/geoip-ru.srs", File(geoDir, "geoip-ru.srs"))
+            SplitTunnelProfile.LocalGeoRuleSets(geositeFile.absolutePath, geoipFile.absolutePath)
+        } catch (_: java.io.IOException) {
+            null
+        }
+
+    private fun extractGeoAsset(assetPath: String, target: File): File {
+        val bytes = assets.open(assetPath).use { it.readBytes() }
+        if (!target.isFile || target.length() != bytes.size.toLong()) {
+            target.writeBytes(bytes)
+        }
+        return target
     }
 
     private fun runtimeConfig(config: String): String {

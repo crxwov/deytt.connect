@@ -68,7 +68,8 @@ internal static class TunnelProfileBuilder
         IReadOnlyList<string>? customBypassDomains = null,
         IReadOnlyList<string>? customBypassProcesses = null,
         string? splitTunnelMode = null, bool pruneUnusedDependencies = true,
-        int? cdnLteSocksPort = null, IReadOnlyDictionary<string, int>? localPorts = null)
+        int? cdnLteSocksPort = null, IReadOnlyDictionary<string, int>? localPorts = null,
+        string? geoDirectory = null)
     {
         if (selectedTag == CdnLteProfile.RouteTag)
         {
@@ -230,7 +231,7 @@ internal static class TunnelProfileBuilder
             }
         }
 
-        ApplyDomainBypass(root, route, customBypassDomains, customBypassProcesses, isVpnOnly, engineTag);
+        ApplyDomainBypass(root, route, customBypassDomains, customBypassProcesses, isVpnOnly, engineTag, geoDirectory);
         if (awgConfig is not null)
         {
             var rules = route["rules"] as JsonArray ?? new JsonArray();
@@ -544,7 +545,8 @@ internal static class TunnelProfileBuilder
         IReadOnlyList<string>? customBypassDomains,
         IReadOnlyList<string>? customBypassProcesses,
         bool isVpnOnly,
-        string engineTag)
+        string engineTag,
+        string? geoDirectory = null)
     {
         var routeRules = route["rules"] as JsonArray
                          ?? throw new InvalidDataException("Subscription route rules are invalid.");
@@ -646,6 +648,25 @@ internal static class TunnelProfileBuilder
                 customRuleNodes.Add(new JsonObject { ["domain"] = ToJsonArray(exact), ["outbound"] = "direct" });
         }
 
+        string? geositeRulePath = null;
+        string? geoipRulePath = null;
+        if (!isVpnOnly && !string.IsNullOrWhiteSpace(geoDirectory))
+        {
+            var candidateGeosite = Path.Combine(geoDirectory, "geosite-ru.srs");
+            var candidateGeoip = Path.Combine(geoDirectory, "geoip-ru.srs");
+            if (File.Exists(candidateGeosite) && File.Exists(candidateGeoip))
+            {
+                geositeRulePath = candidateGeosite;
+                geoipRulePath = candidateGeoip;
+                EnsureLocalGeoRuleSets(route, geositeRulePath, geoipRulePath);
+                customRuleNodes.Add(new JsonObject
+                {
+                    ["rule_set"] = new JsonArray("geosite-ru", "geoip-ru"),
+                    ["outbound"] = "direct",
+                });
+            }
+        }
+
         var merged = new JsonArray();
         var inserted = false;
         var hasIpv6Rule = routeRules.OfType<JsonObject>().Any(r => r["ip_version"]?.GetValue<int>() == 6);
@@ -725,6 +746,15 @@ internal static class TunnelProfileBuilder
                     ["server"] = "local-dns",
                 });
             }
+            if (geositeRulePath is not null)
+            {
+                dnsRules.Add(new JsonObject
+                {
+                    ["rule_set"] = new JsonArray("geosite-ru"),
+                    ["action"] = "route",
+                    ["server"] = "local-dns",
+                });
+            }
 
             if (dns["rules"] is JsonArray originalDnsRules)
             {
@@ -735,6 +765,33 @@ internal static class TunnelProfileBuilder
                 }
             }
             dns["rules"] = dnsRules;
+        }
+    }
+
+    private static void EnsureLocalGeoRuleSets(JsonObject route, string geositePath, string geoipPath)
+    {
+        var ruleSets = route["rule_set"] as JsonArray ?? new JsonArray();
+        if (route["rule_set"] is null)
+            route["rule_set"] = ruleSets;
+
+        var existingTags = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in ruleSets.OfType<JsonObject>())
+        {
+            if (ReadString(node, "tag") is { Length: > 0 } tag)
+                existingTags.Add(tag);
+        }
+
+        foreach (var (tag, path) in new[] { ("geosite-ru", geositePath), ("geoip-ru", geoipPath) })
+        {
+            if (!existingTags.Add(tag))
+                continue;
+            ruleSets.Add(new JsonObject
+            {
+                ["tag"] = tag,
+                ["type"] = "local",
+                ["format"] = "binary",
+                ["path"] = path,
+            });
         }
     }
 

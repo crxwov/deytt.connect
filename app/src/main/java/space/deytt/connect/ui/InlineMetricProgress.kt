@@ -3,6 +3,7 @@ package space.deytt.connect
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.SystemClock
 import android.text.Editable
 import android.text.Spannable
@@ -26,6 +27,7 @@ internal class InlineMetricProgress(private val label: TextView) {
     }
     private val fontMetrics = Paint.FontMetrics()
     private val visibleRect = Rect()
+    private val arcBounds = RectF()
     private val layoutChanged = ViewTreeObserver.OnGlobalLayoutListener { updateAnimation() }
     private val focusChanged = ViewTreeObserver.OnWindowFocusChangeListener { updateAnimation() }
     private val scrollChanged = ViewTreeObserver.OnScrollChangedListener { updateAnimation() }
@@ -121,20 +123,17 @@ internal class InlineMetricProgress(private val label: TextView) {
             kotlin.math.ceil(size(paint) + label.resources.displayMetrics.density * 2f).toInt()
 
         override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
-            val diameter = size(paint)
+            val diameter = size(paint) * 0.92f
             paint.getFontMetrics(fontMetrics)
             spinnerPaint.color = DeyttUi.TEXT
-            spinnerPaint.strokeWidth = diameter * .065f
-            val phase = ((SystemClock.uptimeMillis() - startedAt) % 1_000L) / 1_000f * 16f
-            canvas.save()
-            canvas.translate(x + diameter / 2f, y + (fontMetrics.ascent + fontMetrics.descent) / 2f)
-            repeat(16) { spoke ->
-                val age = (phase - spoke + 16f) % 16f
-                spinnerPaint.alpha = (paint.alpha * (.12f + .76f * (1f - age / 16f))).toInt()
-                canvas.drawLine(0f, -diameter * .29f, 0f, -diameter * .47f, spinnerPaint)
-                canvas.rotate(22.5f)
-            }
-            canvas.restore()
+            spinnerPaint.alpha = paint.alpha
+            spinnerPaint.strokeWidth = diameter * 0.11f
+            val cx = x + size(paint) / 2f
+            val cy = y + (fontMetrics.ascent + fontMetrics.descent) / 2f
+            val radius = (diameter - spinnerPaint.strokeWidth) / 2f
+            arcBounds.set(cx - radius, cy - radius, cx + radius, cy + radius)
+            val startAngle = ((SystemClock.uptimeMillis() - startedAt) % 850L) / 850f * 360f
+            canvas.drawArc(arcBounds, startAngle, 260f, false, spinnerPaint)
         }
     }
 }

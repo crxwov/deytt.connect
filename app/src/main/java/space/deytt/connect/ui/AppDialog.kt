@@ -148,7 +148,8 @@ object AppDialog {
             }
 
             // Subtitle tag
-            root.addView(host.mono("./connect · ОКНО", 9f, DeyttUi.ACTIVE, 650).apply {
+            val dialogLabel = if (AppLanguage.current(host) == AppLanguage.EN) "./connect · dialog" else "./connect · окно"
+            root.addView(host.mono(dialogLabel, 9f, DeyttUi.ACTIVE, 650).apply {
                 letterSpacing = .06f
                 setPadding(0, 0, 0, host.dp(6))
             })

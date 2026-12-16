@@ -4,13 +4,13 @@
 
 ### Android (`ConnectVpnService`, `SplitTunnelProfile`, `UserSplitTunnelStore`)
 - Normal VPN connections own one Android VPN interface via `ConnectVpnService`.
-- The subscription feed provides the authoritative bypass domain list; the runtime appends Happ suffix rules for `.ru` and `.xn--p1ai` plus `cp.cloudflare.com`. No external GeoIP/Geosite files are downloaded at runtime.
+- The subscription feed provides the authoritative bypass domain list; the runtime appends Happ suffix rules for `.ru` and `.xn--p1ai` plus `cp.cloudflare.com`, and attaches bundled offline `geosite-ru.srs` + `geoip-ru.srs` local binary rule sets (`app/src/main/assets/geo/`) in bypass mode. No external GeoIP/Geosite files are downloaded at runtime.
 - `SplitTunnelProfile` routes matching DNS queries through the physical network resolver and enables DNS reverse mapping so matching domains use `direct` while remaining traffic traverses the selected VLESS, Trojan, Hysteria 2, AnyTLS, TUIC, chained, or automatic outbound.
 - Users can also configure per-app and custom domain split rules in `UserSplitTunnelStore` (`SplitTunnelingSheet`).
 - **AmneziaWG (`awg-tunnel`)**: Uses a loopback SOCKS5 bridge inside the same `libbox` routing layer with per-connection random control credentials, protecting outer UDP sockets via `SocketProtector` before handshakes. All AWG JNI calls run on a dedicated process-lifetime Java thread separate from `libbox` Go runtime threads (see [Go issue 73841](https://github.com/golang/go/issues/73841)).
 
 ### Windows & Linux (`WindowsSplitTunnelStore`, `TunnelProfileBuilder`)
-- Desktop clients share the same subscription-supplied domain bypass rules (`direct`) combined with user-configured split-tunnel entries from `WindowsSplitTunnelStore` and build the active sing-box / Xray configuration in `TunnelProfileBuilder` inside `DeyttConnect.Windows.Service`.
+- Desktop clients share the same subscription-supplied domain bypass rules (`direct`) combined with user-configured split-tunnel entries from `WindowsSplitTunnelStore` and the bundled offline `geosite-ru.srs` + `geoip-ru.srs` local binary rule sets in `TunnelProfileBuilder` inside `DeyttConnect.Windows.Service`.
 
 ### Limits
 - Domain routing depends on visible DNS queries or TLS SNI/protocol metadata. Applications using private encrypted DNS (DoH/DoT) that bypass the tunnel resolver or hide hostnames cannot be matched by domain name and fall back to the default tunnel route.

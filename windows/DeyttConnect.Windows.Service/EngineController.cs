@@ -211,7 +211,8 @@ internal sealed partial class EngineController
             // A full TUN must bootstrap on the physical network; binding it to Happ creates a routing loop.
             var runtimeProfile = TunnelProfileBuilder.Build(xrayRoutes?.Profile ?? profile, routeTag, awgConfig,
                 null, customBypassDomains, customBypassProcesses, splitTunnelMode,
-                cdnLteSocksPort: lteSocksPort, localPorts: xrayRoutes?.LocalPorts);
+                cdnLteSocksPort: lteSocksPort, localPorts: xrayRoutes?.LocalPorts,
+                geoDirectory: Path.Combine(AppContext.BaseDirectory, "geo"));
             var connectionHosts = await ResolveConnectionHostsAsync(runtimeProfile, awgConfig is not null,
                 _resolveConnectionAddress, cancellationToken).ConfigureAwait(false);
             runtimeProfile = connectionHosts.Profile;

@@ -278,6 +278,9 @@ internal class TunnelConnectionCoordinator(
             return
         }
         if (attempt >= if (waitForDiagnostics) 300 else 100) {
+            if (waitForDiagnostics && RouteProbeClient.isRunning(host)) {
+                RouteProbeClient.clearAll()
+            }
             onFailure?.invoke()
             renderStatus(VpnPhase.ERROR, "Не удалось завершить предыдущее соединение", "Попробуйте отключить его ещё раз")
             return

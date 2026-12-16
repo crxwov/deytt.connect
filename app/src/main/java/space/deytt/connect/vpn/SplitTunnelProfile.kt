@@ -15,6 +15,8 @@ object SplitTunnelProfile {
     )
     private val domainKeys = listOf("domain", "domain_suffix", "domain_regex", "domain_keyword")
 
+    data class LocalGeoRuleSets(val geositePath: String, val geoipPath: String)
+
     data class AndroidAppFilter(val allowed: Set<String>?, val disallowed: Set<String>)
 
     fun androidAppFilter(
@@ -48,6 +50,7 @@ object SplitTunnelProfile {
         customPackages: Collection<String> = emptyList(),
         mode: String = UserSplitTunnelStore.MODE_BYPASS,
         proxyOutbound: String? = null,
+        geoRuleSets: LocalGeoRuleSets? = null,
     ): String {
         val root = JSONObject(config)
         val route = root.getJSONObject("route")
@@ -96,6 +99,14 @@ object SplitTunnelProfile {
         added
             .put(JSONObject().put("domain_suffix", JSONArray(suffixes)).put("outbound", "direct"))
             .put(JSONObject().put("domain", JSONArray(exact)).put("outbound", "direct"))
+        if (geoRuleSets != null && !vpnOnly) {
+            ensureLocalGeoRuleSets(route, geoRuleSets)
+            added.put(
+                JSONObject()
+                    .put("rule_set", JSONArray(listOf("geosite-ru", "geoip-ru")))
+                    .put("outbound", "direct"),
+            )
+        }
         val customRules = JSONArray()
         val customOutbound = if (vpnOnly) selectedOutbound else "direct"
         if (customOutbound.isNotBlank()) {
@@ -163,6 +174,14 @@ object SplitTunnelProfile {
         val dnsRules = JSONArray()
             .put(JSONObject().put("domain_suffix", JSONArray(suffixes)).put("action", "route").put("server", "local-dns"))
             .put(JSONObject().put("domain", JSONArray(exact)).put("action", "route").put("server", "local-dns"))
+        if (geoRuleSets != null && !vpnOnly) {
+            dnsRules.put(
+                JSONObject()
+                    .put("rule_set", JSONArray(listOf("geosite-ru")))
+                    .put("action", "route")
+                    .put("server", "local-dns"),
+            )
+        }
         val customDnsServer = if (vpnOnly) dns.optString("final").ifBlank { "remote-dns" } else "local-dns"
         if (customSuffixes.isNotEmpty()) dnsRules.put(JSONObject().put("domain_suffix", JSONArray(customSuffixes)).put("action", "route").put("server", customDnsServer))
         if (customExact.isNotEmpty()) dnsRules.put(JSONObject().put("domain", JSONArray(customExact)).put("action", "route").put("server", customDnsServer))
@@ -186,8 +205,9 @@ object SplitTunnelProfile {
         customDomains: Collection<String> = emptyList(),
         customPackages: Collection<String> = emptyList(),
         mode: String = UserSplitTunnelStore.MODE_BYPASS,
+        geoRuleSets: LocalGeoRuleSets? = null,
     ): String {
-        return forLocalProxy(config, port, username, password, AWG_OUTBOUND, customDomains, customPackages, mode)
+        return forLocalProxy(config, port, username, password, AWG_OUTBOUND, customDomains, customPackages, mode, geoRuleSets)
     }
 
     fun forOpenFlux(
@@ -198,8 +218,9 @@ object SplitTunnelProfile {
         customDomains: Collection<String> = emptyList(),
         customPackages: Collection<String> = emptyList(),
         mode: String = UserSplitTunnelStore.MODE_BYPASS,
+        geoRuleSets: LocalGeoRuleSets? = null,
     ): String {
-        val root = JSONObject(forLocalProxy(config, port, username, password, OPENFLUX_OUTBOUND, customDomains, customPackages, mode))
+        val root = JSONObject(forLocalProxy(config, port, username, password, OPENFLUX_OUTBOUND, customDomains, customPackages, mode, geoRuleSets))
         val route = root.getJSONObject("route")
         val original = route.getJSONArray("rules")
         // The carrier exit supports IPv4 TCP. Capture IPv6 in the same TUN and
@@ -254,9 +275,10 @@ object SplitTunnelProfile {
         customDomains: Collection<String> = emptyList(),
         customPackages: Collection<String> = emptyList(),
         mode: String,
+        geoRuleSets: LocalGeoRuleSets? = null,
     ): String {
         require(port in 1..65535 && username.isNotBlank() && password.isNotBlank())
-        val root = JSONObject(apply(config, customDomains, customPackages, mode, outbound))
+        val root = JSONObject(apply(config, customDomains, customPackages, mode, outbound, geoRuleSets))
         val routeRules = root.getJSONObject("route").getJSONArray("rules")
         val googleOutbounds = if ((0 until routeRules.length()).any {
                 routeRules.optJSONObject(it)?.optString("outbound") == GOOGLE_OUTBOUND
@@ -284,6 +306,24 @@ object SplitTunnelProfile {
             if (server.optString("tag") != "local-dns") server.put("detour", outbound)
         }
         return root.toString()
+    }
+
+    private fun ensureLocalGeoRuleSets(route: JSONObject, geoRuleSets: LocalGeoRuleSets) {
+        val ruleSets = route.optJSONArray("rule_set") ?: JSONArray().also { route.put("rule_set", it) }
+        val existingTags = (0 until ruleSets.length())
+            .mapNotNull { ruleSets.optJSONObject(it)?.optString("tag") }
+            .toMutableSet()
+        listOf("geosite-ru" to geoRuleSets.geositePath, "geoip-ru" to geoRuleSets.geoipPath).forEach { (tag, path) ->
+            if (existingTags.add(tag)) {
+                ruleSets.put(
+                    JSONObject()
+                        .put("tag", tag)
+                        .put("type", "local")
+                        .put("format", "binary")
+                        .put("path", path),
+                )
+            }
+        }
     }
 
     private fun isRussianRoute(tag: String): Boolean =

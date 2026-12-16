@@ -199,7 +199,8 @@ class MainActivity : Activity() {
         ContextCompat.registerReceiver(this, statusReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         ContextCompat.registerReceiver(this, routeProbeReceiver, IntentFilter(RouteProbeClient.ACTION_RESULT), ContextCompat.RECEIVER_NOT_EXPORTED)
         tunnelConnectionCoordinator.currentAutoRouteKey = getSharedPreferences(ConnectVpnService.STATE_PREFS, MODE_PRIVATE)
-            .getString(ConnectVpnService.EXTRA_ACTIVE_ROUTE_KEY, null)?.takeIf { it in setOf("nl", "de", "fi", "ru", "it", "ru-de") }
+            .getString(ConnectVpnService.EXTRA_ACTIVE_ROUTE_KEY, null)
+            ?.takeIf { it == "ru-de" || RouteCatalog.isCountryCode(it.uppercase()) }
         tunnelConnectionCoordinator.currentAutoOutboundTag = ConnectVpnService.activeAutoOutboundTag(this)
         if (::action.isInitialized) { tunnelConnectionCoordinator.renderStoredState(); rebuildRouteRow() }
         if (hasStartedBefore && ::pageAdapter.isInitialized) { pageAdapter.refresh(1); pageAdapter.refresh(2) }

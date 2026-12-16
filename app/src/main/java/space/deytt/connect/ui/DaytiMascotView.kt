@@ -338,13 +338,15 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
     fun onMeasureStarted(measureButton: View) {
         if (visibility != View.VISIBLE) return
         pendingMeasure = true
-        say("сейчас посмотрим на скорость и отклик", force = true)
+        val english = AppLanguage.current(context) == AppLanguage.EN
+        say(if (english) "checking speed and ping now" else "сейчас посмотрим на скорость и отклик", force = true)
         hopToView(measureButton)
     }
 
     fun onMeasureCompleted(speedText: String?, latencyText: String?) {
         if (visibility != View.VISIBLE || !pendingMeasure) return
         pendingMeasure = false
+        val english = AppLanguage.current(context) == AppLanguage.EN
         val parts = mutableListOf<String>()
         val cleanSpeed = speedText?.trim().orEmpty()
         val cleanLatency = latencyText?.trim().orEmpty()
@@ -352,12 +354,12 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             parts.add(cleanSpeed.lowercase())
         }
         if (cleanLatency.isNotEmpty() && cleanLatency != "—" && cleanLatency != "…") {
-            parts.add("отклик ${cleanLatency.lowercase()}")
+            parts.add(if (english) "ping ${cleanLatency.lowercase()}" else "отклик ${cleanLatency.lowercase()}")
         }
         val message = if (parts.isNotEmpty()) {
-            "замер готов: ${parts.joinToString(" · ")}"
+            if (english) "check done: ${parts.joinToString(" · ")}" else "замер готов: ${parts.joinToString(" · ")}"
         } else {
-            "замер не получился. попробуем ещё?"
+            if (english) "check failed. try again?" else "замер не получился. попробуем ещё?"
         }
         say(message, force = true)
     }
@@ -367,11 +369,12 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         val key = "$statusLabel|$tone|${city.orEmpty()}"
         if (key == lastStatusKey) return
         lastStatusKey = key
+        val english = AppLanguage.current(context) == AppLanguage.EN
         val location = if (!city.isNullOrBlank()) " · ${city.lowercase()}" else ""
         val comment = when (tone) {
-            "good" -> ". можно выдохнуть"
-            "error", "bad" -> ". давай проверим, что случилось"
-            else -> ". я пока подожду"
+            "good" -> if (english) ". all good" else ". можно выдохнуть"
+            "error", "bad" -> if (english) ". let's check what happened" else ". давай проверим, что случилось"
+            else -> if (english) ". waiting for now" else ". я пока подожду"
         }
         say("${statusLabel.lowercase()}$location$comment", force = true)
     }

@@ -418,6 +418,10 @@ internal class HomeMetricsCoordinator(
         ) return false
         val selected = getSelectedRoute()
         val key = currentHomeRouteMetricKey(selected) ?: return false
+        if (connectionConfiguration == null) {
+            connectionConfigurationGeneration = homeConnectionGeneration
+            connectionConfiguration = selectedRouteConfiguration(selected)
+        }
         if (connectionConfiguration != selectedRouteConfiguration(selected)) return false
         val route = getRouteCatalog().firstOrNull { it.id == key.routeId } ?: return false
         val config = getSubscriptionContent() ?: return false

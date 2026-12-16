@@ -129,10 +129,10 @@ internal class RouteProbePresenter(
         val selectedRouteId = SelectedRouteStore(host).read().id
         country.rows.values.forEach { row ->
             val isSelected = selectedRouteId == row.route.id
-            row.surface.background = if (isSelected) {
-                styling.routeRankBackground(RouteGrade.UNRATED, selected = true)
+            if (isSelected) {
+                styling.applyRankBackground(row.surface, RouteGrade.UNRATED, selected = true)
             } else {
-                ColorDrawable(Color.TRANSPARENT)
+                styling.clearRankBackground(row.surface)
             }
             if (row.route.engine == TunnelEngine.OPENFLUX) {
                 row.progress.setLoading(false)

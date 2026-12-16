@@ -711,4 +711,48 @@ public sealed class TunnelProfileBuilderTests
         Assert.DoesNotContain("cp.cloudflare.com", localDnsDomains);
         Assert.Equal("remote-dns", runtime["dns"]!["final"]!.GetValue<string>());
     }
+
+    [Fact]
+    public void BuildAddsLocalGeoRuleSetsInBypassModeAndOmitsInVpnOnly()
+    {
+        var tempGeoDir = Path.Combine(Path.GetTempPath(), $"deytt-geo-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempGeoDir);
+        try
+        {
+            var geositePath = Path.Combine(tempGeoDir, "geosite-ru.srs");
+            var geoipPath = Path.Combine(tempGeoDir, "geoip-ru.srs");
+            File.WriteAllBytes(geositePath, [1, 2, 3]);
+            File.WriteAllBytes(geoipPath, [4, 5, 6]);
+
+            var bypass = JsonNode.Parse(TunnelProfileBuilder.Build(
+                Profile("route:NL:VLESS"), "route:NL:VLESS", geoDirectory: tempGeoDir))!;
+            var ruleSets = bypass["route"]!["rule_set"]!.AsArray().OfType<JsonObject>().ToArray();
+            Assert.Equal(2, ruleSets.Length);
+            Assert.Equal("geosite-ru", ruleSets[0]["tag"]!.GetValue<string>());
+            Assert.Equal("local", ruleSets[0]["type"]!.GetValue<string>());
+            Assert.Equal("binary", ruleSets[0]["format"]!.GetValue<string>());
+            Assert.Equal(geositePath, ruleSets[0]["path"]!.GetValue<string>());
+            Assert.Equal("geoip-ru", ruleSets[1]["tag"]!.GetValue<string>());
+
+            var routeRules = bypass["route"]!["rules"]!.AsArray().OfType<JsonObject>().ToArray();
+            Assert.Contains(routeRules, r =>
+                r["outbound"]?.GetValue<string>() == "direct" &&
+                r["rule_set"] is JsonArray rs &&
+                rs.Select(n => n!.GetValue<string>()).SequenceEqual(["geosite-ru", "geoip-ru"]));
+
+            var dnsRules = bypass["dns"]!["rules"]!.AsArray().OfType<JsonObject>().ToArray();
+            Assert.Contains(dnsRules, r =>
+                r["server"]?.GetValue<string>() == "local-dns" &&
+                r["rule_set"] is JsonArray rs &&
+                rs.Select(n => n!.GetValue<string>()).SequenceEqual(["geosite-ru"]));
+
+            var vpnOnly = JsonNode.Parse(TunnelProfileBuilder.Build(
+                Profile("route:NL:VLESS"), "route:NL:VLESS", splitTunnelMode: "vpn_only", geoDirectory: tempGeoDir))!;
+            Assert.Null(vpnOnly["route"]!["rule_set"]);
+        }
+        finally
+        {
+            Directory.Delete(tempGeoDir, recursive: true);
+        }
+    }
 }

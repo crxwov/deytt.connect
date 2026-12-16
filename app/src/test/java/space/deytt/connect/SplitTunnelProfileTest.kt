@@ -51,7 +51,7 @@ class SplitTunnelProfileTest {
         assertTrue(google.getJSONArray("domain_suffix").toString().contains("google.com"))
         val suffixes = rules.getJSONObject(3).getJSONArray("domain_suffix")
         val domains = (0 until suffixes.length()).map(suffixes::getString).toSet()
-        assertEquals(setOf("ru", "su", "рф", "xn--p1ai", "yandex.net", "vk.com", "st.ozone.ru"), domains)
+        assertEquals(setOf("ru", "su", "рф", "xn--p1ai", "yccdn.ru", "deytt.space", "yandex.net", "vk.com", "st.ozone.ru"), domains)
         assertEquals(listOf("*.ru", "*.su", "*.рф", "*.xn--p1ai"), SplitTunnelProfile.bypassSites(config))
         assertFalse(domains.contains("ozone.ru"))
         assertFalse(domains.contains("discord.com"))
@@ -171,7 +171,7 @@ class SplitTunnelProfileTest {
         assertEquals("https", remote.getString("type"))
         assertEquals(SplitTunnelProfile.OPENFLUX_OUTBOUND, remote.getString("detour"))
         assertEquals("local-dns", dns.getJSONArray("rules").getJSONObject(0).getString("server"))
-        assertTrue((0 until rules.length()).any { index -> rules.getJSONObject(index).optString("outbound") == "route:DE" })
+        assertFalse((0 until rules.length()).any { index -> rules.getJSONObject(index).optString("outbound") == "route:DE" })
         assertFalse(root.has("endpoints"))
         val runtime = JSONObject(RuntimeProfile.withPrivateCacheFile(root.toString(), "/private/test/cache.db"))
         assertEquals("remote-dns", runtime.getJSONObject("route").getString("default_domain_resolver"))
@@ -300,5 +300,40 @@ class SplitTunnelProfileTest {
         assertEquals(SplitTunnelProfile.OPENFLUX_OUTBOUND,
             root.getJSONObject("dns").getJSONArray("servers").getJSONObject(1).getString("detour"))
         ProfileValidator.validate(root.toString())
+    }
+
+    @Test fun localGeoRuleSetsAreAddedInBypassAndOmittedInVpnOnly() {
+        val geo = SplitTunnelProfile.LocalGeoRuleSets("/data/geo/geosite-ru.srs", "/data/geo/geoip-ru.srs")
+        val bypass = JSONObject(SplitTunnelProfile.apply(config, geoRuleSets = geo))
+        val route = bypass.getJSONObject("route")
+        val ruleSets = route.getJSONArray("rule_set")
+        assertEquals(2, ruleSets.length())
+        assertEquals("geosite-ru", ruleSets.getJSONObject(0).getString("tag"))
+        assertEquals("local", ruleSets.getJSONObject(0).getString("type"))
+        assertEquals("binary", ruleSets.getJSONObject(0).getString("format"))
+        assertEquals("/data/geo/geosite-ru.srs", ruleSets.getJSONObject(0).getString("path"))
+        assertEquals("geoip-ru", ruleSets.getJSONObject(1).getString("tag"))
+
+        val rules = route.getJSONArray("rules")
+        assertTrue((0 until rules.length()).any { idx ->
+            val r = rules.getJSONObject(idx)
+            r.optString("outbound") == "direct" &&
+                r.optJSONArray("rule_set")?.toString() == "[\"geosite-ru\",\"geoip-ru\"]"
+        })
+        val dnsRules = bypass.getJSONObject("dns").getJSONArray("rules")
+        assertTrue((0 until dnsRules.length()).any { idx ->
+            val r = dnsRules.getJSONObject(idx)
+            r.optString("server") == "local-dns" &&
+                r.optJSONArray("rule_set")?.toString() == "[\"geosite-ru\"]"
+        })
+
+        val awgBypass = JSONObject(SplitTunnelProfile.forAwg(config, 23456, "u", "p", geoRuleSets = geo))
+        assertTrue(awgBypass.getJSONObject("route").has("rule_set"))
+
+        val openFluxBypass = JSONObject(SplitTunnelProfile.forOpenFlux(config, 23456, "u", "p", geoRuleSets = geo))
+        assertTrue(openFluxBypass.getJSONObject("route").has("rule_set"))
+
+        val vpnOnly = JSONObject(SplitTunnelProfile.apply(config, mode = UserSplitTunnelStore.MODE_VPN_ONLY, geoRuleSets = geo))
+        assertFalse(vpnOnly.getJSONObject("route").has("rule_set"))
     }
 }

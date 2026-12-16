@@ -49,6 +49,24 @@ internal class RouteRankStyling(
                 else -> ""
             }
 
+    fun applyRankBackground(view: android.view.View, grade: RouteGrade, selected: Boolean) {
+        val left = view.paddingLeft
+        val top = view.paddingTop
+        val right = view.paddingRight
+        val bottom = view.paddingBottom
+        view.background = routeRankBackground(grade, selected)
+        view.setPadding(left, top, right, bottom)
+    }
+
+    fun clearRankBackground(view: android.view.View) {
+        val left = view.paddingLeft
+        val top = view.paddingTop
+        val right = view.paddingRight
+        val bottom = view.paddingBottom
+        view.background = ColorDrawable(Color.TRANSPARENT)
+        view.setPadding(left, top, right, bottom)
+    }
+
     fun routeRankBackground(grade: RouteGrade, selected: Boolean): Drawable {
         val cornerRadius = host.dp(14).toFloat()
         val insetH = host.dp(6)
@@ -150,10 +168,10 @@ internal class RouteRankStyling(
 
             if (country.isChecking && sample == null && !hasError) {
                 val isSelected = selectedRouteId == row.route.id
-                row.surface.background = if (isSelected) {
-                    routeRankBackground(RouteGrade.UNRATED, selected = true)
+                if (isSelected) {
+                    applyRankBackground(row.surface, RouteGrade.UNRATED, selected = true)
                 } else {
-                    ColorDrawable(Color.TRANSPARENT)
+                    clearRankBackground(row.surface)
                 }
                 return@forEach
             }
@@ -167,7 +185,7 @@ internal class RouteRankStyling(
                 else -> RouteGrade.UNRATED
             }
 
-            row.surface.background = routeRankBackground(grade, selectedRouteId == row.route.id)
+            applyRankBackground(row.surface, grade, selectedRouteId == row.route.id)
 
             if (sample != null && sample.latencyMillis != null) {
                 val baseLabel = sampleLabel(sample, isBest = isBest, isWorst = isWorst)
