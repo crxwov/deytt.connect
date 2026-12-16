@@ -418,8 +418,8 @@ public sealed class SetupWindow : UserControl
             }
             catch (Exception error) when (error is CryptographicException or IOException or UnauthorizedAccessException)
             {
-                Render(ViewState.Code, Copy("Не удалось безопасно сохранить сеанс Windows. Повтори подтверждение.",
-                    "Could not securely save the Windows session. Please confirm again."), DeyttTheme.Coral);
+                Render(ViewState.Code, Copy("Не удалось безопасно сохранить сеанс. Повтори подтверждение.",
+                    "Could not securely save the session. Please confirm again."), DeyttTheme.Coral);
                 return;
             }
 
@@ -1293,8 +1293,8 @@ public sealed class SetupWindow : UserControl
                 Copy("Войдите через Telegram, чтобы загрузить подписку и выбрать первый маршрут.",
                     "Sign in with Telegram to load your subscription and choose the first route.")),
             ViewState.Code => (Copy("Подтвердите вход", "Confirm sign-in"),
-                Copy("Одноразовый код связывает Windows-приложение с вашим Telegram-аккаунтом.",
-                    "A one-time code links this Windows app to your Telegram account.")),
+                Copy("Одноразовый код связывает приложение с вашим Telegram-аккаунтом.",
+                    "A one-time code links this app to your Telegram account.")),
             ViewState.DeviceConflict => (Copy("Нужен свободный слот компьютера", "A computer slot is needed"),
                 Copy("Управляйте своими устройствами Connect в Telegram-боте.",
                     "Manage your Connect devices in the Telegram bot.")),
@@ -1470,11 +1470,14 @@ public sealed class SetupWindow : UserControl
         {
             "AUTO" => "Automatic selection",
             "RU-DE" => "LTE + allowlists",
+            "PL" => "Poland",
             "NL" => "Netherlands",
             "RU" => "Russia",
             "DE" => "Germany",
             "FI" => "Finland",
             "IT" => "Italy",
+            "US" => "USA",
+            "CA" => "Canada",
             "AWG_UNKNOWN" => "Region not specified",
             _ => route.CountryName,
         };

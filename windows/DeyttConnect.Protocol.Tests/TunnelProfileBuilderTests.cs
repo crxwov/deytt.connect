@@ -66,25 +66,25 @@ public sealed class TunnelProfileBuilderTests
     [Theory]
     [InlineData("urltest")]
     [InlineData("selector")]
-    public void AutomaticSelectionUsesOnlyEuropeanSingleCountryServers(string type)
+    public void AutomaticSelectionKeepsSubscriptionOrderAndOmitsChainsAndUnlistedServers(string type)
     {
         var profile = JsonNode.Parse(Profile("route:NL:VLESS", "route:DE:TROJAN", "route:DE:TUIC", "route:FI:HYSTERIA2",
             "route:IT:VLESS", "route:RU:VLESS", "route:RU-DE:CHAIN"))!.AsObject();
         var automatic = profile["outbounds"]![0]!.AsObject();
         automatic["type"] = type;
-        automatic["outbounds"] = new JsonArray("route:RU:VLESS", "route:RU-DE:CHAIN", "route:NL:VLESS");
+        automatic["outbounds"] = new JsonArray("route:NL:VLESS", "route:RU-DE:CHAIN", "route:DE:TUIC", "route:NL:VLESS");
         automatic["default"] = "route:RU:VLESS";
         var runtime = JsonNode.Parse(TunnelProfileBuilder.Build(profile.ToJsonString(), AutoTag))!;
         var selector = runtime["outbounds"]!.AsArray().OfType<JsonObject>()
             .Single(outbound => outbound["tag"]!.GetValue<string>() == AutoTag);
-        Assert.Equal(new[] { "route:DE:TROJAN", "route:DE:TUIC", "route:FI:HYSTERIA2", "route:IT:VLESS", "route:NL:VLESS" },
+        Assert.Equal(new[] { "route:NL:VLESS", "route:DE:TUIC" },
             selector["outbounds"]!.AsArray().Select(tag => tag!.GetValue<string>()));
         Assert.False(selector.ContainsKey("default"));
         Assert.DoesNotContain("route:RU", selector["outbounds"]!.ToJsonString());
     }
 
     [Fact]
-    public void AutomaticSelectionCannotFallBackToRussiaOrRussianDetour()
+    public void AutomaticSelectionCannotFallBackToUnlistedRussiaOrRussianDetour()
     {
         var profile = JsonNode.Parse(Profile("route:NL:VLESS", "route:RU:VLESS"))!.AsObject();
         profile["outbounds"]![1]!["detour"] = "route:RU:VLESS";
@@ -187,7 +187,12 @@ public sealed class TunnelProfileBuilderTests
     {
         var outbounds = new JsonArray
         {
-            new JsonObject { ["type"] = "urltest", ["tag"] = AutoTag },
+            new JsonObject
+            {
+                ["type"] = "urltest", ["tag"] = AutoTag,
+                ["outbounds"] = new JsonArray(routeTags.Where(tag => !tag.StartsWith("route:RU", StringComparison.Ordinal))
+                    .Select(tag => (JsonNode?)JsonValue.Create(tag)).ToArray()),
+            },
         };
         foreach (var tag in routeTags)
             outbounds.Add(new JsonObject
@@ -487,7 +492,12 @@ public sealed class TunnelProfileBuilderTests
         if (OperatingSystem.IsLinux())
         {
             var exclusions = tun["route_exclude_address"]!.AsArray().Select(node => node!.GetValue<string>());
-            Assert.Equal(new[] { "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16" }, exclusions);
+            Assert.Equal(new[] { "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+                "169.254.0.0/16", "fc00::/7", "fe80::/10" }, exclusions);
+        }
+        else
+        {
+            Assert.False(tun.ContainsKey("route_exclude_address"));
         }
 
         var dns = runtime["dns"]!.AsObject();

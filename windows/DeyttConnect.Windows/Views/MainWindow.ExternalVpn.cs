@@ -29,9 +29,9 @@ public partial class MainWindow
 
         var stoppableServices = detected.SelectMany(item => item.RunningServiceNames)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var happDetected = detected.Any(item => item.Name == "Happ");
+        var happDetected = OperatingSystem.IsWindows() && detected.Any(item => item.Name == "Happ");
         var layout = BuildActiveVpnNoticeContent(detected, stoppableServices.Length > 0 || happDetected,
-            !happDetected &&
+            OperatingSystem.IsWindows() && !happDetected &&
             (stoppableServices.Length == 0 || detected.Any(item => item.RunningServiceNames.Count == 0)));
         var result = await ShowContentInShellAsync(Copy("обнаружен сторонний vpn", "active vpn services"),
             layout.Content, 520, modal =>
@@ -96,8 +96,8 @@ public partial class MainWindow
         var content = new StackPanel { Spacing = 14 };
         content.Children.Add(DeyttTheme.SectionLabel(Copy("СЕТЬ · СТОРОННИЙ VPN", "NETWORK · OTHER VPN")));
         content.Children.Add(DeyttTheme.TextBlock(
-            Copy("В Windows активны другие VPN-службы или туннели. Они могут перехватывать трафик и мешать стабильному подключению к узлам DEYTT.",
-                "Other VPN services or tunnel adapters are active in Windows. They can change your public IP and interfere with DEYTT route checks."),
+            Copy("Активны другие VPN-службы или туннели. Они могут перехватывать трафик и мешать стабильному подключению к узлам DEYTT.",
+                "Other VPN services or tunnel adapters are active. They can change your public IP and interfere with DEYTT route checks."),
             13, DeyttTheme.Muted));
 
         var services = new StackPanel { Spacing = 8 };

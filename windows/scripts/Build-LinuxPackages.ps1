@@ -37,6 +37,7 @@ $app = Join-Path $stage.FullName 'app'
 $service = Join-Path $stage.FullName 'service'
 $publishArgs = @(
     '-c', 'Release', '-r', 'linux-x64', '--self-contained', 'true',
+    '--artifacts-path', (Join-Path $output.FullName 'artifacts'),
     '--disable-build-servers', "-p:Version=$Version", "-p:AssemblyVersion=$Version.0",
     "-p:FileVersion=$Version.0", "-p:InformationalVersion=$Version+$revision",
     '-p:IncludeSourceRevisionInInformationalVersion=false'
@@ -47,6 +48,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Linux desktop publish failed' }
 & $Dotnet publish (Join-Path $windows 'DeyttConnect.Windows.Service') @publishArgs -o $service
 if ($LASTEXITCODE -ne 0) { throw 'Linux daemon publish failed' }
 Copy-Item -Path (Join-Path $service '*') -Destination $app -Recurse -Force
+# A concurrent test build must never replace a published protocol assembly.
+foreach ($assembly in 'DeyttConnect.Protocol', 'DeyttConnect.Windows', 'DeyttConnect.Windows.Service') {
+    $actual = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $app "$assembly.dll")).Version
+    if ($actual -ne [version]"$Version.0") {
+        throw "$assembly version mismatch: expected $Version.0, found $actual"
+    }
+}
 Copy-Item -LiteralPath $engine -Destination (Join-Path $app 'DeyttVpnEngine')
 Copy-Item -LiteralPath (Join-Path $EngineDirectory 'LICENSE') -Destination (Join-Path $app 'sing-box-LICENSE')
 Copy-Item -LiteralPath $engineSource -Destination $app

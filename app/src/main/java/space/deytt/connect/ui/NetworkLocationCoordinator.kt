@@ -175,12 +175,14 @@ internal class NetworkLocationCoordinator(
         }.getOrDefault(emptyList())
         return routes.flatMap { route ->
             when (route.countryCode.uppercase()) {
+                "PL" -> listOf("pl")
                 "NL" -> listOf("nl")
                 "DE" -> listOf("de")
                 "FI" -> listOf("fi")
                 "RU" -> listOf("ru")
                 "IT" -> listOf("it")
                 "US" -> listOf("us")
+                "CA" -> listOf("ca")
                 else -> emptyList()
             }
         }.toSet()

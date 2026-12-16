@@ -236,9 +236,8 @@ internal class RoutePageView(
                             rightMargin = host.dp(16)
                         })
                     val isAwg = route.engine == TunnelEngine.AMNEZIAWG
-                    val isTrial = route.configTag.startsWith("route:DE:TRIAL_")
-                    val isRu = route.countryCode.equals("RU", ignoreCase = true)
-                    val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || isAwg || isTrial
+                    val isTrial = route.isTrialRoute()
+                    val isDirect = !route.isCascadeRoute()
                     val mark = if (isDirect) "[⚡]" else "[🛰️]"
                     val mode = if (isDirect) "(speed)" else "(stable)"
                     val cc = if (isTrial) route.profileName ?: "de-2 · trial" else RouteCatalog.displayCode(route.countryCode)
@@ -253,16 +252,17 @@ internal class RoutePageView(
                     }
                     val rowTitle = when (route.protocol) {
                         RouteProtocol.LTE -> "lte • белые списки"
-                        RouteProtocol.AWG15, RouteProtocol.AWG31 -> "$cc • $proto"
+                        RouteProtocol.AWG15, RouteProtocol.AWG31 -> if (isDirect) "$cc • $proto" else "$mark  $cc • $proto $mode"
                         else -> "$mark  $cc • $proto $mode"
                     }
                     val rowSubtitle = if (isTrial) {
                         copy("прямой · триальный", "direct · trial")
                     } else if (isAwg) {
-                        copy("прямой · amneziawg", "direct · amneziawg")
+                        if (isDirect) copy("прямой · amneziawg", "direct · amneziawg") else copy("каскадный · amneziawg", "cascade · amneziawg")
                     } else when (route.protocol) {
-                        RouteProtocol.VLESS, RouteProtocol.TROJAN -> if (isRu) copy("прямой маршрут", "direct route") else copy("каскадный маршрут", "cascade route")
-                        RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS -> copy("прямой маршрут", "direct route")
+                        RouteProtocol.VLESS, RouteProtocol.TROJAN,
+                        RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS ->
+                            if (isDirect) copy("прямой маршрут", "direct route") else copy("каскадный маршрут", "cascade route")
                         else -> route.protocol.detail
                     }
                     val cached = storedSamples[route.id]
@@ -286,8 +286,7 @@ internal class RoutePageView(
                     }
                     val progress = InlineMetricProgress(metric)
                     val leading = when {
-                        isAwg && route.protocol == RouteProtocol.AWG31 -> "⚡"
-                        isAwg -> "⚡"
+                        isAwg -> if (isDirect) "⚡" else "🛰️"
                         else -> presenter.protocolMark(route.protocol, route.countryCode)
                     }
                     val item = host.row(rowTitle, rowSubtitle, leading, "",

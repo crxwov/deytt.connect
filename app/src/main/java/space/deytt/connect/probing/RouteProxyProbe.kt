@@ -135,6 +135,9 @@ object RouteProxyProbe {
     private const val PROBE_PORT = 443
     private const val HTTP_OK = 200
     private const val HTTP_NO_CONTENT = 204
+    private const val PRIMARY_DOWNLOAD_HOST = "speed.cloudflare.com"
+    private const val PRIMARY_DOWNLOAD_PATH = "/__down?bytes=33554432"
+    private const val PRIMARY_DOWNLOAD_CONNECT_TIMEOUT_MILLIS = 2_500
     private const val DOWNLOAD_HOST = "deytt.space"
     private const val DOWNLOAD_PATH = "/api/tg/mobile/probe/download"
     private const val MAX_HTTP_LINE_BYTES = 8_192
@@ -373,20 +376,64 @@ object RouteProxyProbe {
     ): Long {
         require(token.length in 32..256 && token.none { it == '\r' || it == '\n' })
         require(sampleMillis in 400..5_000)
-        val connectDeadline = SystemClock.elapsedRealtime() + DOWNLOAD_CONNECT_TIMEOUT_MILLIS
+        return try {
+            measureDownloadEndpoint(
+                session = session,
+                host = PRIMARY_DOWNLOAD_HOST,
+                path = PRIMARY_DOWNLOAD_PATH,
+                tokenOrNull = null,
+                connectTimeoutMillis = PRIMARY_DOWNLOAD_CONNECT_TIMEOUT_MILLIS,
+                sampleMillis = sampleMillis,
+                maximumBytes = maximumBytes,
+                cancellation = cancellation,
+                onProgress = onProgress,
+            )
+        } catch (primaryFailure: IOException) {
+            cancellation?.check()
+            if (Thread.currentThread().isInterrupted) throw primaryFailure
+            measureDownloadEndpoint(
+                session = session,
+                host = DOWNLOAD_HOST,
+                path = DOWNLOAD_PATH,
+                tokenOrNull = token,
+                connectTimeoutMillis = DOWNLOAD_CONNECT_TIMEOUT_MILLIS,
+                sampleMillis = sampleMillis,
+                maximumBytes = maximumBytes,
+                cancellation = cancellation,
+                onProgress = onProgress,
+            )
+        }
+    }
+
+    private fun measureDownloadEndpoint(
+        session: RouteProbeSession,
+        host: String,
+        path: String,
+        tokenOrNull: String?,
+        connectTimeoutMillis: Int,
+        sampleMillis: Int,
+        maximumBytes: Long,
+        cancellation: RouteProbeCancellation?,
+        onProgress: (bytesPerSecond: Long) -> Unit,
+    ): Long {
+        val connectDeadline = SystemClock.elapsedRealtime() + connectTimeoutMillis
         cancellation?.check()
-        val socket = openTlsTunnel(session, DOWNLOAD_HOST, connectDeadline, cancellation, largeReceiveBuffer = true)
+        val socket = openTlsTunnel(session, host, connectDeadline, cancellation, largeReceiveBuffer = true)
         try {
             cancellation?.check()
             socket.soTimeout = remainingTimeout(connectDeadline)
             socket.outputStream.apply {
-                val request = "GET $DOWNLOAD_PATH HTTP/1.1\r\n" +
-                    "Host: $DOWNLOAD_HOST\r\n" +
-                    "User-Agent: deytt-connect/${BuildConfig.VERSION_NAME}\r\n" +
-                    "X-TG-App-Token: $token\r\n" +
-                    "Accept-Encoding: identity\r\n" +
-                    "Cache-Control: no-store\r\n" +
-                    "Connection: close\r\n\r\n"
+                val request = buildString {
+                    append("GET ").append(path).append(" HTTP/1.1\r\n")
+                    append("Host: ").append(host).append("\r\n")
+                    append("User-Agent: deytt-connect/").append(BuildConfig.VERSION_NAME).append("\r\n")
+                    if (tokenOrNull != null) {
+                        append("X-TG-App-Token: ").append(tokenOrNull).append("\r\n")
+                    }
+                    append("Accept-Encoding: identity\r\n")
+                    append("Cache-Control: no-store\r\n")
+                    append("Connection: close\r\n\r\n")
+                }
                 write(request.toByteArray(Charsets.US_ASCII))
                 flush()
             }
@@ -866,14 +913,59 @@ object RouteProxyProbe {
         onProgress: (Long) -> Unit,
         activeConnection: AtomicReference<HttpsURLConnection?>,
     ): Long {
-        val connection = URL("https://$DOWNLOAD_HOST$DOWNLOAD_PATH")
+        return try {
+            measureSystemDownloadEndpoint(
+                url = "https://$PRIMARY_DOWNLOAD_HOST$PRIMARY_DOWNLOAD_PATH",
+                tokenOrNull = null,
+                connectTimeoutMillis = PRIMARY_DOWNLOAD_CONNECT_TIMEOUT_MILLIS,
+                stillCurrent = stillCurrent,
+                transferActive = transferActive,
+                sampleMillis = sampleMillis,
+                totalDeadline = totalDeadline,
+                onProgress = onProgress,
+                activeConnection = activeConnection,
+            )
+        } catch (primaryFailure: IOException) {
+            if (!stillCurrent() || Thread.currentThread().isInterrupted ||
+                SystemClock.elapsedRealtime() + sampleMillis >= totalDeadline
+            ) {
+                throw primaryFailure
+            }
+            measureSystemDownloadEndpoint(
+                url = "https://$DOWNLOAD_HOST$DOWNLOAD_PATH",
+                tokenOrNull = token,
+                connectTimeoutMillis = DOWNLOAD_CONNECT_TIMEOUT_MILLIS,
+                stillCurrent = stillCurrent,
+                transferActive = transferActive,
+                sampleMillis = sampleMillis,
+                totalDeadline = totalDeadline,
+                onProgress = onProgress,
+                activeConnection = activeConnection,
+            )
+        }
+    }
+
+    private fun measureSystemDownloadEndpoint(
+        url: String,
+        tokenOrNull: String?,
+        connectTimeoutMillis: Int,
+        stillCurrent: () -> Boolean,
+        transferActive: () -> Boolean,
+        sampleMillis: Int,
+        totalDeadline: Long,
+        onProgress: (Long) -> Unit,
+        activeConnection: AtomicReference<HttpsURLConnection?>,
+    ): Long {
+        val connection = URL(url)
             .openConnection(Proxy.NO_PROXY) as HttpsURLConnection
         activeConnection.set(connection)
         try {
-            connection.connectTimeout = DOWNLOAD_CONNECT_TIMEOUT_MILLIS
-            connection.readTimeout = DOWNLOAD_CONNECT_TIMEOUT_MILLIS
+            connection.connectTimeout = connectTimeoutMillis
+            connection.readTimeout = connectTimeoutMillis
             connection.instanceFollowRedirects = false
-            connection.setRequestProperty("X-TG-App-Token", token)
+            if (tokenOrNull != null) {
+                connection.setRequestProperty("X-TG-App-Token", tokenOrNull)
+            }
             connection.setRequestProperty("Accept-Encoding", "identity")
             connection.setRequestProperty("Cache-Control", "no-store")
             check(stillCurrent()) { "Route changed during measurement" }

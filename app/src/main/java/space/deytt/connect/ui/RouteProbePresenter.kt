@@ -59,10 +59,11 @@ internal class RouteProbePresenter(
 
     fun protocolMark(protocol: RouteProtocol, countryCode: String = ""): String = when (protocol) {
         RouteProtocol.VLESS, RouteProtocol.TROJAN -> if (countryCode.equals("RU", ignoreCase = true)) "⚡" else "🛰️"
-        RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS -> "⚡"
+        RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS,
+        RouteProtocol.AWG15, RouteProtocol.AWG31 ->
+            if (countryCode.equals("DE", ignoreCase = true)) "🛰️" else "⚡"
         RouteProtocol.LTE -> "LTE"
         RouteProtocol.OPENFLUX -> "DE"
-        RouteProtocol.AWG15, RouteProtocol.AWG31 -> "⚡"
         else -> "·"
     }
 

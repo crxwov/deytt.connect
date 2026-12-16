@@ -50,6 +50,25 @@ data class DeyttRoute(
     val transportLabel: String = protocol.title,
 )
 
+fun DeyttRoute.isTrialRoute(): Boolean = configTag.startsWith("route:DE:TRIAL_")
+
+fun DeyttRoute.isCascadeRoute(): Boolean {
+    if (isTrialRoute()) return false
+    if (countryCode.equals("RU", ignoreCase = true)) return false
+    if (countryCode.equals("DE", ignoreCase = true)) {
+        return protocol in setOf(
+            RouteProtocol.VLESS,
+            RouteProtocol.TROJAN,
+            RouteProtocol.HYSTERIA2,
+            RouteProtocol.TUIC,
+            RouteProtocol.ANYTLS,
+            RouteProtocol.AWG15,
+            RouteProtocol.AWG31,
+        )
+    }
+    return protocol == RouteProtocol.VLESS || protocol == RouteProtocol.TROJAN
+}
+
 data class SelectedRoute(
     val id: String,
     val title: String,

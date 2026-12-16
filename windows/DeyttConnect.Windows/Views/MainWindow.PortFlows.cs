@@ -287,11 +287,13 @@ public partial class MainWindow
 
         var countryName = countryRoutes.FirstOrDefault()?.CountryName ?? countryCode switch
         {
+            "PL" => Copy("Польша", "Poland"),
             "NL" => Copy("Нидерланды", "Netherlands"),
             "DE" => Copy("Германия", "Germany"),
             "FI" => Copy("Финляндия", "Finland"),
             "IT" => Copy("Италия", "Italy"),
             "US" => Copy("США", "USA"),
+            "CA" => Copy("Канада", "Canada"),
             _ => Copy("Россия", "Russia"),
         };
         if (choices.Count == 0)

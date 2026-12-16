@@ -55,8 +55,8 @@ public sealed class UserFlowHomeTests
     }
 
     [AvaloniaTheory]
-    [InlineData(null, "", "уточняем выбранный выход…", "")]
-    [InlineData("unknown", "", "уточняем выбранный выход…", "")]
+    [InlineData(null, "", "выход не определён", "")]
+    [InlineData("unknown", "", "выход не определён", "")]
     [InlineData("route:FI:VLESS", "FI", "хельсинки · финляндия", "./vless")]
     public void Automatic_connection_uses_confirmed_engine_exit_without_guessing(string? activeTag, string countryCode, string city, string protocol)
     {
@@ -66,7 +66,7 @@ public sealed class UserFlowHomeTests
             new("route:FI:VLESS", "route:FI:VLESS", "FI", "Финляндия", "🇫🇮", "VLESS", "VLESS"),
         };
         var fixture = new QaHomeFixture(true, "ru", "auto", "home", null, null, routes,
-            new WindowsTunnelSnapshot("connected", "test", "auto-tag", HealthCheckedAt: DateTimeOffset.UtcNow, ActiveRouteTag: activeTag),
+            new WindowsTunnelSnapshot("connected", "test", "auto-tag", ConnectedAt: DateTimeOffset.UtcNow, HealthCheckedAt: DateTimeOffset.UtcNow, ActiveRouteTag: activeTag),
             DisableNativeMapInitialization: true);
         var window = new MainWindow(fixture);
         try
@@ -80,6 +80,51 @@ public sealed class UserFlowHomeTests
             Assert.Equal("подключено", presentation.ActionLabel);
             var key = typeof(MainWindow).GetMethod("ConfirmedHomeRouteKey", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, null);
             Assert.Equal(countryCode == "FI" ? "fi" : null, key);
+            var context = typeof(MainWindow).GetMethod("CurrentHomeProbeContext", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, null);
+            Assert.Equal(activeTag != "unknown", context is not null);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Active_vpn_probe_request_preserves_existing_route_measurements()
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var routes = new WindowsRoute[]
+        {
+            new("route:DE:VLESS", "route:DE:VLESS", "DE", "Германия", "🇩🇪", "VLESS", "VLESS"),
+        };
+        var existing = new WindowsRouteProbeResult("route:DE:VLESS", 48, 12_500_000, null, "complete");
+        var window = new MainWindow(new QaHomeFixture(true, "ru", "auto", "routes", null,
+            new TelegramKeysSnapshot(true, false, 0, [], "{}", routes, []), routes,
+            new WindowsTunnelSnapshot("connected", "test", "route:DE:VLESS", ConnectedAt: DateTimeOffset.UtcNow,
+                HealthCheckedAt: DateTimeOffset.UtcNow),
+            ProbeResult: existing, DisableNativeMapInitialization: true));
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            typeof(MainWindow).GetMethod("QueueRouteCountryProbe", flags)!
+                .Invoke(window, ["DE", new[] { "route:DE:VLESS" }]);
+            Dispatcher.UIThread.RunJobs();
+
+            var results = (IReadOnlyDictionary<string, WindowsRouteProbeResult>)
+                typeof(MainWindow).GetProperty("_routeProbeResults", flags)!.GetValue(window)!;
+            Assert.True(results.TryGetValue("route:DE:VLESS", out var preserved));
+            Assert.Equal(existing, preserved);
+
+            var requestType = typeof(MainWindow).GetNestedType("RouteCountryProbeRequest", BindingFlags.NonPublic)!;
+            var request = Activator.CreateInstance(requestType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, ["DE", new[] { "route:DE:VLESS" }], null)!;
+            var queue = typeof(MainWindow).GetField("_pendingRouteProbeQueue", flags)!.GetValue(window)!;
+            queue.GetType().GetMethod("AddLast", [requestType])!.Invoke(queue, [request]);
+            typeof(MainWindow).GetMethod("StartNextCountryProbe", flags)!.Invoke(window, null);
+            Dispatcher.UIThread.RunJobs();
+
+            results = (IReadOnlyDictionary<string, WindowsRouteProbeResult>)
+                typeof(MainWindow).GetProperty("_routeProbeResults", flags)!.GetValue(window)!;
+            Assert.True(results.TryGetValue("route:DE:VLESS", out var preservedAfterStart));
+            Assert.Equal(existing, preservedAfterStart);
         }
         finally { window.Close(); }
     }

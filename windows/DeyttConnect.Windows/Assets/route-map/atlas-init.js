@@ -11,29 +11,6 @@
   const panelTiltStartZoom = 1;
   const panelTiltRampZoom = 0.25;
   const panelTiltMaxDegrees = 20;
-    function getSpokeSpinnerSvg(size = 16) {
-    // 16 спиц, радиусы 0.29d–0.47d, толщина 0.065d, альфа .12+.76*(1-age/16) —
-    // точная копия InlineMetricProgress из Android-приложения.
-    return `<svg class="metric-spoke-spinner" viewBox="0 0 20 20" width="${size}" height="${size}" aria-hidden="true">
-      <line x1="10" y1="0.6" x2="10" y2="4.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.88"/>
-      <line x1="13.6" y1="1.31" x2="12.22" y2="4.64" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.17"/>
-      <line x1="16.65" y1="3.35" x2="14.1" y2="5.9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.21"/>
-      <line x1="18.69" y1="6.4" x2="15.36" y2="7.78" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.26"/>
-      <line x1="19.4" y1="10" x2="15.8" y2="10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.31"/>
-      <line x1="18.69" y1="13.6" x2="15.36" y2="12.22" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.36"/>
-      <line x1="16.65" y1="16.65" x2="14.1" y2="14.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.41"/>
-      <line x1="13.6" y1="18.69" x2="12.22" y2="15.36" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.45"/>
-      <line x1="10" y1="19.4" x2="10" y2="15.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.5"/>
-      <line x1="6.4" y1="18.69" x2="7.78" y2="15.36" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.55"/>
-      <line x1="3.35" y1="16.65" x2="5.9" y2="14.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.59"/>
-      <line x1="1.31" y1="13.6" x2="4.64" y2="12.22" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.64"/>
-      <line x1="0.6" y1="10" x2="4.2" y2="10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.69"/>
-      <line x1="1.31" y1="6.4" x2="4.64" y2="7.78" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.74"/>
-      <line x1="3.35" y1="3.35" x2="5.9" y2="5.9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.79"/>
-      <line x1="6.4" y1="1.31" x2="7.78" y2="4.64" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.83"/>
-    </svg>`;
-  }
-  window.getSpokeSpinnerSvg = getSpokeSpinnerSvg;
 
   const strings = {
     "en": {
@@ -218,7 +195,7 @@
 
   function routeFlag(code) {
     const normalized = String(code || "").toUpperCase();
-    return /^(NL|DE|RU|FI|IT)$/.test(normalized) ? normalized : "";
+    return /^(PL|NL|DE|RU|FI|IT|US|CA|RU-DE|EU)$/.test(normalized) ? normalized : "";
   }
 
   function setRouteLabel(prefix, state) {
@@ -399,7 +376,7 @@
         if (latencyUnit) latencyUnit.hidden = true;
       } else if (state.latency === "…") {
         latency.classList.add("is-empty");
-        latency.innerHTML = getSpokeSpinnerSvg(24);
+        window.showMetricSpinner(latency, 24);
         if (latencyUnit) latencyUnit.hidden = true;
       } else {
         latency.classList.remove("is-empty");
@@ -417,7 +394,7 @@
         if (speedUnit) speedUnit.hidden = true;
       } else if (state.speed === "…") {
         speed.classList.add("is-empty");
-        speed.innerHTML = getSpokeSpinnerSvg(24);
+        window.showMetricSpinner(speed, 24);
         if (speedUnit) speedUnit.hidden = true;
       } else {
         speed.classList.remove("is-empty");

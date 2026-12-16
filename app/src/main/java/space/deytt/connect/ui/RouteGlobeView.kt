@@ -453,12 +453,14 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     }
 
     private fun countryName(code: String): String = when (code.uppercase()) {
+        "PL" -> if (AppLanguage.current(context) == AppLanguage.EN) "Poland" else "Польше"
         "NL" -> if (AppLanguage.current(context) == AppLanguage.EN) "Netherlands" else "Нидерландах"
         "DE" -> if (AppLanguage.current(context) == AppLanguage.EN) "Germany" else "Германии"
         "FI" -> if (AppLanguage.current(context) == AppLanguage.EN) "Finland" else "Финляндии"
         "RU" -> if (AppLanguage.current(context) == AppLanguage.EN) "Russia" else "России"
         "IT" -> if (AppLanguage.current(context) == AppLanguage.EN) "Italy" else "Италии"
         "US" -> if (AppLanguage.current(context) == AppLanguage.EN) "USA" else "США"
+        "CA" -> if (AppLanguage.current(context) == AppLanguage.EN) "Canada" else "Канаде"
         else -> code
     }
 
@@ -536,12 +538,14 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
             if (RouteCatalog.isCountryCode(selectedRouteId.uppercase())) return selectedRouteId.lowercase()
             return when {
                 ("LTE" in routeTokens && "DE" in routeTokens) || routeTokens.containsAll(setOf("RU", "DE")) -> "ru-de"
+                "PL" in routeTokens -> "pl"
                 "NL" in routeTokens -> "nl"
                 "DE" in routeTokens -> "de"
                 "FI" in routeTokens -> "fi"
                 "RU" in routeTokens -> "ru"
                 "IT" in routeTokens -> "it"
                 "US" in routeTokens -> "us"
+                "CA" in routeTokens -> "ca"
                 else -> "auto"
             }
         }

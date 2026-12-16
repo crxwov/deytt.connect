@@ -710,6 +710,19 @@ public sealed class HomeWindowTests
         }
     }
 
+    [Theory]
+    [InlineData("deytt-connect", true, false)]
+    [InlineData("tun0", true, true)]
+    [InlineData("office", true, true)]
+    [InlineData("wg0", false, true)]
+    [InlineData("awg1", false, true)]
+    [InlineData("wguest", false, false)]
+    [InlineData("eth0", false, false)]
+    public void Linux_tunnel_notice_ignores_our_own_and_regular_interfaces(string name, bool tun, bool expected)
+    {
+        Assert.Equal(expected, WindowsExternalVpnDetector.IsLinuxTunnel(name, tun));
+    }
+
     [Fact]
     public void Leftover_provider_adapter_does_not_report_a_stopped_service_as_running()
     {

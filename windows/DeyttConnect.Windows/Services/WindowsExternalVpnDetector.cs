@@ -45,9 +45,21 @@ internal static partial class WindowsExternalVpnDetector
         ConnectTimeout = TimeSpan.FromSeconds(3),
     }) { Timeout = TimeSpan.FromSeconds(4) };
 
+    internal static bool IsLinuxTunnel(string name, bool tun) =>
+        name != "deytt-connect" && (tun || Regex.IsMatch(name, @"^a?wg[0-9]+$"));
+
     public static async Task<IReadOnlyList<WindowsExternalVpnObservation>> DetectAsync(
         CancellationToken cancellationToken = default)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            // Linux TUN interfaces can report UNKNOWN even while routing traffic.
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(adapter => adapter.OperationalStatus is OperationalStatus.Up or OperationalStatus.Unknown)
+                .Where(adapter => IsLinuxTunnel(adapter.Name, File.Exists($"/sys/class/net/{adapter.Name}/tun_flags")))
+                .Select(adapter => new WindowsExternalVpnObservation(adapter.Name, ["VPN · Linux"], []))
+                .ToArray();
+        }
         if (!OperatingSystem.IsWindows())
             return [];
 

@@ -159,12 +159,14 @@ class ProtocolActivity : Activity() {
                     .show()
             } else {
                 val tappedCountry = when (node) {
+                    "pl" -> "PL"
                     "nl" -> "NL"
                     "de" -> "DE"
                     "fi" -> "FI"
                     "ru" -> "RU"
                     "it" -> "IT"
                     "us" -> "US"
+                    "ca" -> "CA"
                     else -> null
                 }
                 if (tappedCountry != null && tappedCountry != code) {
@@ -243,8 +245,7 @@ class ProtocolActivity : Activity() {
 
             routes.forEachIndexed { index, route ->
                 val isAwg = route.engine == TunnelEngine.AMNEZIAWG
-                val isRu = route.countryCode.equals("RU", ignoreCase = true)
-                val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || isAwg
+                val isDirect = !route.isCascadeRoute()
                 val mark = if (isDirect) "[⚡]" else "[🛰️]"
                 val mode = if (isDirect) "(speed)" else "(stable)"
                 val cc = RouteCatalog.displayCode(route.countryCode)
@@ -259,14 +260,15 @@ class ProtocolActivity : Activity() {
                 }
                 val rowTitle = when (route.protocol) {
                     RouteProtocol.LTE -> "lte • белые списки"
-                    RouteProtocol.AWG15, RouteProtocol.AWG31 -> "$cc • $proto"
+                    RouteProtocol.AWG15, RouteProtocol.AWG31 -> if (isDirect) "$cc • $proto" else "$mark  $cc • $proto $mode"
                     else -> "$mark  $cc • $proto $mode"
                 }
                 val rowDetail = if (isAwg) {
-                    "${route.protocol.title} · прямой"
+                    if (isDirect) "${route.protocol.title} · прямой" else "${route.protocol.title} · каскадный"
                 } else when (route.protocol) {
-                    RouteProtocol.VLESS, RouteProtocol.TROJAN -> if (isRu) "прямой маршрут" else "каскадный маршрут"
-                    RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS -> "прямой маршрут"
+                    RouteProtocol.VLESS, RouteProtocol.TROJAN,
+                    RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS ->
+                        if (isDirect) "прямой маршрут" else "каскадный маршрут"
                     else -> route.protocol.detail
                 }
                 val selected = route.id == chosenRoute?.id

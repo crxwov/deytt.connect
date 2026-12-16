@@ -29,6 +29,11 @@ internal sealed partial class EngineController
     private const int MaximumProfileBytes = 2 * 1024 * 1024;
     private const int MaximumAwgProfileBytes = 512 * 1024;
     private const int MaximumAwgProfilesTotalBytes = 4 * 1024 * 1024;
+    private const string PrimarySpeedDownloadUrl = "https://speed.cloudflare.com/__down?bytes=33554432";
+    private const string FallbackSpeedDownloadUrl = "https://deytt.space/api/tg/mobile/probe/download";
+    private const double DownloadWarmupMilliseconds = 500d;
+    private const double DownloadMinSteadyMilliseconds = 250d;
+    private const long DownloadMinSteadyBytes = 64L * 1024;
     private static readonly (string Url, HttpStatusCode? ExpectedStatus)[] TunnelCanaries =
     [
         ("https://www.cloudflare.com/cdn-cgi/trace", HttpStatusCode.OK),
@@ -102,7 +107,7 @@ internal sealed partial class EngineController
         finally { _gate.Release(); }
 
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, connectionToken);
-        using var http = new HttpClient(RouteProxyTransport.CreateHandler(probe)) { Timeout = TimeSpan.FromSeconds(4) };
+        using var http = new HttpClient(RouteProxyTransport.CreateHandler(probe)) { Timeout = Timeout.InfiniteTimeSpan };
         var routeTag = connection.ActiveRouteTag ?? probe.RouteTag;
         var verifyAutomaticRoute = telemetry is not null && routeTag != probe.RouteTag;
         var result = connection;
@@ -122,7 +127,7 @@ internal sealed partial class EngineController
             else
             {
                 var sample = await MeasureDownloadWithClientAsync(http, speedToken, lifetime.Token, (_, _, _) => { },
-                    TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(3.5)).ConfigureAwait(false);
+                    TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(4), streamCount: 2).ConfigureAwait(false);
                 result = connection with { ProbeResults = [new(routeTag, null, sample.BytesPerSecond, sample.Error)] };
             }
             if (verifyAutomaticRoute && await telemetry!.ReadActiveRouteTagAsync(lifetime.Token).ConfigureAwait(false) != routeTag)
@@ -428,7 +433,7 @@ internal sealed partial class EngineController
                     try
                     {
                         var measurement = await MeasureDownloadWithClientAsync(http, probeTokenValue, ct, reportProgress,
-                            TimeSpan.FromSeconds(5.5), TimeSpan.FromSeconds(3.5)).ConfigureAwait(false);
+                            TimeSpan.FromSeconds(5.5), TimeSpan.FromSeconds(4), streamCount: 2).ConfigureAwait(false);
                         if (measurement.Retryable && sharedClients.TryRemove(endpoint.RouteTag, out var stale))
                             stale.Dispose();
                         return measurement;
@@ -1930,7 +1935,7 @@ internal sealed partial class EngineController
         warmTimeout.CancelAfter(TimeSpan.FromMilliseconds(2200));
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://deytt.space/cdn-cgi/trace");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "https://speed.cloudflare.com/cdn-cgi/trace");
             request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
             using var response = await client.SendAsync(request,
                 HttpCompletionOption.ResponseHeadersRead, warmTimeout.Token).ConfigureAwait(false);
@@ -1947,31 +1952,232 @@ internal sealed partial class EngineController
         }
     }
 
-    internal static async Task<DownloadMeasurement> MeasureDownloadWithClientAsync(HttpClient client, string token,
-        CancellationToken cancellationToken, Action<long, long, long?> reportProgress,
-        TimeSpan headerTimeout, TimeSpan sampleDuration)
+    private static HttpRequestMessage CreateSpeedDownloadRequest(string url, string? token)
     {
-        // Keep the header-wait budget separate from sampleDuration so slow TTFB/TLS handshakes
-        // cannot cut off or abort an actively streaming speed measurement window.
-        using var headerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        headerCancellation.CancelAfter(headerTimeout);
-        using var request = new HttpRequestMessage(HttpMethod.Get,
-            "https://deytt.space/api/tg/mobile/probe/download");
-        request.Headers.TryAddWithoutValidation("X-TG-App-Token", token);
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (!string.IsNullOrEmpty(token))
+            request.Headers.TryAddWithoutValidation("X-TG-App-Token", token);
         request.Headers.AcceptEncoding.ParseAdd("identity");
         request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
-        using var response = await client.SendAsync(request,
-            HttpCompletionOption.ResponseHeadersRead, headerCancellation.Token).ConfigureAwait(false);
+        return request;
+    }
+
+    private static DownloadMeasurement? ValidateSpeedResponse(HttpResponseMessage response, bool isFallback)
+    {
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            return new DownloadMeasurement(null, "Сессия для замера скорости недействительна. Обновите вход.", false);
+            return new DownloadMeasurement(null,
+                isFallback ? "Сессия для замера скорости недействительна. Обновите вход." : "Сервер скорости временно недоступен.",
+                !isFallback);
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
             return new DownloadMeasurement(null, "Лимит частых замеров. Попробуйте через минуту.", true);
         if (response.StatusCode != HttpStatusCode.OK)
             return new DownloadMeasurement(null, "Сервер скорости временно недоступен.", true);
+        return null;
+    }
 
-        await using var body = await response.Content.ReadAsStreamAsync(headerCancellation.Token).ConfigureAwait(false);
-        return await ReadDownloadSampleAsync(body, response.Content.Headers.ContentLength,
-            cancellationToken, reportProgress, sampleDuration).ConfigureAwait(false);
+    private static long ComputeSteadySpeed(long totalReceived, double totalElapsedMs, long warmupEndedAt, long warmupBytes)
+    {
+        if (warmupEndedAt != 0)
+        {
+            var steadyElapsed = Stopwatch.GetElapsedTime(warmupEndedAt).TotalMilliseconds;
+            var steadyBytes = totalReceived - warmupBytes;
+            if (steadyElapsed >= DownloadMinSteadyMilliseconds && steadyBytes >= DownloadMinSteadyBytes)
+                return (long)(steadyBytes * 1000d / steadyElapsed);
+        }
+        return (long)(totalReceived * 1000d / totalElapsedMs);
+    }
+
+    internal static async Task<DownloadMeasurement> MeasureDownloadWithClientAsync(HttpClient client, string token,
+        CancellationToken cancellationToken, Action<long, long, long?> reportProgress,
+        TimeSpan headerTimeout, TimeSpan sampleDuration, int streamCount = 1)
+    {
+        var primary = await TryMeasureEndpointAsync(client, PrimarySpeedDownloadUrl, null, false,
+            cancellationToken, reportProgress, headerTimeout, sampleDuration, streamCount).ConfigureAwait(false);
+        if (primary.BytesPerSecond is not null || !primary.Retryable || string.IsNullOrEmpty(token) ||
+            cancellationToken.IsCancellationRequested)
+            return primary;
+
+        return await TryMeasureEndpointAsync(client, FallbackSpeedDownloadUrl, token, true,
+            cancellationToken, reportProgress, headerTimeout, sampleDuration, streamCount).ConfigureAwait(false);
+    }
+
+    private static async Task<DownloadMeasurement> TryMeasureEndpointAsync(HttpClient client, string url,
+        string? endpointToken, bool isFallback, CancellationToken cancellationToken,
+        Action<long, long, long?> reportProgress, TimeSpan headerTimeout, TimeSpan sampleDuration, int streamCount)
+    {
+        // Keep the header-wait budget separate from sampleDuration so slow TTFB/TLS handshakes
+        // cannot cut off or abort an actively streaming speed measurement window.
+        HttpResponseMessage response;
+        try
+        {
+            using var headerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            headerCancellation.CancelAfter(headerTimeout);
+            using var request = CreateSpeedDownloadRequest(url, endpointToken);
+            response = await client.SendAsync(request,
+                HttpCompletionOption.ResponseHeadersRead, headerCancellation.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException)
+        {
+            if (isFallback)
+                throw;
+            return new DownloadMeasurement(null, "Сервер скорости временно недоступен.", true);
+        }
+
+        using (response)
+        {
+            if (ValidateSpeedResponse(response, isFallback) is { } statusFailure)
+                return statusFailure;
+
+            Stream body;
+            try
+            {
+                using var streamHeaderCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                streamHeaderCancellation.CancelAfter(headerTimeout);
+                body = await response.Content.ReadAsStreamAsync(streamHeaderCancellation.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException)
+            {
+                if (isFallback)
+                    throw;
+                return new DownloadMeasurement(null, "Сервер скорости временно недоступен.", true);
+            }
+
+            await using (body)
+            {
+                if (streamCount <= 1)
+                    return await ReadDownloadSampleAsync(body, response.Content.Headers.ContentLength,
+                        cancellationToken, reportProgress, sampleDuration).ConfigureAwait(false);
+
+                return await ReadMultiStreamDownloadSampleAsync(client, url, endpointToken,
+                    response.Content.Headers.ContentLength, body, cancellationToken,
+                    reportProgress, headerTimeout, sampleDuration, streamCount).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task<DownloadMeasurement> ReadMultiStreamDownloadSampleAsync(
+        HttpClient client, string url, string? endpointToken, long? primaryContentLength, Stream primaryBody,
+        CancellationToken cancellationToken, Action<long, long, long?> reportProgress,
+        TimeSpan headerTimeout, TimeSpan sampleDuration, int streamCount)
+    {
+        const long maximumSampleBytesPerStream = 32L * 1024 * 1024;
+        const long minimumReliableBytes = 256L * 1024;
+        var expectedBytes = primaryContentLength is > 0
+            ? Math.Min(primaryContentLength.Value, maximumSampleBytesPerStream) * streamCount
+            : maximumSampleBytesPerStream * streamCount;
+
+        using var sampleTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        sampleTimeout.CancelAfter(sampleDuration);
+        var sampleStarted = Stopwatch.GetTimestamp();
+        long totalReceived = 0;
+        long warmupEndedAt = 0;
+        long warmupBytes = 0;
+        long lastProgress = 0;
+        int timedOutFlag = 0;
+
+        void RecordBytes(int count)
+        {
+            var received = Interlocked.Add(ref totalReceived, count);
+            var elapsedMs = Stopwatch.GetElapsedTime(sampleStarted).TotalMilliseconds;
+            if (Volatile.Read(ref warmupEndedAt) == 0 && elapsedMs >= DownloadWarmupMilliseconds)
+            {
+                if (Interlocked.CompareExchange(ref warmupEndedAt, Stopwatch.GetTimestamp(), 0) == 0)
+                    Volatile.Write(ref warmupBytes, received);
+            }
+            var prevProgress = Volatile.Read(ref lastProgress);
+            if (prevProgress == 0 || Stopwatch.GetElapsedTime(prevProgress).TotalMilliseconds >= 200)
+            {
+                if (Interlocked.CompareExchange(ref lastProgress, Stopwatch.GetTimestamp(), prevProgress) == prevProgress)
+                {
+                    long? currentRate = elapsedMs >= 200
+                        ? ComputeSteadySpeed(received, elapsedMs, Volatile.Read(ref warmupEndedAt), Volatile.Read(ref warmupBytes))
+                        : null;
+                    reportProgress(received, expectedBytes, currentRate);
+                }
+            }
+        }
+
+        async Task ReadStreamAsync(Stream stream)
+        {
+            var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+            long streamReceived = 0;
+            try
+            {
+                while (streamReceived < maximumSampleBytesPerStream)
+                {
+                    int count;
+                    try
+                    {
+                        count = await stream.ReadAsync(buffer.AsMemory(), sampleTimeout.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        Interlocked.Exchange(ref timedOutFlag, 1);
+                        break;
+                    }
+                    if (count <= 0)
+                        break;
+                    streamReceived += count;
+                    RecordBytes(count);
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        async Task RunSecondaryStreamAsync()
+        {
+            try
+            {
+                using var headerCts = CancellationTokenSource.CreateLinkedTokenSource(sampleTimeout.Token);
+                headerCts.CancelAfter(headerTimeout);
+                using var req = CreateSpeedDownloadRequest(url, endpointToken);
+                using var resp = await client.SendAsync(req,
+                    HttpCompletionOption.ResponseHeadersRead, headerCts.Token).ConfigureAwait(false);
+                if (resp.StatusCode != HttpStatusCode.OK)
+                    return;
+                await using var stream = await resp.Content.ReadAsStreamAsync(headerCts.Token).ConfigureAwait(false);
+                await ReadStreamAsync(stream).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException)
+            {
+                // Best-effort secondary stream; primary stream still completes the measurement.
+            }
+        }
+
+        var tasks = new Task[streamCount];
+        tasks[0] = ReadStreamAsync(primaryBody);
+        for (var i = 1; i < streamCount; i++)
+            tasks[i] = RunSecondaryStreamAsync();
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+
+        var received = Volatile.Read(ref totalReceived);
+        var timedOut = Volatile.Read(ref timedOutFlag) != 0;
+        if (received == 0)
+            return new DownloadMeasurement(null,
+                timedOut ? "Сервер скорости не передал данные за пять секунд." : "Сервер скорости вернул пустой ответ.", true);
+
+        var elapsed = Stopwatch.GetElapsedTime(sampleStarted).TotalMilliseconds;
+        if (elapsed < 100 || (!timedOut && received < minimumReliableBytes))
+            return new DownloadMeasurement(null, "Недостаточно данных для точного замера скорости.", true);
+
+        var speed = ComputeSteadySpeed(received, elapsed, Volatile.Read(ref warmupEndedAt), Volatile.Read(ref warmupBytes));
+        return new DownloadMeasurement(speed, null, false);
     }
 
     internal static async Task<DownloadMeasurement> ReadDownloadSampleAsync(Stream body, long? contentLength,
@@ -1985,6 +2191,8 @@ internal sealed partial class EngineController
         var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
         long received = 0;
         long lastProgress = 0;
+        long warmupEndedAt = 0;
+        long warmupBytes = 0;
         var sampleStarted = Stopwatch.GetTimestamp();
         var timedOut = false;
         try
@@ -2009,9 +2217,15 @@ internal sealed partial class EngineController
                     break;
                 received += count;
                 var elapsedMs = Stopwatch.GetElapsedTime(sampleStarted).TotalMilliseconds;
+                if (warmupEndedAt == 0 && elapsedMs >= DownloadWarmupMilliseconds)
+                {
+                    warmupEndedAt = Stopwatch.GetTimestamp();
+                    warmupBytes = received;
+                }
                 if (lastProgress == 0 || Stopwatch.GetElapsedTime(lastProgress).TotalMilliseconds >= 200)
                 {
-                    reportProgress(received, expectedBytes, elapsedMs >= 200 ? (long)(received * 1000d / elapsedMs) : null);
+                    reportProgress(received, expectedBytes,
+                        elapsedMs >= 200 ? ComputeSteadySpeed(received, elapsedMs, warmupEndedAt, warmupBytes) : null);
                     lastProgress = Stopwatch.GetTimestamp();
                 }
             }
@@ -2031,7 +2245,7 @@ internal sealed partial class EngineController
         if (elapsed < 100 || (!timedOut && received < minimumReliableBytes))
             return new DownloadMeasurement(null, "Недостаточно данных для точного замера скорости.", true);
 
-        return new DownloadMeasurement((long)(received * 1000d / elapsed), null, false);
+        return new DownloadMeasurement(ComputeSteadySpeed(received, elapsed, warmupEndedAt, warmupBytes), null, false);
     }
 
     private void PublishProbeProgress(ServiceProbeResult result)

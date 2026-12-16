@@ -636,4 +636,169 @@ public sealed class EngineControllerProbeTests
             return 0;
         }
     }
+
+    [Fact]
+    public async Task DownloadRateDiscardsSlowStartWarmup()
+    {
+        await using var body = new WarmupThenSteadyStream();
+
+        var result = await EngineController.ReadDownloadSampleAsync(
+            body,
+            contentLength: null,
+            CancellationToken.None,
+            (_, _, _) => { },
+            TimeSpan.FromSeconds(3));
+
+        Assert.Null(result.Error);
+        Assert.NotNull(result.BytesPerSecond);
+        Assert.True(result.BytesPerSecond > 1_100_000,
+            $"Expected steady-state speed > 1.1 MB/s after discarding 560ms warmup, got {result.BytesPerSecond}");
+    }
+
+    [Fact]
+    public async Task MeasureDownloadPrefersCloudflareWithoutTokenAndFallsBackWithToken()
+    {
+        var primaryRequests = new List<System.Net.Http.HttpRequestMessage>();
+        var primaryHandler = new RoutingSpeedHandler((req, _) =>
+        {
+            primaryRequests.Add(req);
+            Assert.False(req.Headers.Contains("X-TG-App-Token"));
+            var response = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StreamContent(new PacedSampleStream(128 * 1024, 3, TimeSpan.FromMilliseconds(30))),
+            };
+            response.Content.Headers.ContentLength = 32L * 1024L * 1024L;
+            return Task.FromResult(response);
+        });
+        using var primaryClient = new System.Net.Http.HttpClient(primaryHandler) { Timeout = Timeout.InfiniteTimeSpan };
+
+        var primaryMeasurement = await EngineController.MeasureDownloadWithClientAsync(
+            primaryClient,
+            "secret-session-token-0123456789abcdef",
+            CancellationToken.None,
+            (_, _, _) => { },
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromMilliseconds(180));
+
+        Assert.Null(primaryMeasurement.Error);
+        Assert.NotNull(primaryMeasurement.BytesPerSecond);
+        Assert.All(primaryRequests, req => Assert.Equal("speed.cloudflare.com", req.RequestUri!.Host));
+
+        var seenHosts = new List<string>();
+        var fallbackHandler = new RoutingSpeedHandler((req, _) =>
+        {
+            seenHosts.Add(req.RequestUri!.Host);
+            if (req.RequestUri.Host == "speed.cloudflare.com")
+            {
+                Assert.False(req.Headers.Contains("X-TG-App-Token"));
+                return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+            }
+            Assert.Equal("deytt.space", req.RequestUri.Host);
+            Assert.True(req.Headers.TryGetValues("X-TG-App-Token", out var values));
+            Assert.Equal("secret-session-token-0123456789abcdef", Assert.Single(values));
+            var response = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StreamContent(new PacedSampleStream(128 * 1024, 3, TimeSpan.FromMilliseconds(30))),
+            };
+            response.Content.Headers.ContentLength = 32L * 1024L * 1024L;
+            return Task.FromResult(response);
+        });
+        using var fallbackClient = new System.Net.Http.HttpClient(fallbackHandler) { Timeout = Timeout.InfiniteTimeSpan };
+
+        var fallbackMeasurement = await EngineController.MeasureDownloadWithClientAsync(
+            fallbackClient,
+            "secret-session-token-0123456789abcdef",
+            CancellationToken.None,
+            (_, _, _) => { },
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromMilliseconds(180));
+
+        Assert.Null(fallbackMeasurement.Error);
+        Assert.NotNull(fallbackMeasurement.BytesPerSecond);
+        Assert.Equal(["speed.cloudflare.com", "deytt.space"], seenHosts);
+    }
+
+    [Fact]
+    public async Task MeasureDownloadSupportsParallelStreams()
+    {
+        var requestCount = 0;
+        var handler = new RoutingSpeedHandler((_, _) =>
+        {
+            Interlocked.Increment(ref requestCount);
+            var response = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StreamContent(new PacedSampleStream(128 * 1024, 3, TimeSpan.FromMilliseconds(40))),
+            };
+            response.Content.Headers.ContentLength = 32L * 1024L * 1024L;
+            return Task.FromResult(response);
+        });
+        using var client = new System.Net.Http.HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+
+        var measurement = await EngineController.MeasureDownloadWithClientAsync(
+            client,
+            "secret-session-token-0123456789abcdef",
+            CancellationToken.None,
+            (_, _, _) => { },
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromMilliseconds(220),
+            streamCount: 2);
+
+        Assert.Null(measurement.Error);
+        Assert.NotNull(measurement.BytesPerSecond);
+        Assert.True(measurement.BytesPerSecond > 0);
+        Assert.Equal(2, Volatile.Read(ref requestCount));
+    }
+
+    private sealed class RoutingSpeedHandler(
+        Func<System.Net.Http.HttpRequestMessage, CancellationToken, Task<System.Net.Http.HttpResponseMessage>> responder)
+        : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request,
+            CancellationToken cancellationToken) => responder(request, cancellationToken);
+    }
+
+    private sealed class WarmupThenSteadyStream : Stream
+    {
+        private int _step;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int toWrite;
+            if (_step == 0)
+            {
+                toWrite = 64 * 1024;
+            }
+            else if (_step == 1)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(560), cancellationToken);
+                toWrite = 64 * 1024;
+            }
+            else if (_step <= 5)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(75), cancellationToken);
+                toWrite = 128 * 1024;
+            }
+            else
+            {
+                return 0;
+            }
+
+            _step++;
+            toWrite = Math.Min(toWrite, buffer.Length);
+            buffer.Span[..toWrite].Fill(0x5A);
+            return toWrite;
+        }
+    }
 }

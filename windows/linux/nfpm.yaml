@@ -54,6 +54,10 @@ scripts:
   preremove: "@STAGE@/preremove.sh"
   postremove: "@STAGE@/postremove.sh"
 
+archlinux:
+  scripts:
+    postupgrade: "@STAGE@/postinstall.sh"
+
 overrides:
   deb:
     depends:
@@ -62,7 +66,7 @@ overrides:
       - libstdc++6
       - libgssapi-krb5-2
       - tzdata
-      - libicu76 | libicu74 | libicu72 | libicu78
+      - libicu76 | libicu74 | libicu72 | libicu78 | libicu70
       - libssl3t64 | libssl3
       - libwebkit2gtk-4.1-0
       - libgl1
@@ -78,7 +82,7 @@ overrides:
       - krb5-libs
       - tzdata
       - openssl-libs
-      - webkit2gtk4.1
+      - "(libwebkit2gtk-4.1.so.0()(64bit) or libwebkit2gtk-4.0.so.37()(64bit))"
       - libglvnd-glx
       - libX11
       - xdg-utils

@@ -146,6 +146,12 @@ public partial class MainWindow : Window
             if (args.Property == Window.WindowStateProperty)
                 UpdateWindowControlState();
         };
+        SplashOverlay.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty && !SplashOverlay.IsVisible)
+                SyncLinuxWebViewOverlayVisibility();
+        };
+        UpdateLinuxResizeRim();
         ShowTab(MainTab.Home);
         SplashOverlay.Start(_reduceMotion);
         SizeChanged += (_, _) => UpdateResponsiveLayout();
@@ -330,6 +336,7 @@ public partial class MainWindow : Window
 
     private void UpdateWindowControlState()
     {
+        UpdateLinuxResizeRim();
         var maximized = WindowState == Avalonia.Controls.WindowState.Maximized;
         MaximizeWindowButton.Content = new NavigationIcon(
             maximized ? NavigationIconKind.WindowRestore : NavigationIconKind.WindowMaximize, selected: false);
@@ -344,6 +351,32 @@ public partial class MainWindow : Window
         {
             if (_routeGlobe != null) _routeGlobe.ResumeHost();
         }
+    }
+
+    private void UpdateLinuxResizeRim()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        // Native GTK X11 WebView sits above Avalonia visuals; leave a 4px rim on floating
+        // borderless windows so the outer edge resize handles stay interactive.
+        var useRim = !UseNativeDesktopShell &&
+                     !_disableNativeMapInitialization &&
+                     WindowState == Avalonia.Controls.WindowState.Normal;
+        PageScroll.Margin = useRim ? new Thickness(4) : new Thickness(0);
+    }
+
+    private void SyncLinuxWebViewOverlayVisibility()
+    {
+        if (!OperatingSystem.IsLinux() || _disableNativeMapInitialization || _routeGlobe is null)
+            return;
+
+        var hostedTab = IsHostedInWebViewShell() || _activeTab == MainTab.Home;
+        var shouldBeVisible = hostedTab && !SplashOverlay.IsVisible && !ModalOverlayHost.IsVisible;
+        if (_routeGlobe.IsVisible != shouldBeVisible)
+            _routeGlobe.IsVisible = shouldBeVisible;
+        if (shouldBeVisible && IsVisible && WindowState != Avalonia.Controls.WindowState.Minimized)
+            _routeGlobe.ResumeHost();
     }
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -515,7 +548,8 @@ public partial class MainWindow : Window
         }
 
         ShowPageInHost(tab, page);
-        if (_sessionRestoreComplete && !_qaFixture && previousTab != tab && tab == MainTab.Routes && _sessionToken is not null)
+        if (_sessionRestoreComplete && !_qaFixture && previousTab != tab && tab == MainTab.Routes &&
+            _sessionToken is not null && _routes.Count == 0 && !_profileRefreshInProgress)
             _ = RefreshSignedInAccountAsync();
         if (previousTab != tab)
             _pageEntranceCancellation?.Cancel();
@@ -583,6 +617,8 @@ public partial class MainWindow : Window
                     homeView.IsHitTestVisible = true;
                 }
 
+                SyncLinuxWebViewOverlayVisibility();
+
                 foreach (var child in PageHost.Children.OfType<Control>().ToArray())
                 {
                     if (!ReferenceEquals(child, homeView))
@@ -614,7 +650,10 @@ public partial class MainWindow : Window
         }
 
         if (_routeGlobe is not null)
+        {
             _routeGlobe.HostActive = false;
+            SyncLinuxWebViewOverlayVisibility();
+        }
         if (homePage is not null)
         {
             if (homePage.Parent is Panel oldParent && !ReferenceEquals(oldParent, PageHost))
@@ -1193,10 +1232,13 @@ public partial class MainWindow : Window
 
         return route.CountryCode switch
         {
+            "PL" => Copy("Варшава", "Warsaw"),
             "NL" => Copy("Амстердам", "Amsterdam"),
             "DE" or "RU-DE" => Copy("Франкфурт", "Frankfurt"),
             "FI" => Copy("Хельсинки", "Helsinki"),
             "RU" => Copy("Санкт-Петербург", "Saint Petersburg"),
+            "US" => Copy("США", "USA"),
+            "CA" => Copy("Канада", "Canada"),
             _ => RouteTitle(),
         };
     }
@@ -2306,9 +2348,9 @@ public partial class MainWindow : Window
         appearance.Children.Add(SettingsEntry("Aa", Copy("Язык", "Language"),
             _language == "ru" ? "Русский" : "English", "›", () => _ = ShowLanguagePickerAsync()));
         var chromeRestart = _windowChromePreference != (_useSystemWindowChrome ? "system" : "deytt");
-        appearance.Children.Add(ToggleEntry(Copy("Системные кнопки Windows", "Windows system buttons"),
+        appearance.Children.Add(ToggleEntry(Copy("Системные кнопки окна", "System window buttons"),
             chromeRestart ? Copy("Применится после перезапуска", "Applies after restart") :
-                Copy("Использовать стандартную рамку Windows", "Use the standard Windows frame"),
+                Copy("Использовать системную рамку окна", "Use the native window frame"),
             _windowChromePreference == "system", value =>
             {
                 _windowChromePreference = value ? "system" : "deytt";
@@ -2686,11 +2728,14 @@ public partial class MainWindow : Window
 
     private string RouteCountryName(WindowsRoute route) => route.CountryCode switch
     {
+        "PL" => Copy("Польша", "Poland"),
         "NL" => Copy("Нидерланды", "Netherlands"),
         "RU" => Copy("Россия", "Russia"),
         "DE" => Copy("Германия", "Germany"),
         "FI" => Copy("Финляндия", "Finland"),
         "IT" => Copy("италия", "italy"),
+        "US" => Copy("США", "USA"),
+        "CA" => Copy("Канада", "Canada"),
         "EU" => Copy("Европа", "Europe"),
         "AWG_UNKNOWN" => Copy("Другие регионы", "Other regions"),
         "RU-DE" => Copy("lte белые списки", "lte allowlist"),
@@ -3206,7 +3251,6 @@ public partial class MainWindow : Window
         {
             Services.UiDiagnostics.Log($"queue probe: {countryCode} blocked (tunnel={_vpnSnapshot.State} actionInProgress={_vpnActionInProgress})");
             _routeCountryProbeStates[countryCode] = RouteCountryProbeState.NeedsDisconnect;
-            MarkRouteProbeFailure(routeTags, RouteCountryProbeStatus(countryCode));
             PushRouteProbeHint(RouteCountryProbeState.NeedsDisconnect);
             RenderActiveTabPreservingScroll();
             return;
@@ -3335,8 +3379,11 @@ public partial class MainWindow : Window
             PushRouteProbeHint(blockedState);
             _pendingRouteProbeQueue.Clear();
             _pendingRouteProbeNodes.Clear();
-            MarkRouteProbeFailure(blockedRequests.SelectMany(request => request.RouteTags),
-                RouteCountryProbeStatus(blockedRequests[0].CountryCode));
+            if (blockedState != RouteCountryProbeState.NeedsDisconnect)
+            {
+                MarkRouteProbeFailure(blockedRequests.SelectMany(request => request.RouteTags),
+                    RouteCountryProbeStatus(blockedRequests[0].CountryCode));
+            }
             RenderActiveTabPreservingScroll();
             return;
         }
@@ -3499,7 +3546,7 @@ public partial class MainWindow : Window
                 MarkRouteProbeFailure(routeTags, result.Detail);
                 if (countryCode is null)
                     ShowInfoDialog(Copy("Не удалось проверить маршруты", "Could not check routes"),
-                        result.Detail);
+                        result.Detail ?? Copy("Нет ответа от службы VPN.", "No response from the VPN service."));
                 else
                     _routeCountryProbeStates[countryCode] = RouteCountryProbeState.Failed;
             }
@@ -3583,12 +3630,17 @@ public partial class MainWindow : Window
                 continue;
             updated[item.RouteTag] = item;
             changed = true;
-            _routeGlobe?.PushRouteProbeProgress(item);
+            _routeGlobe?.PushRouteProbeProgress(item, updated);
         }
 
         if (!changed)
             return false;
         _routeProbeResults = updated;
+        // The WebView already received each changed row. Reopening the tab here
+        // rebuilds the entire catalog and interrupts scrolling during downloads.
+        if (OperatingSystem.IsLinux() && !UseNativeDesktopShell && _activeTab == MainTab.Routes &&
+            _routeGlobe is not null && _pageViews.ContainsKey(MainTab.Home))
+            return true;
         if (_activeTab == MainTab.Routes && _routeOptionRefreshActions.Count > 0)
         {
             foreach (var action in _routeOptionRefreshActions.Values.ToArray())
@@ -3632,14 +3684,19 @@ public partial class MainWindow : Window
         _routeGlobe?.UpdateRoutesAndProbes(_routes, _routeProbeResults, _selectedRoute);
     }
 
+    private bool IsHostedInWebViewShell() =>
+        !UseNativeDesktopShell &&
+        _routeGlobe is { } map &&
+        _pageViews.TryGetValue(MainTab.Home, out var homePage) &&
+        ReferenceEquals(map.Parent, homePage.View) &&
+        homePage.View.Children.Contains(map) &&
+        PageHost.Children.Contains(homePage.View) &&
+        (_activeTab == MainTab.Home ||
+         (OperatingSystem.IsLinux() && _activeTab is MainTab.Routes or MainTab.Profile or MainTab.Settings));
+
     private void RenderProbeProgressPreservingFocus()
     {
-        if (_activeTab == MainTab.Home &&
-            _routeGlobe is { } map &&
-            _pageViews.TryGetValue(MainTab.Home, out var homePage) &&
-            ReferenceEquals(map.Parent, homePage.View) &&
-            homePage.View.Children.Contains(map) &&
-            PageHost.Children.Contains(homePage.View))
+        if (IsHostedInWebViewShell())
         {
             UpdateShellStatus();
             return;
@@ -3964,7 +4021,7 @@ public partial class MainWindow : Window
             UpdateHomeGlobePresentation();
             return;
         }
-        if (!UseNativeDesktopShell && _activeTab == MainTab.Home && _routeGlobe?.Parent is not null)
+        if (IsHostedInWebViewShell())
         {
             UpdateShellStatus();
             return;
@@ -4109,8 +4166,8 @@ public partial class MainWindow : Window
             }
             if (accountTask.IsCompletedSuccessfully)
                 _account = accountTask.Result;
-            _keysSnapshot = null;
-            _routes = [];
+            // A failed refresh is not an authoritative empty subscription.
+            // Logout and successful responses still replace the session catalog.
             _profileLoadIssue = error is TelegramApiException { Code: "subscription_invalid_routes_outbounds_empty" or
                 "subscription_invalid_routes_outbounds_no_network" }
                 ? Copy("Подписка не содержит доступных маршрутов. Проверь её и повтори обновление позже.",
@@ -4868,8 +4925,8 @@ public partial class MainWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            _profileLoadIssue = Copy("Не удалось удалить сохранённый сеанс Windows.",
-                "Could not remove the saved Windows session.");
+            _profileLoadIssue = Copy("Не удалось удалить сохранённый сеанс.",
+                "Could not remove the saved session.");
             cleared = false;
         }
 
@@ -5059,8 +5116,10 @@ public partial class MainWindow : Window
                     var pairing = await _telegramApi.VerifyPairingAsync(challenge, code, pairingCancellation.Token);
                     if (pairingCancellation.IsCancellationRequested || pairingDialog?.Completion.IsCompleted == true)
                         return;
-                    if (_sessionToken is not null && !string.Equals(_sessionToken, pairing.Token, StringComparison.Ordinal))
+                    if (!string.Equals(_sessionToken, pairing.Token, StringComparison.Ordinal))
                     {
+                        _keysSnapshot = null;
+                        _routes = [];
                         ResetRouteViewState();
                         ClearAwgTraffic();
                     }
@@ -5146,14 +5205,14 @@ public partial class MainWindow : Window
             }
             catch (CryptographicException)
             {
-                SetStatus(Copy("Не удалось безопасно сохранить сеанс Windows.",
-                    "Could not safely save the Windows session."), DeyttTheme.Coral);
+                SetStatus(Copy("Не удалось безопасно сохранить сеанс.",
+                    "Could not safely save the session."), DeyttTheme.Coral);
                 primaryLabel.Text = Copy("Подтвердить код", "Verify code");
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                SetStatus(Copy("Не удалось сохранить сеанс в папке данных Windows.",
-                    "Could not save the session in Windows app data."), DeyttTheme.Coral);
+                SetStatus(Copy("Не удалось сохранить сеанс в папке данных приложения.",
+                    "Could not save the session in app data."), DeyttTheme.Coral);
                 primaryLabel.Text = Copy("Подтвердить код", "Verify code");
             }
             finally

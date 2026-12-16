@@ -27,6 +27,34 @@ public sealed class WindowsRouteCatalogTests
     }
 
     [Fact]
+    public void GermanyProtocolsFormatAsStableCascadeWhileTrialAndOtherCountriesKeepDirectLabels()
+    {
+        var deHy = new WindowsRoute("route:DE:HYSTERIA2", "route:DE:HYSTERIA2", "DE", "германия", "🇩🇪", "HYSTERIA2", "hysteria 2");
+        var deTuic = new WindowsRoute("route:DE:TUIC", "route:DE:TUIC", "DE", "германия", "🇩🇪", "TUIC", "tuic");
+        var deAnytls = new WindowsRoute("route:DE:ANYTLS", "route:DE:ANYTLS", "DE", "германия", "🇩🇪", "ANYTLS", "anytls");
+        var deAwg15 = new WindowsRoute("awg15:de", "awg15:de", "DE", "германия", "🇩🇪", "AWG15", "amneziawg 1.5", "amneziawg");
+        var deAwg31 = new WindowsRoute("awg31:de", "awg31:de", "DE", "германия", "🇩🇪", "AWG31", "amneziawg 3.1", "amneziawg");
+        var nlHy = new WindowsRoute("route:NL:HYSTERIA2", "route:NL:HYSTERIA2", "NL", "нидерланды", "🇳🇱", "HYSTERIA2", "hysteria 2");
+        var fiAwg15 = new WindowsRoute("awg15:fi", "awg15:fi", "FI", "финляндия", "🇫🇮", "AWG15", "amneziawg 1.5", "amneziawg");
+
+        Assert.Equal("[🛰️]  de • hysteria (stable)", WindowsRouteCatalog.FormatRouteTitle(deHy));
+        Assert.Equal("[🛰️]  de • tuic (stable)", WindowsRouteCatalog.FormatRouteTitle(deTuic));
+        Assert.Equal("[🛰️]  de • anytls (stable)", WindowsRouteCatalog.FormatRouteTitle(deAnytls));
+        Assert.Equal("[🛰️]  de • amneziawg 1.5 (stable)", WindowsRouteCatalog.FormatRouteTitle(deAwg15));
+        Assert.Equal("[🛰️]  de • amneziawg 3.1 (stable)", WindowsRouteCatalog.FormatRouteTitle(deAwg31));
+        Assert.All(new[] { deHy, deTuic, deAnytls, deAwg15, deAwg31 }, route =>
+        {
+            Assert.Equal("cascade route", WindowsRouteCatalog.FormatRouteDetail(route, english: true));
+            Assert.Equal("каскадный маршрут", WindowsRouteCatalog.FormatRouteDetail(route, english: false));
+        });
+
+        Assert.Equal("[⚡]  nl • hysteria (speed)", WindowsRouteCatalog.FormatRouteTitle(nlHy));
+        Assert.Equal("direct route", WindowsRouteCatalog.FormatRouteDetail(nlHy, english: true));
+        Assert.Equal("fi • amneziawg 1.5", WindowsRouteCatalog.FormatRouteTitle(fiAwg15));
+        Assert.Equal("direct route", WindowsRouteCatalog.FormatRouteDetail(fiAwg15, english: true));
+    }
+
+    [Fact]
     public void TrialRoutesAreSeparateSelectableDirectRoutes()
     {
         using var profile = JsonDocument.Parse("""
@@ -406,6 +434,40 @@ public sealed class WindowsRouteCatalogTests
         Assert.Equal(("AWG31", "amneziawg 3.1", "IT"), (current.Protocol, current.ProtocolName, current.CountryCode));
         Assert.Equal("италия 3.1", current.ProfileName);
         Assert.Equal("it • amneziawg 3.1", WindowsRouteCatalog.FormatRouteTitle(current));
+    }
+
+    [Fact]
+    public void PolandAndCanadaRoutesParseWithLocalizedNamesAndAtlasKeys()
+    {
+        const string source = """
+            {
+              "inbounds": [{"type":"tun","address":["172.19.0.1/30"]}],
+              "outbounds": [
+                {"type":"urltest","tag":"автоподбор","outbounds":["route:PL:VLESS","route:CA:HYSTERIA2"]},
+                {"type":"vless","tag":"route:PL:VLESS","tls":{"enabled":true,"reality":{"enabled":true,"public_key":"k"}}},
+                {"type":"hysteria2","tag":"route:CA:HYSTERIA2"}
+              ],
+              "route": {"final":"автоподбор","rules":[{"protocol":"dns","action":"hijack-dns"}]}
+            }
+            """;
+
+        using var profile = JsonDocument.Parse(source);
+        var routes = WindowsRouteCatalog.Parse(profile.RootElement);
+
+        var pl = Assert.Single(routes, route => route.CountryCode == "PL");
+        Assert.Equal("Польша", pl.CountryName);
+        Assert.Equal("польша", WindowsRouteCatalog.FormatCountryName(pl, english: false));
+        Assert.Equal("poland", WindowsRouteCatalog.FormatCountryName(pl, english: true));
+
+        var ca = Assert.Single(routes, route => route.CountryCode == "CA");
+        Assert.Equal("Канада", ca.CountryName);
+        Assert.Equal("канада", WindowsRouteCatalog.FormatCountryName(ca, english: false));
+        Assert.Equal("canada", WindowsRouteCatalog.FormatCountryName(ca, english: true));
+
+        Assert.Equal("pl", DeyttConnect.Windows.Controls.RouteGlobeWebView.RouteKeyFor("route:PL:VLESS"));
+        Assert.Equal("pl", DeyttConnect.Windows.Controls.RouteGlobeWebView.RouteKeyFor("awg31:pl"));
+        Assert.Equal("ca", DeyttConnect.Windows.Controls.RouteGlobeWebView.RouteKeyFor("route:CA:HYSTERIA2"));
+        Assert.Equal("ca", DeyttConnect.Windows.Controls.RouteGlobeWebView.RouteKeyFor("awg31:ca"));
     }
 }
 

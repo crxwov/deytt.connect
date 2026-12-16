@@ -72,7 +72,7 @@ public partial class MainWindow
         if (!IsVpnTunnelActive(_vpnSnapshot.State) || _vpnSnapshot.ConnectedAt is null ||
             _vpnSnapshot.RouteTag == LocalBypass.RouteId)
             return null;
-        var tag = _vpnSnapshot.ActiveRouteTag ?? (_selectedRoute == "auto" ? null : _vpnSnapshot.RouteTag);
+        var tag = _vpnSnapshot.ActiveRouteTag ?? _vpnSnapshot.RouteTag;
         var connection = (_vpnSnapshot.RouteTag, _vpnSnapshot.ConnectedAt, _vpnOperationVersion);
         return tag is null || !_routes.Any(route => route.Tag == tag)
             ? null
@@ -622,7 +622,7 @@ public partial class MainWindow
             : displayedRoute?.Protocol == "LOCAL" ? "./zapret"
             : ProtocolDescriptor(displayedRoute).ToLowerInvariant();
         var city = displayedRoute?.CountryCode is null or "AUTO"
-            ? connected ? Copy("уточняем выбранный выход…", "confirming the selected exit…")
+            ? connected ? Copy("выход не определён", "exit unknown")
                 : connecting || routeProbeActive ? Copy("выбираем выход…", "selecting an exit…")
                 : Copy("auto-select", "auto-select")
             : displayedRoute?.Protocol == "LOCAL"
@@ -702,7 +702,6 @@ public partial class MainWindow
         if (failed && action is "home-connect") actionEnabled = true;
 
         var liveMetrics = connected && !_qaFixture && displayedRoute?.Id != LocalBypass.RouteId;
-        var awaitingRoute = liveMetrics && automatic && _vpnSnapshot.ActiveRouteTag is null;
         var probe = liveMetrics ? null : CachedRouteMetric(displayedRoute?.Tag);
         var liveMeasurement = _homeProbeContext is { } context && context == CurrentHomeProbeContext() &&
             context.Key.RouteTag == displayedRoute?.Tag;
@@ -715,11 +714,11 @@ public partial class MainWindow
                 StringComparison.OrdinalIgnoreCase)).ToArray()).Grades.GetValueOrDefault(displayedRoute.Tag);
         var latencyValue = liveMeasurement ? _homeLatency : PositiveLatency(probe?.LatencyMilliseconds);
         var latencyText = latencyValue is { } latency ? latency.ToString(UiCulture)
-            : latencyInFlight || awaitingRoute || probe?.Stage is "latency" or "retry" ? "…" : null;
+            : latencyInFlight || probe?.Stage is "latency" or "retry" ? "…" : null;
         var speedBytes = liveMeasurement ? _homeSpeed : probe?.BytesPerSecond;
         var speedText = speedBytes is > 0
             ? (speedBytes.Value * 8d / 1_000_000d).ToString("0.#", UiCulture)
-            : speedInFlight || awaitingRoute || probe?.Stage is "waiting_speed" or "download" ? "…" : null;
+            : speedInFlight || probe?.Stage is "waiting_speed" or "download" ? "…" : null;
         var tone = probeQuality switch
         {
             RouteQualityGrade.Good => "good",

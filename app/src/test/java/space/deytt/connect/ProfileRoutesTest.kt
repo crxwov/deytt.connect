@@ -2,6 +2,7 @@ package space.deytt.connect
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.json.JSONObject
 
@@ -144,5 +145,32 @@ class ProfileRoutesTest {
         assertEquals("италия", italy.country)
         assertEquals("🇮🇹", italy.flag)
         assertEquals(RouteProtocol.VLESS, italy.protocol)
+    }
+
+    @Test
+    fun marksGermanyProtocolsAsCascadedWhilePreservingTrialsAndOtherDirectCountries() {
+        val deCascaded = listOf(
+            RouteProtocol.HYSTERIA2,
+            RouteProtocol.TUIC,
+            RouteProtocol.ANYTLS,
+            RouteProtocol.AWG15,
+            RouteProtocol.AWG31,
+        ).map { proto ->
+            DeyttRoute("de-$proto", "DE", "германия", "🇩🇪", proto,
+                if (proto == RouteProtocol.AWG15 || proto == RouteProtocol.AWG31) TunnelEngine.AMNEZIAWG else TunnelEngine.LIBBOX,
+                "route:DE:$proto")
+        }
+        assertTrue(deCascaded.all { it.isCascadeRoute() })
+
+        val deTrial = DeyttRoute("route:DE:TRIAL_HYSTERIA2", "DE", "германия", "🇩🇪", RouteProtocol.HYSTERIA2, TunnelEngine.LIBBOX, "route:DE:TRIAL_HYSTERIA2")
+        assertFalse(deTrial.isCascadeRoute())
+
+        val nonDeDirect = listOf(
+            DeyttRoute("it-anytls", "IT", "италия", "🇮🇹", RouteProtocol.ANYTLS, TunnelEngine.LIBBOX, "route:IT:ANYTLS"),
+            DeyttRoute("nl-hy2", "NL", "нидерланды", "🇳🇱", RouteProtocol.HYSTERIA2, TunnelEngine.LIBBOX, "route:NL:HYSTERIA2"),
+            DeyttRoute("fi-awg31", "FI", "финляндия", "🇫🇮", RouteProtocol.AWG31, TunnelEngine.AMNEZIAWG, ""),
+            DeyttRoute("ru-vless", "RU", "россия", "🇷🇺", RouteProtocol.VLESS, TunnelEngine.LIBBOX, "route:RU:VLESS"),
+        )
+        assertTrue(nonDeDirect.none { it.isCascadeRoute() })
     }
 }

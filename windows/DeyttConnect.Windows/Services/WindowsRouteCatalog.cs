@@ -33,24 +33,28 @@ public static class WindowsRouteCatalog
 
     private static string CountryName(string code) => code switch
     {
+        "PL" => "Польша",
         "NL" => "Нидерланды",
         "RU" => "Россия",
         "DE" => "Германия",
         "FI" => "Финляндия",
         "IT" => "италия",
         "US" => "США",
+        "CA" => "Канада",
         _ => RouteRegion.Name(code),
     };
 
     public static string FormatCountryName(WindowsRoute route, bool english = false) => english
         ? route.CountryCode.ToUpperInvariant() switch
         {
+            "PL" => "poland",
             "NL" => "netherlands",
             "RU" => "russia",
             "DE" => "germany",
             "FI" => "finland",
             "IT" => "italy",
             "US" => "USA",
+            "CA" => "canada",
             "EU" or "RU-DE" => "europe",
             "LOCAL" => "zapret",
             "AUTO" => "auto-select",
@@ -60,6 +64,19 @@ public static class WindowsRouteCatalog
         }
         : route.CountryName.ToLowerInvariant();
 
+    private static bool IsCascadeRoute(WindowsRoute route)
+    {
+        if (string.Equals(route.CountryCode, "RU", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (route.Tag.StartsWith("route:DE:TRIAL_", StringComparison.Ordinal))
+            return false;
+        if (string.Equals(route.CountryCode, "DE", StringComparison.OrdinalIgnoreCase))
+        {
+            return route.Protocol is "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC" or "ANYTLS" or "AWG15" or "AWG31";
+        }
+        return route.Protocol is "VLESS" or "TROJAN";
+    }
+
     public static string FormatRouteTitle(WindowsRoute route, bool english = false)
     {
         if (route.Protocol == "LOCAL") return english ? "zapret" : "запрет";
@@ -67,13 +84,16 @@ public static class WindowsRouteCatalog
             return english ? "✦ auto-select" : "✦ автоподбор";
         if (route.Protocol == "LTE")
             return english ? "🇪🇺 lte • allowlist" : "🇪🇺 lte • белые списки";
-        if (route.Protocol is "AWG15" or "AWG31")
-            return $"{route.CountryCode.ToLowerInvariant()} • {route.ProtocolName}";
-        var isRu = string.Equals(route.CountryCode, "RU", StringComparison.OrdinalIgnoreCase);
-        var isTrial = route.Tag.StartsWith("route:DE:TRIAL_", StringComparison.Ordinal);
-        var isDirect = isRu || isTrial || route.Protocol is "HYSTERIA2" or "TUIC" or "ANYTLS" || route.Protocol.StartsWith("AWG", StringComparison.OrdinalIgnoreCase);
+        var isDirect = !IsCascadeRoute(route);
         var mark = isDirect ? "[⚡]" : "[🛰️]";
         var mode = isDirect ? "(speed)" : "(stable)";
+        if (route.Protocol is "AWG15" or "AWG31")
+        {
+            return isDirect
+                ? $"{route.CountryCode.ToLowerInvariant()} • {route.ProtocolName}"
+                : $"{mark}  {route.CountryCode.ToLowerInvariant()} • {route.ProtocolName} {mode}";
+        }
+        var isTrial = route.Tag.StartsWith("route:DE:TRIAL_", StringComparison.Ordinal);
         var cc = isTrial ? route.ProfileName ?? "de-2 · trial"
             : route.CountryCode == "US" ? "usa" : route.CountryCode.ToLowerInvariant();
         var proto = route.Protocol switch
@@ -104,11 +124,9 @@ public static class WindowsRouteCatalog
         {
             "AUTO" => english ? "Select an available exit automatically" : "Выбрать доступный выход автоматически",
             "LTE" => english ? "Whitelist LTE · 30 GB monthly limit" : "Белые списки LTE · лимит 30 ГБ в месяц",
-            "VLESS" or "TROJAN" => route.CountryCode == "RU"
-                ? (english ? "direct route" : "прямой маршрут")
-                : (english ? "cascade route" : "каскадный маршрут"),
-            "HYSTERIA2" or "TUIC" or "ANYTLS" => english ? "direct route" : "прямой маршрут",
-            "AWG31" or "AWG15" => english ? "direct route" : "прямой маршрут",
+            "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC" or "ANYTLS" or "AWG31" or "AWG15" => IsCascadeRoute(route)
+                ? (english ? "cascade route" : "каскадный маршрут")
+                : (english ? "direct route" : "прямой маршрут"),
             _ => route.ProtocolName,
         };
     }

@@ -29,7 +29,7 @@ public sealed class WindowsTunnelClient
         SendAsync(new WindowsPipeRequest { Command = WindowsPipeCommand.MeasureTunnelLatency }, cancellationToken, 15);
 
     public Task<WindowsTunnelSnapshot> MeasureTunnelSpeedAsync(string token, CancellationToken cancellationToken) =>
-        SendAsync(new WindowsPipeRequest { Command = WindowsPipeCommand.MeasureTunnelSpeed, Token = token }, cancellationToken, 12);
+        SendAsync(new WindowsPipeRequest { Command = WindowsPipeCommand.MeasureTunnelSpeed, Token = token }, cancellationToken, 18);
 
     public Task<WindowsTunnelSnapshot> ConnectAsync(string profile, string routeTag, string? awgConfig = null,
         IReadOnlyList<string>? customBypassDomains = null,

@@ -65,11 +65,13 @@ internal class MapRoutePickerSheet(
         }
         val choices = listOfNotNull(automatic) + countryRoutes
         val countryName = when (countryCode) {
+            "PL" -> mapCopy("польша", "poland")
             "NL" -> mapCopy("нидерланды", "netherlands")
             "DE" -> mapCopy("германия", "germany")
             "FI" -> mapCopy("финляндия", "finland")
             "IT" -> mapCopy("италия", "italy")
             "US" -> mapCopy("сша", "usa")
+            "CA" -> mapCopy("канада", "canada")
             else -> mapCopy(RouteCatalog.countryName(countryCode), RouteCatalog.countryName(countryCode, java.util.Locale.ENGLISH))
         }
         if (choices.isEmpty()) {
@@ -110,8 +112,7 @@ internal class MapRoutePickerSheet(
         val options = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
         choices.forEachIndexed { index, route ->
             val selected = route.id == selectedId
-            val isRu = route.countryCode.equals("RU", ignoreCase = true)
-            val isDirect = isRu || route.protocol == RouteProtocol.HYSTERIA2 || route.protocol == RouteProtocol.TUIC || route.protocol == RouteProtocol.ANYTLS || route.protocol == RouteProtocol.AWG15 || route.protocol == RouteProtocol.AWG31
+            val isDirect = !route.isCascadeRoute()
             val mark = if (isDirect) "[⚡]" else "[🛰️]"
             val mode = if (isDirect) "(speed)" else "(stable)"
             val cc = RouteCatalog.displayCode(route.countryCode)
@@ -123,16 +124,18 @@ internal class MapRoutePickerSheet(
                 RouteProtocol.HYSTERIA2 -> "$mark  $cc • hysteria $mode"
                 RouteProtocol.TUIC -> "$mark  $cc • tuic $mode"
                 RouteProtocol.ANYTLS -> "$mark  $cc • anytls $mode"
-                RouteProtocol.AWG15 -> "$cc • amneziawg 1.5"
-                RouteProtocol.AWG31 -> "$cc • amneziawg 3.1"
+                RouteProtocol.AWG15 -> if (isDirect) "$cc • amneziawg 1.5" else "$mark  $cc • amneziawg 1.5 $mode"
+                RouteProtocol.AWG31 -> if (isDirect) "$cc • amneziawg 3.1" else "$mark  $cc • amneziawg 3.1 $mode"
                 else -> route.protocol.title
             }
             val detail = when (route.protocol) {
                 RouteProtocol.AUTO -> mapCopy("Выбрать доступный выход автоматически", "Select an available exit automatically")
                 RouteProtocol.LTE -> mapCopy("Белые списки LTE · лимит 30 ГБ в месяц", "Whitelist LTE · 30 GB monthly limit")
-                RouteProtocol.VLESS, RouteProtocol.TROJAN -> if (isRu) mapCopy("прямой маршрут", "direct route") else mapCopy("каскадный маршрут", "cascade route")
-                RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS -> mapCopy("прямой маршрут", "direct route")
-                RouteProtocol.AWG15, RouteProtocol.AWG31 -> mapCopy("прямой · amneziawg", "direct · amneziawg")
+                RouteProtocol.VLESS, RouteProtocol.TROJAN,
+                RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS ->
+                    if (isDirect) mapCopy("прямой маршрут", "direct route") else mapCopy("каскадный маршрут", "cascade route")
+                RouteProtocol.AWG15, RouteProtocol.AWG31 ->
+                    if (isDirect) mapCopy("прямой · amneziawg", "direct · amneziawg") else mapCopy("каскадный · amneziawg", "cascade · amneziawg")
                 else -> host.uiCopy(route.protocol.detail)
             }
             val row = LinearLayout(host).apply {

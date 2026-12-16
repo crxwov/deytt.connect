@@ -80,6 +80,9 @@
   };
   const EN_COPY = {
     "\u0441\u0448\u0430": "USA",
+    "польша": "Poland",
+    "варшава": "Warsaw",
+    "канада": "Canada",
     "запрет": "zapret",
     "локальный обход": "local bypass",
     "локальный фильтр dpi": "local dpi filter",
@@ -265,7 +268,10 @@
         const v = vector(point[1], point[0]);
         return { x: total.x + v.x, y: total.y + v.y, z: total.z + v.z };
       }, { x: 0, y: 0, z: 0 })));
-      const name = code === "us" ? "\u0441\u0448\u0430" : country.name || code.toUpperCase();
+      const name = code === "us" ? "\u0441\u0448\u0430"
+        : code === "pl" ? "польша"
+        : code === "ca" ? "канада"
+        : country.name || code.toUpperCase();
       LOCATIONS[code] = { code, city: name, country: name, countryId: country.id, ...inlandCenter(polygon, center) };
       LOCATION_ORDER.push(code);
       ROUTES[code] = { title: LOCATIONS[code].city, eyebrow: "", nodes: [code], links: [], steps: [], description: "" };
