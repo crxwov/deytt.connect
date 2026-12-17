@@ -275,6 +275,7 @@ public partial class MainWindow
     private void ConfigureHomeMap(RouteGlobeWebView map)
     {
         map.SelectedRoute = RouteGlobeWebView.RouteKeyFor(_selectedRoute, _routes);
+        map.SetRouteHops(RouteGlobeWebView.ParseRouteHops(_keysSnapshot?.ProfileJson, _selectedRoute));
         AutomationProperties.SetName(map,
             Copy("Интерактивный глобус маршрута deytt.", "Interactive deytt route globe"));
         AutomationProperties.SetHelpText(map, BuildHomeRouteAccessibilityDescription());
@@ -563,6 +564,7 @@ public partial class MainWindow
             if (_routeGlobe is not null)
             {
                 _routeGlobe.SelectedRoute = RouteGlobeWebView.RouteKeyFor(route.Id, _routes);
+                _routeGlobe.SetRouteHops(RouteGlobeWebView.ParseRouteHops(_keysSnapshot?.ProfileJson, route.Id));
                 _routeGlobe.UpdateRoutesAndProbes(_routes, _routeProbeResults, _selectedRoute);
             }
             UpdateHomeGlobePresentation();
@@ -814,6 +816,7 @@ public partial class MainWindow
         if (map is null)
             return;
         map.SelectedRoute = RouteGlobeWebView.RouteKeyFor(_selectedRoute, _routes);
+        map.SetRouteHops(RouteGlobeWebView.ParseRouteHops(_keysSnapshot?.ProfileJson, _selectedRoute));
         map.Language = _language;
         map.AvailableLocations = GetAvailableMapLocations();
         map.OriginConsentGranted = _mapRegionEnabled && _mapRegionConsentGranted;

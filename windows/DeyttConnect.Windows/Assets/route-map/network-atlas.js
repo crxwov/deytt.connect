@@ -6,13 +6,14 @@
   const MAX_ZOOM = 32;
   const ZOOM_EASE_MS = 115;
   const PAN_EASE_MS = 120;
-  const LOCATION_ORDER = ["moscow"];
+  const LOCATION_ORDER = ["moscow", "spb"];
   const LABEL_OFFSETS = {
     nl: { x: -28, y: -26, align: "right" },
     de: { x: -28, y: 30, align: "right" },
     fi: { x: -24, y: -42, align: "right" },
     it: { x: 26, y: 32, align: "left" },
     ru: { x: 26, y: -38, align: "left" },
+    spb: { x: 18, y: -32, align: "left" },
     user: { x: 26, y: -54, align: "left" }
   };
   const COMPACT_LABEL_OFFSETS = {
@@ -21,10 +22,12 @@
     fi: { x: -20, y: -44, align: "right" },
     it: { x: 22, y: 32, align: "left" },
     ru: { x: 22, y: -38, align: "left" },
+    spb: { x: 18, y: -32, align: "left" },
     user: { x: 22, y: -54, align: "left" }
   };
   const LOCATIONS = {
-    moscow: { code: "moscow", city: "москва", country: "россия", countryId: "643", lat: 55.7558, lon: 37.6176 }
+    moscow: { code: "moscow", city: "москва", country: "россия", countryId: "643", lat: 55.7558, lon: 37.6176 },
+    spb: { code: "spb", city: "санкт-петербург", country: "россия", countryId: "643", lat: 59.9343, lon: 30.3351 }
   };
   // Geographic identifiers from ISO 3166-1, independent of the subscription.
   const COUNTRY_CODES = {
@@ -312,7 +315,8 @@
       this.labelPlacements = new Map();
       this.routeInitialized = false;
       this.lastFocusSignature = null;
-      this.availableLocationKeys = new Set(LOCATION_ORDER.filter(key => key !== "moscow"));
+      this.routeHops = [];
+      this.availableLocationKeys = new Set(LOCATION_ORDER.filter(key => key !== "moscow" && key !== "spb"));
       this.showcaseFocused = false;
       this.hovered = null;
       this.hoveredTrafficStream = null;
@@ -1160,24 +1164,18 @@
     }
 
     isLocationAvailable(key) {
-      if (key === "moscow" || key === "de") {
-        if (this.activeRouteNodeKeys().includes("moscow")) return true;
-        if (key === "moscow") return false;
-      }
+      if (this.activeRouteNodeKeys().includes(key) && LOCATIONS[key]) return true;
+      if (key === "moscow" || key === "spb") return false;
       return this.availableLocationKeys.has(key);
     }
 
     routeLinks() {
-      if (this.trafficActive && !this.autoExitRouteKey) return [];
-      const route = ROUTES[this.route];
-      const activeRoute = (this.trafficActive || this.route === "auto") && this.autoExitRouteKey
-        ? ROUTES[this.autoExitRouteKey]
-        : route;
-      const links = (activeRoute || route).links.filter((link) =>
-        link.every((key) => this.isLocationAvailable(key))
-      );
-      const firstHop = this.activeRouteNodeKeys().find((key) => this.isLocationAvailable(key));
-      if (this.userLocation && firstHop) links.unshift(["user", firstHop]);
+      const activeNodes = this.activeRouteNodeKeys().filter((key) => this.isLocationAvailable(key) && LOCATIONS[key]);
+      const chain = this.userLocation ? ["user", ...activeNodes] : activeNodes;
+      const links = [];
+      for (let i = 0; i + 1 < chain.length; i++) {
+        links.push([chain[i], chain[i + 1]]);
+      }
       return links;
     }
 
@@ -1641,13 +1639,21 @@
     }
 
     activeRouteNodeKeys() {
-      if (this.trafficActive) return ROUTES[this.autoExitRouteKey]?.nodes || [];
-      if (this.route === "auto") {
-        if (this.autoExitRouteKey && ROUTES[this.autoExitRouteKey]) return ROUTES[this.autoExitRouteKey].nodes;
-        const key = this.autoExitCountry?.toLowerCase();
-        return key && this.availableLocationKeys.has(key) ? [key] : [];
+      let baseNodes;
+      if (this.trafficActive) {
+        baseNodes = ROUTES[this.autoExitRouteKey]?.nodes || ROUTES[this.route]?.nodes || [];
+      } else if (this.route === "auto") {
+        if (this.autoExitRouteKey && ROUTES[this.autoExitRouteKey]) baseNodes = ROUTES[this.autoExitRouteKey].nodes;
+        else {
+          const key = this.autoExitCountry?.toLowerCase();
+          baseNodes = key && this.availableLocationKeys.has(key) ? [key] : [];
+        }
+      } else {
+        baseNodes = ROUTES[this.route]?.nodes || [];
       }
-      return ROUTES[this.route].nodes;
+      if (!baseNodes.length || !this.routeHops.length) return baseNodes;
+      const hops = this.routeHops.filter((hop) => LOCATIONS[hop] && !baseNodes.includes(hop));
+      return hops.length ? [...hops, ...baseNodes] : baseNodes;
     }
 
     drawNode(key, location, colors, kind) {
@@ -2274,6 +2280,18 @@
     setAnnotationFilter(keys) {
       this.annotationFilter = keys == null ? null : new Set(keys);
       this.overlayDirty = true;
+      this.start();
+    }
+
+    setRouteHops(hops) {
+      const next = (Array.isArray(hops) ? hops : [])
+        .map((key) => String(key || "").trim().toLowerCase())
+        .filter((key) => Boolean(key) && Boolean(LOCATIONS[key]));
+      if (JSON.stringify(this.routeHops) === JSON.stringify(next)) return;
+      this.routeHops = next;
+      this.labelPlacements.clear();
+      this.focusRoute();
+      this.markMapDirty();
       this.start();
     }
 

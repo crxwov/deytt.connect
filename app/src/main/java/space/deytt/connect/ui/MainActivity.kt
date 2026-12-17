@@ -290,10 +290,11 @@ class MainActivity : Activity() {
         globe = RouteGlobeView(this).apply {
             setOverviewMode(true); setConnected(ConnectVpnService.isRunning() || AwgTunnelController.isRunning())
             onMapNodeTapped = { mapRoutePickerSheet.show(it) }; onTrafficTapped = { homeMetricExplanationSheet.showTrafficExplanation(it) }
-            focus(SelectedRouteStore(this@MainActivity).read().id, animate = false)
+            val sel = SelectedRouteStore(this@MainActivity).read(); val auto = sel.id == "auto"
+            focus(sel.id, animate = false)
+            setRouteHops(RouteGlobeView.routeHopsFor(SubscriptionStore(this@MainActivity).readCurrent(), sel.id))
             setAvailableLocations(availableMapLocations().map { it.key }.toSet())
             setUserLocation(networkLocationCoordinator.mapOrigin)
-            val sel = SelectedRouteStore(this@MainActivity).read(); val auto = sel.id == "auto"
             setConnectionPhase(VpnStateStore(this@MainActivity).read().phase.name, auto, if (auto) tunnelConnectionCoordinator.currentAutoRouteKey else sel.id)
         }
         tunnelConnectionCoordinator.globe = globe
@@ -648,7 +649,10 @@ class MainActivity : Activity() {
 
     internal fun rebuildRouteRow(): Unit {
         cachedSelectedRoute = null; val selected = getCachedSelectedRoute()
-        if (::globe.isInitialized) globe.focus(selected.id, animate = false)
+        if (::globe.isInitialized) {
+            globe.focus(selected.id, animate = false)
+            globe.setRouteHops(RouteGlobeView.routeHopsFor(cachedSubscriptionContent ?: SubscriptionStore(this).readCurrent(), selected.id))
+        }
         tunnelConnectionCoordinator.updateRouteFlow(selected); homeMetricsCoordinator.updateQualityStrip()
     }
 

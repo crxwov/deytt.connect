@@ -175,6 +175,7 @@ class ProtocolActivity : Activity() {
             }
         }
         globe.focus(if (code == "AWG") "AUTO" else code, animate = false)
+        globe.setRouteHops(RouteGlobeView.routeHopsFor(config, selectedId))
         root.addView(mapPanel(globe), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(232)))
         root.addView(spacer(15, this))
         root.addView(sectionLabel(if (code == "AWG") "серверы · tcp-проверка" else "выход · via proxy"))
@@ -326,6 +327,7 @@ class ProtocolActivity : Activity() {
                             animate().scaleX(1f).scaleY(1f).setDuration(180L).start()
                         }
                         globe.focus(if (route.engine == TunnelEngine.AMNEZIAWG) route.id.uppercase() else route.countryCode)
+                        globe.setRouteHops(RouteGlobeView.routeHopsFor(config, route.id))
                     }
                 }
                 routeItems += route to item

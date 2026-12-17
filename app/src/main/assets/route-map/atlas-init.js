@@ -10,6 +10,8 @@
   window.deyttMapTrafficActive = false;
   window.deyttMapReducedMotion = false;
   window.deyttMapOverviewMode = false;
+  window.deyttMapLocations = null;
+  window.deyttMapRouteHops = [];
   window.deyttMapViewportAnchor = null;
   window.deyttSetMapViewportAnchor = function (x, y, width, height) {
     window.deyttMapViewportAnchor = { x, y, width, height };
@@ -137,7 +139,12 @@
     atlas.start();
   };
   window.deyttSetMapLocations = function (locations) {
-    if (window.deyttMapAtlas) window.deyttMapAtlas.setAvailableLocations(locations);
+    window.deyttMapLocations = Array.isArray(locations) ? locations : [];
+    if (window.deyttMapAtlas) window.deyttMapAtlas.setAvailableLocations(window.deyttMapLocations);
+  };
+  window.deyttSetMapRouteHops = function (hops) {
+    window.deyttMapRouteHops = Array.isArray(hops) ? hops : [];
+    if (window.deyttMapAtlas) window.deyttMapAtlas.setRouteHops(window.deyttMapRouteHops);
   };
   window.deyttSetMapUserLocation = function (latitude, longitude, details) {
     window.deyttMapUserLocation = { latitude: latitude, longitude: longitude, details: details || {} };
@@ -193,6 +200,7 @@
     window.deyttSetMapEgressCountry(window.deyttMapEgressCountry);
     window.deyttSetMapActiveAutoRoute(window.deyttMapActiveAutoRoute);
     if (window.deyttMapLocations) window.deyttSetMapLocations(window.deyttMapLocations);
+    window.deyttSetMapRouteHops(window.deyttMapRouteHops);
     if (window.deyttMapUserLocation) {
       const location = window.deyttMapUserLocation;
       window.deyttMapAtlas.setUserLocation(location.latitude, location.longitude, location.details);

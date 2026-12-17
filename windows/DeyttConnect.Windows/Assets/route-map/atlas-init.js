@@ -579,9 +579,14 @@
     }
     updateZoomPresentation();
   };
+  window.deyttMapRouteHops = [];
   window.deyttSetMapLocations = function (locations) {
     window.deyttMapLocations = Array.isArray(locations) ? locations : [];
     if (window.deyttMapAtlas) window.deyttMapAtlas.setAvailableLocations(window.deyttMapLocations);
+  };
+  window.deyttSetMapRouteHops = function (hops) {
+    window.deyttMapRouteHops = Array.isArray(hops) ? hops : [];
+    if (window.deyttMapAtlas) window.deyttMapAtlas.setRouteHops(window.deyttMapRouteHops);
   };
   window.deyttSetMapUserLocation = function (latitude, longitude, details) {
     window.deyttMapUserLocation = { latitude: latitude, longitude: longitude, details: details || {} };
@@ -733,6 +738,7 @@
     atlas.setLanguage(language);
     atlas.setTrafficActive(window.deyttMapTrafficActive);
     if (window.deyttMapLocations.length) atlas.setAvailableLocations(window.deyttMapLocations);
+    if (window.deyttMapRouteHops.length) atlas.setRouteHops(window.deyttMapRouteHops);
     if (window.deyttMapUserLocation) {
       const location = window.deyttMapUserLocation;
       atlas.setUserLocation(location.latitude, location.longitude, location.details);

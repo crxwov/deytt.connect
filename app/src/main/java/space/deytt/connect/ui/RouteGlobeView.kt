@@ -33,6 +33,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     private var gestureStartedInsideGlobe = false
     private var reducedMotionActive = false
     private var availableLocations = setOf("nl", "de", "fi", "ru")
+    private var routeHops: List<String> = emptyList()
     private var trafficActive = false
     private var atlas: WebView? = null
     private var destroyed = false
@@ -109,6 +110,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
                     applyMapLanguage()
                     applyAvailableLocations()
                     applySelectedRoute()
+                    applyRouteHops()
                     applyUserLocation()
                     applyEgressCountry()
                     applyActiveAutoRoute()
@@ -169,6 +171,13 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     internal fun setAvailableLocations(locations: Set<String>) {
         availableLocations = locations.map(String::lowercase).filter { RouteCatalog.isCountryCode(it.uppercase()) }.toSet()
         if (pageLoaded) applyAvailableLocations()
+    }
+
+    internal fun setRouteHops(hops: List<String>) {
+        val normalized = hops.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (routeHops == normalized) return
+        routeHops = normalized
+        if (pageLoaded) applyRouteHops()
     }
 
     internal fun setUserLocation(location: IpNetworkLocation?) {
@@ -331,6 +340,12 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         if (!pageLoaded) return
         val payload = JSONArray(availableLocations.toList()).toString()
         atlas?.evaluateJavascript("window.deyttSetMapLocations && window.deyttSetMapLocations($payload)", null)
+    }
+
+    private fun applyRouteHops() {
+        if (!pageLoaded) return
+        val payload = JSONArray(routeHops).toString()
+        atlas?.evaluateJavascript("window.deyttSetMapRouteHops && window.deyttSetMapRouteHops($payload)", null)
     }
 
     private fun applyUserLocation() {
@@ -527,6 +542,18 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
             height: Int,
         ): Boolean {
             return width > 0 && height > 0 && x >= 0f && x < width && y >= 0f && y < height
+        }
+
+        internal fun routeHopsFor(profileJson: String?, routeId: String): List<String> {
+            if (profileJson.isNullOrBlank() || routeId.isBlank()) return emptyList()
+            return runCatching {
+                val root = JSONObject(profileJson)
+                val hopsMap = root.optJSONObject("deytt")?.optJSONObject("route_hops") ?: return emptyList()
+                val arr = hopsMap.optJSONArray(routeId) ?: return emptyList()
+                (0 until arr.length()).mapNotNull { idx ->
+                    arr.optString(idx).trim().lowercase().takeIf { it.isNotEmpty() }
+                }
+            }.getOrDefault(emptyList())
         }
 
         internal fun routeKeyFor(selectedRouteId: String): String {

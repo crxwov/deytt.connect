@@ -11,8 +11,8 @@
   const ZOOM_EASE_MS = 120;
   const PAN_EASE_MS = 120;
   const NODE_TAP_CORE_RADIUS = 12;
-  const LOCATION_ORDER = ["moscow"];
-  const COUNTRY_ACCENTS = { nl: "#7AC6FF", de: "#F4C681", fi: "#86E4D4", ru: "#CFB4F7", it: "#F39D9C", pl: "#82E0AA", us: "#9CC4FF", ca: "#F6A6B2" };
+  const LOCATION_ORDER = ["moscow", "spb"];
+  const COUNTRY_ACCENTS = { nl: "#7AC6FF", de: "#F4C681", fi: "#86E4D4", ru: "#CFB4F7", spb: "#CFB4F7", it: "#F39D9C", pl: "#82E0AA", us: "#9CC4FF", ca: "#F6A6B2" };
   const CONNECTED_LABEL_SIDE_PENALTY = 10000;
   const LABEL_OFFSETS = {
     pl: { x: -22, y: -38, align: "right" },
@@ -21,6 +21,7 @@
     fi: { x: -22, y: -38, align: "right" },
     it: { x: -24, y: 52, align: "right" },
     ru: { x: 20, y: -84, align: "left" },
+    spb: { x: 18, y: -32, align: "left" },
     us: { x: 22, y: -36, align: "left" },
     ca: { x: 22, y: -36, align: "left" },
     user: { x: 22, y: -38, align: "left" }
@@ -32,12 +33,14 @@
     fi: { x: -20, y: -38, align: "right" },
     it: { x: -22, y: 54, align: "right" },
     ru: { x: 18, y: -84, align: "left" },
+    spb: { x: 18, y: -32, align: "left" },
     us: { x: 20, y: -36, align: "left" },
     ca: { x: 20, y: -36, align: "left" },
     user: { x: 18, y: 50, align: "left" }
   };
   const LOCATIONS = {
-    moscow: { code: "moscow", city: "москва", country: "россия", countryId: "643", lat: 55.7558, lon: 37.6176 }
+    moscow: { code: "moscow", city: "москва", country: "россия", countryId: "643", lat: 55.7558, lon: 37.6176 },
+    spb: { code: "spb", city: "санкт-петербург", country: "россия", countryId: "643", lat: 59.9343, lon: 30.3351 }
   };
   // Geographic identifiers from ISO 3166-1, independent of the subscription.
   const COUNTRY_CODES = {
@@ -291,7 +294,8 @@
       this.requestedAutoExitCountry = null;
       this.requestedAutoRouteKey = null;
       this.lastFocusSignature = null;
-      this.availableLocationKeys = new Set(LOCATION_ORDER.filter(key => key !== "moscow"));
+      this.routeHops = [];
+      this.availableLocationKeys = new Set(LOCATION_ORDER.filter(key => key !== "moscow" && key !== "spb"));
       this.showcaseFocused = false;
       this.overviewMode = false;
       this.connected = false;
@@ -970,20 +974,18 @@
     }
 
     isLocationAvailable(key) {
-      if (key === "moscow" || key === "de") {
-        if (this.activeRouteNodeKeys().includes("moscow")) return true;
-        if (key === "moscow") return false;
-      }
+      if (this.activeRouteNodeKeys().includes(key) && LOCATIONS[key]) return true;
+      if (key === "moscow" || key === "spb") return false;
       return this.availableLocationKeys.has(key);
     }
 
     routeLinks() {
-      const activeRoute = this.activeRouteDefinition();
-      const links = (activeRoute ? activeRoute.links : []).filter((link) =>
-        link.every((key) => this.isLocationAvailable(key))
-      );
-      const firstHop = this.activeRouteNodeKeys().find((key) => this.isLocationAvailable(key));
-      if (this.userLocation && firstHop) links.unshift(["user", firstHop]);
+      const activeNodes = this.activeRouteNodeKeys().filter((key) => this.isLocationAvailable(key) && LOCATIONS[key]);
+      const chain = this.userLocation ? ["user", ...activeNodes] : activeNodes;
+      const links = [];
+      for (let i = 0; i + 1 < chain.length; i++) {
+        links.push([chain[i], chain[i + 1]]);
+      }
       return links;
     }
 
@@ -1206,12 +1208,19 @@
     }
 
     activeRouteNodeKeys() {
+      let baseNodes;
       if (this.route === "auto") {
-        if (this.autoExitRouteKey && ROUTES[this.autoExitRouteKey]) return ROUTES[this.autoExitRouteKey].nodes;
-        const key = this.autoExitCountry?.toLowerCase();
-        return key && this.availableLocationKeys.has(key) ? [key] : [];
+        if (this.autoExitRouteKey && ROUTES[this.autoExitRouteKey]) baseNodes = ROUTES[this.autoExitRouteKey].nodes;
+        else {
+          const key = this.autoExitCountry?.toLowerCase();
+          baseNodes = key && this.availableLocationKeys.has(key) ? [key] : [];
+        }
+      } else {
+        baseNodes = ROUTES[this.route].nodes;
       }
-      return ROUTES[this.route].nodes;
+      if (!baseNodes.length || !this.routeHops.length) return baseNodes;
+      const hops = this.routeHops.filter((hop) => LOCATIONS[hop] && !baseNodes.includes(hop));
+      return hops.length ? [...hops, ...baseNodes] : baseNodes;
     }
 
     activeRouteDefinition() {
@@ -1509,7 +1518,7 @@
         this.root.classList.contains("is-backdrop-stage"), colors,
         this.variant, this.showcaseFocused, this.overviewMode, this.connected, this.hovered,
         this.route, this.autoExitCountry, this.autoExitRouteKey,
-        Array.from(this.availableLocationKeys).sort(), this.userLocation, this.language,
+        Array.from(this.availableLocationKeys).sort(), this.routeHops, this.userLocation, this.language,
         this.annotationFilter && Array.from(this.annotationFilter).sort(), this.selectedTrafficFlow,
         this.options.labelScale, this.options.labelFontFamily
       ]);
@@ -1672,7 +1681,9 @@
       const routeChanged = !this.routeInitialized || this.route !== key;
       this.route = key;
       this.routeInitialized = true;
-      if (routeChanged) this.labelPlacements.clear();
+      this.labelPlacements.clear();
+      this.overlayCacheSignature = "";
+      this.cachedRouteLinks = null;
       this.staticDirty = true;
       this.root.querySelectorAll("[data-atlas-route]").forEach(function (button) {
         const active = button.dataset.atlasRoute === key;
@@ -1734,6 +1745,20 @@
       this.start();
     }
 
+    setRouteHops(hops) {
+      const next = (Array.isArray(hops) ? hops : [])
+        .map((key) => String(key || "").trim().toLowerCase())
+        .filter((key) => Boolean(key) && Boolean(LOCATIONS[key]));
+      if (JSON.stringify(this.routeHops) === JSON.stringify(next)) return;
+      this.routeHops = next;
+      this.overlayCacheSignature = "";
+      this.cachedRouteLinks = null;
+      this.labelPlacements.clear();
+      this.focusRoute();
+      this.staticDirty = true;
+      this.start();
+    }
+
     setAvailableLocations(keys) {
       const normalized = (Array.isArray(keys) ? keys : []).map((key) => String(key).toLowerCase());
       this.requestedAvailableLocationKeys = normalized;
@@ -1744,6 +1769,8 @@
       const changed = next.size !== this.availableLocationKeys.size || Array.from(next).some((key) => !this.availableLocationKeys.has(key));
       if (!changed) return;
       this.availableLocationKeys = next;
+      this.overlayCacheSignature = "";
+      this.cachedRouteLinks = null;
       this.labelPlacements.clear();
       this.focusRoute();
       this.staticDirty = true;
@@ -1761,6 +1788,8 @@
       };
       if (JSON.stringify(this.userLocation) === JSON.stringify(nextLocation)) return;
       this.userLocation = nextLocation;
+      this.overlayCacheSignature = "";
+      this.cachedRouteLinks = null;
       this.labelPlacements.clear();
       // The first origin fix (or an explicit removal) may change the useful
       // framing. Later IP-location refreshes update the endpoint in place so
@@ -1778,6 +1807,8 @@
         : null;
       if (this.autoExitCountry === nextKey) return;
       this.autoExitCountry = nextKey;
+      this.overlayCacheSignature = "";
+      this.cachedRouteLinks = null;
       this.staticDirty = true;
       this.start();
     }
@@ -1790,6 +1821,8 @@
         : null;
       if (this.autoExitRouteKey === nextRouteKey) return;
       this.autoExitRouteKey = nextRouteKey;
+      this.overlayCacheSignature = "";
+      this.cachedRouteLinks = null;
       if (this.route === "auto" && nextRouteKey) {
         if (this.connectionIsAuto && this.connectionPhase === "CONNECTED") this.connectionBurstAt = performance.now();
         this.focusRoute();
@@ -1823,6 +1856,8 @@
         this.autoExitRouteKey = null;
       }
       this.labelPlacements.clear();
+      this.overlayCacheSignature = "";
+      this.cachedRouteLinks = null;
       this.start();
     }
 

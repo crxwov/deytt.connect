@@ -61,6 +61,7 @@ public sealed class RouteGlobeWebView : ContentControl
     private string _selectedRoute = "auto";
     private string _language = "ru";
     private IReadOnlyCollection<string> _availableLocations = [];
+    private IReadOnlyList<string> _routeHops = [];
     private bool _originConsentGranted;
     private WindowsNetworkLocation? _originLocation;
     private string? _egressCountryCode;
@@ -215,6 +216,46 @@ public sealed class RouteGlobeWebView : ContentControl
 
     private static double? SpeedMbps(long? bytes) =>
         bytes is > 0 ? Math.Round(bytes.Value * 8d / 1_000_000, 1) : null;
+
+    public void SetRouteHops(IReadOnlyList<string>? hops)
+    {
+        var next = (hops ?? [])
+            .Select(item => item?.Trim().ToLowerInvariant() ?? string.Empty)
+            .Where(item => !string.IsNullOrEmpty(item))
+            .ToArray();
+        if (_routeHops.SequenceEqual(next, StringComparer.Ordinal))
+            return;
+        _routeHops = next;
+        QueueStateUpdate();
+    }
+
+    public static IReadOnlyList<string> ParseRouteHops(string? profileJson, string? routeId)
+    {
+        if (string.IsNullOrWhiteSpace(profileJson) || string.IsNullOrWhiteSpace(routeId))
+            return [];
+        try
+        {
+            using var doc = JsonDocument.Parse(profileJson);
+            if (!doc.RootElement.TryGetProperty("deytt", out var deytt) || deytt.ValueKind != JsonValueKind.Object)
+                return [];
+            if (!deytt.TryGetProperty("route_hops", out var hopsMap) || hopsMap.ValueKind != JsonValueKind.Object)
+                return [];
+            if (!hopsMap.TryGetProperty(routeId, out var arr) || arr.ValueKind != JsonValueKind.Array)
+                return [];
+            var list = new List<string>();
+            foreach (var item in arr.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String) continue;
+                var value = item.GetString()?.Trim().ToLowerInvariant();
+                if (!string.IsNullOrEmpty(value)) list.Add(value);
+            }
+            return list;
+        }
+        catch
+        {
+            return [];
+        }
+    }
 
     public void UpdateRoutesAndProbes(IReadOnlyList<WindowsRoute>? routes, IReadOnlyDictionary<string, WindowsRouteProbeResult>? probes, string? selectedRouteId)
     {
@@ -1652,6 +1693,8 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
             .Append(JsonSerializer.Serialize(_language)).AppendLine(");");
         script.Append("window.deyttSetMapLocations && window.deyttSetMapLocations(")
             .Append(JsonSerializer.Serialize(_availableLocations)).AppendLine(");");
+        script.Append("window.deyttSetMapRouteHops && window.deyttSetMapRouteHops(")
+            .Append(JsonSerializer.Serialize(_routeHops)).AppendLine(");");
 
         var customPoint = _customMapPoint;
         script.Append("window.deyttSetCustomMapPoint && window.deyttSetCustomMapPoint(")
