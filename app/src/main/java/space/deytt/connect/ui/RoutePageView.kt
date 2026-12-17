@@ -252,7 +252,6 @@ internal class RoutePageView(
                     }
                     val rowTitle = when (route.protocol) {
                         RouteProtocol.LTE -> "lte • белые списки"
-                        RouteProtocol.AWG15, RouteProtocol.AWG31 -> if (isDirect) "$cc • $proto" else "$mark $cc • $proto $mode"
                         else -> "$mark $cc • $proto $mode"
                     }
                     val rowSubtitle = if (isTrial) {

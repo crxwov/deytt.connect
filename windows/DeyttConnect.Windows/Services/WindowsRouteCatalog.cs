@@ -15,7 +15,8 @@ public sealed record WindowsRoute(
     string ProtocolName,
     string? ProfileId = null,
     string? ProfileName = null,
-    string? Detail = null);
+    string? Detail = null,
+    bool? IsCascade = null);
 
 public static class WindowsRouteCatalog
 {
@@ -66,14 +67,14 @@ public static class WindowsRouteCatalog
 
     private static bool IsCascadeRoute(WindowsRoute route)
     {
-        if (string.Equals(route.CountryCode, "RU", StringComparison.OrdinalIgnoreCase))
+        if (route.Protocol is "LOCAL" or "AUTO" or "LTE")
             return false;
         if (route.Tag.StartsWith("route:DE:TRIAL_", StringComparison.Ordinal))
             return false;
-        if (string.Equals(route.CountryCode, "DE", StringComparison.OrdinalIgnoreCase))
-        {
-            return route.Protocol is "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC" or "ANYTLS" or "AWG15" or "AWG31";
-        }
+        if (route.IsCascade.HasValue)
+            return route.IsCascade.Value;
+        if (string.Equals(route.CountryCode, "RU", StringComparison.OrdinalIgnoreCase))
+            return false;
         return route.Protocol is "VLESS" or "TROJAN";
     }
 
@@ -89,9 +90,7 @@ public static class WindowsRouteCatalog
         var mode = isDirect ? "(speed)" : "(stable)";
         if (route.Protocol is "AWG15" or "AWG31")
         {
-            return isDirect
-                ? $"{route.CountryCode.ToLowerInvariant()} • {route.ProtocolName}"
-                : $"{mark}  {route.CountryCode.ToLowerInvariant()} • {route.ProtocolName} {mode}";
+            return $"{mark}  {route.CountryCode.ToLowerInvariant()} • {route.ProtocolName} {mode}";
         }
         var isTrial = route.Tag.StartsWith("route:DE:TRIAL_", StringComparison.Ordinal);
         var cc = isTrial ? route.ProfileName ?? "de-2 · trial"
@@ -195,16 +194,19 @@ public static class WindowsRouteCatalog
             routes.Add(new WindowsRoute(CdnLteProfile.RouteTag, CdnLteProfile.RouteTag,
                 "EU", "Европа", "🇪🇺", "LTE", "lte • белые списки"));
 
+        var (hasRouteHops, cascadeTags) = ParseCascadeTags(profile);
         var xrayTransports = XrayRouteProfile.DescribeTransports(profile);
         foreach (var (tag, outbound) in outboundByTag)
         {
             if (!RouteRegion.TryParseTag(tag, out var country, out var protocolCode))
                 continue;
             var protocol = Protocols.Single(item => item.Code == protocolCode);
+            bool? isCascade = hasRouteHops ? cascadeTags.Contains(tag) : null;
             routes.Add(new WindowsRoute(tag, tag, country, CountryName(country), RouteRegion.Flag(country),
                 protocol.Code, protocol.Name,
                 Detail: xrayTransports.TryGetValue(tag, out var xrayTransport)
-                    ? xrayTransport : DescribeTransport(outbound)));
+                    ? xrayTransport : DescribeTransport(outbound),
+                IsCascade: isCascade));
         }
 
         foreach (var protocol in Protocols.Where(value => value.Code is "TROJAN" or "HYSTERIA2"))
@@ -233,6 +235,7 @@ public static class WindowsRouteCatalog
 
             var region = RegionPrefix.Match(awgProfile.ShortLabel.Trim());
             var countryCode = region.Success ? region.Groups[1].Value.ToUpperInvariant() : "AWG_UNKNOWN";
+            var awgCascade = IsAwgCascadeConfig(awgProfile.Config, countryCode);
             routes.Add(new WindowsRoute(
                 awgProfile.RouteId,
                 awgProfile.RouteId,
@@ -242,7 +245,8 @@ public static class WindowsRouteCatalog
                 "AWG" + awgProfile.Generation,
                 awgProfile.Generation == "15" ? "amneziawg 1.5" : "amneziawg 3.1",
                 awgProfile.RouteId,
-                awgProfile.Label));
+                awgProfile.Label,
+                IsCascade: awgCascade));
         }
 
         if (!profile.TryGetProperty("route", out var route) ||
@@ -255,6 +259,39 @@ public static class WindowsRouteCatalog
             throw new InvalidDataException("The subscription has an unsupported route or DNS policy.");
 
         return routes;
+    }
+
+    private static (bool HasRouteHops, HashSet<string> CascadeTags) ParseCascadeTags(JsonElement profile)
+    {
+        var tags = new HashSet<string>(StringComparer.Ordinal);
+        if (!profile.TryGetProperty("deytt", out var deytt) || deytt.ValueKind != JsonValueKind.Object ||
+            !deytt.TryGetProperty("route_hops", out var hopsMap) || hopsMap.ValueKind != JsonValueKind.Object)
+            return (false, tags);
+        foreach (var prop in hopsMap.EnumerateObject())
+        {
+            if (prop.Value.ValueKind == JsonValueKind.Array && prop.Value.GetArrayLength() > 0)
+                tags.Add(prop.Name);
+        }
+        return (true, tags);
+    }
+
+    private static bool IsAwgCascadeConfig(string config, string countryCode)
+    {
+        if (string.Equals(countryCode, "RU", StringComparison.OrdinalIgnoreCase))
+            return false;
+        foreach (var line in config.Split('\n'))
+        {
+            var trimmed = line.Trim();
+            if (!trimmed.StartsWith("Endpoint", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var eq = trimmed.IndexOf('=');
+            if (eq < 0) continue;
+            var endpoint = trimmed[(eq + 1)..].Trim();
+            var colon = endpoint.LastIndexOf(':');
+            var host = (colon > 0 ? endpoint[..colon] : endpoint).Trim().ToLowerInvariant();
+            return host is "ru.deytt.space" or "tr-ru.deytt.space";
+        }
+        return false;
     }
 
     private static string? ReadString(JsonElement element, string propertyName) =>

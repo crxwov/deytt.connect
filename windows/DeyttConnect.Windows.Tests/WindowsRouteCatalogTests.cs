@@ -27,31 +27,33 @@ public sealed class WindowsRouteCatalogTests
     }
 
     [Fact]
-    public void GermanyProtocolsFormatAsStableCascadeWhileTrialAndOtherCountriesKeepDirectLabels()
+    public void ServerDrivenCascadeMarksOnlyCascadedRoutesStableWhileDirectRoutesShowSpeed()
     {
-        var deHy = new WindowsRoute("route:DE:HYSTERIA2", "route:DE:HYSTERIA2", "DE", "германия", "🇩🇪", "HYSTERIA2", "hysteria 2");
-        var deTuic = new WindowsRoute("route:DE:TUIC", "route:DE:TUIC", "DE", "германия", "🇩🇪", "TUIC", "tuic");
-        var deAnytls = new WindowsRoute("route:DE:ANYTLS", "route:DE:ANYTLS", "DE", "германия", "🇩🇪", "ANYTLS", "anytls");
-        var deAwg15 = new WindowsRoute("awg15:de", "awg15:de", "DE", "германия", "🇩🇪", "AWG15", "amneziawg 1.5", "amneziawg");
-        var deAwg31 = new WindowsRoute("awg31:de", "awg31:de", "DE", "германия", "🇩🇪", "AWG31", "amneziawg 3.1", "amneziawg");
-        var nlHy = new WindowsRoute("route:NL:HYSTERIA2", "route:NL:HYSTERIA2", "NL", "нидерланды", "🇳🇱", "HYSTERIA2", "hysteria 2");
-        var fiAwg15 = new WindowsRoute("awg15:fi", "awg15:fi", "FI", "финляндия", "🇫🇮", "AWG15", "amneziawg 1.5", "amneziawg");
+        var deVlessCascade = new WindowsRoute("route:DE:VLESS", "route:DE:VLESS", "DE", "германия", "🇩🇪", "VLESS", "VLESS", Detail: "xhttp", IsCascade: true);
+        var deHyDirect = new WindowsRoute("route:DE:HYSTERIA2", "route:DE:HYSTERIA2", "DE", "германия", "🇩🇪", "HYSTERIA2", "hysteria 2", IsCascade: false);
+        var deTuicDirect = new WindowsRoute("route:DE:TUIC", "route:DE:TUIC", "DE", "германия", "🇩🇪", "TUIC", "tuic", IsCascade: false);
+        var deAnytlsDirect = new WindowsRoute("route:DE:ANYTLS", "route:DE:ANYTLS", "DE", "германия", "🇩🇪", "ANYTLS", "anytls", IsCascade: false);
+        var deAwg15Cascade = new WindowsRoute("awg15:de", "awg15:de", "DE", "германия", "🇩🇪", "AWG15", "amneziawg 1.5", "amneziawg", IsCascade: true);
+        var nlHyDirect = new WindowsRoute("route:NL:HYSTERIA2", "route:NL:HYSTERIA2", "NL", "нидерланды", "🇳🇱", "HYSTERIA2", "hysteria 2");
+        var fiAwg15Direct = new WindowsRoute("awg15:fi", "awg15:fi", "FI", "финляндия", "🇫🇮", "AWG15", "amneziawg 1.5", "amneziawg", IsCascade: false);
 
-        Assert.Equal("[🛰️]  de • hysteria (stable)", WindowsRouteCatalog.FormatRouteTitle(deHy));
-        Assert.Equal("[🛰️]  de • tuic (stable)", WindowsRouteCatalog.FormatRouteTitle(deTuic));
-        Assert.Equal("[🛰️]  de • anytls (stable)", WindowsRouteCatalog.FormatRouteTitle(deAnytls));
-        Assert.Equal("[🛰️]  de • amneziawg 1.5 (stable)", WindowsRouteCatalog.FormatRouteTitle(deAwg15));
-        Assert.Equal("[🛰️]  de • amneziawg 3.1 (stable)", WindowsRouteCatalog.FormatRouteTitle(deAwg31));
-        Assert.All(new[] { deHy, deTuic, deAnytls, deAwg15, deAwg31 }, route =>
+        Assert.Equal("[🛰️]  de • xhttp (stable)", WindowsRouteCatalog.FormatRouteTitle(deVlessCascade));
+        Assert.Equal("[🛰️]  de • amneziawg 1.5 (stable)", WindowsRouteCatalog.FormatRouteTitle(deAwg15Cascade));
+        Assert.All(new[] { deVlessCascade, deAwg15Cascade }, route =>
         {
             Assert.Equal("cascade route", WindowsRouteCatalog.FormatRouteDetail(route, english: true));
             Assert.Equal("каскадный маршрут", WindowsRouteCatalog.FormatRouteDetail(route, english: false));
         });
 
-        Assert.Equal("[⚡]  nl • hysteria (speed)", WindowsRouteCatalog.FormatRouteTitle(nlHy));
-        Assert.Equal("direct route", WindowsRouteCatalog.FormatRouteDetail(nlHy, english: true));
-        Assert.Equal("fi • amneziawg 1.5", WindowsRouteCatalog.FormatRouteTitle(fiAwg15));
-        Assert.Equal("direct route", WindowsRouteCatalog.FormatRouteDetail(fiAwg15, english: true));
+        Assert.Equal("[⚡]  de • hysteria (speed)", WindowsRouteCatalog.FormatRouteTitle(deHyDirect));
+        Assert.Equal("[⚡]  de • tuic (speed)", WindowsRouteCatalog.FormatRouteTitle(deTuicDirect));
+        Assert.Equal("[⚡]  de • anytls (speed)", WindowsRouteCatalog.FormatRouteTitle(deAnytlsDirect));
+        Assert.Equal("[⚡]  nl • hysteria (speed)", WindowsRouteCatalog.FormatRouteTitle(nlHyDirect));
+        Assert.Equal("[⚡]  fi • amneziawg 1.5 (speed)", WindowsRouteCatalog.FormatRouteTitle(fiAwg15Direct));
+        Assert.All(new[] { deHyDirect, deTuicDirect, deAnytlsDirect, nlHyDirect, fiAwg15Direct }, route =>
+        {
+            Assert.Equal("direct route", WindowsRouteCatalog.FormatRouteDetail(route, english: true));
+        });
     }
 
     [Fact]
@@ -429,11 +431,11 @@ public sealed class WindowsRouteCatalogTests
         var routes = WindowsRouteCatalog.Parse(profile.RootElement, awgProfiles);
 
         var legacy = Assert.Single(routes, route => route.Id == "awg15:aXQ");
-        Assert.Equal("it • amneziawg 1.5", WindowsRouteCatalog.FormatRouteTitle(legacy));
+        Assert.Equal("[⚡]  it • amneziawg 1.5 (speed)", WindowsRouteCatalog.FormatRouteTitle(legacy));
         var current = Assert.Single(routes, route => route.Id == "awg31:aXQ");
         Assert.Equal(("AWG31", "amneziawg 3.1", "IT"), (current.Protocol, current.ProtocolName, current.CountryCode));
         Assert.Equal("италия 3.1", current.ProfileName);
-        Assert.Equal("it • amneziawg 3.1", WindowsRouteCatalog.FormatRouteTitle(current));
+        Assert.Equal("[⚡]  it • amneziawg 3.1 (speed)", WindowsRouteCatalog.FormatRouteTitle(current));
     }
 
     [Fact]

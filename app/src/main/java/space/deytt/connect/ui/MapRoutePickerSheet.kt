@@ -124,8 +124,8 @@ internal class MapRoutePickerSheet(
                 RouteProtocol.HYSTERIA2 -> "$mark  $cc • hysteria $mode"
                 RouteProtocol.TUIC -> "$mark  $cc • tuic $mode"
                 RouteProtocol.ANYTLS -> "$mark  $cc • anytls $mode"
-                RouteProtocol.AWG15 -> if (isDirect) "$cc • amneziawg 1.5" else "$mark  $cc • amneziawg 1.5 $mode"
-                RouteProtocol.AWG31 -> if (isDirect) "$cc • amneziawg 3.1" else "$mark  $cc • amneziawg 3.1 $mode"
+                RouteProtocol.AWG15 -> "$mark  $cc • amneziawg 1.5 $mode"
+                RouteProtocol.AWG31 -> "$mark  $cc • amneziawg 3.1 $mode"
                 else -> route.protocol.title
             }
             val detail = when (route.protocol) {

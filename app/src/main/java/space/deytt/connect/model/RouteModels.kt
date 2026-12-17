@@ -48,24 +48,16 @@ data class DeyttRoute(
     val configTag: String = "",
     val profileName: String? = null,
     val transportLabel: String = protocol.title,
+    val isCascade: Boolean? = null,
 )
 
 fun DeyttRoute.isTrialRoute(): Boolean = configTag.startsWith("route:DE:TRIAL_")
 
 fun DeyttRoute.isCascadeRoute(): Boolean {
+    if (protocol in setOf(RouteProtocol.LOCAL, RouteProtocol.AUTO, RouteProtocol.LTE)) return false
     if (isTrialRoute()) return false
+    if (isCascade != null) return isCascade
     if (countryCode.equals("RU", ignoreCase = true)) return false
-    if (countryCode.equals("DE", ignoreCase = true)) {
-        return protocol in setOf(
-            RouteProtocol.VLESS,
-            RouteProtocol.TROJAN,
-            RouteProtocol.HYSTERIA2,
-            RouteProtocol.TUIC,
-            RouteProtocol.ANYTLS,
-            RouteProtocol.AWG15,
-            RouteProtocol.AWG31,
-        )
-    }
     return protocol == RouteProtocol.VLESS || protocol == RouteProtocol.TROJAN
 }
 
@@ -210,6 +202,7 @@ object RouteCatalog {
             DeyttRoute(LocalBypassProfile.ROUTE_ID, "LOCAL", "byedpi", "", RouteProtocol.LOCAL, TunnelEngine.LOCAL, LocalBypassProfile.ROUTE_ID),
         )
         val profile = JSONObject(config)
+        val hopsMap = profile.optJSONObject("deytt")?.optJSONObject("route_hops")
         val xrayTransports = XrayRouteProfile.describeTransports(profile)
         val outbounds = profile.optJSONArray("outbounds")
         if (outbounds != null) {
@@ -238,10 +231,12 @@ object RouteCatalog {
                     RouteProtocol.TROJAN -> outbound.optJSONObject("transport")?.optString("type").orEmpty().ifBlank { protocol.title }
                     else -> protocol.title
                 }
+                val isCascade = hopsMap?.let { (it.optJSONArray(tag)?.length() ?: 0) > 0 }
                 routes += DeyttRoute(
                     tag, country, countryName(country), flag(country), protocol, TunnelEngine.LIBBOX, tag,
                     profileName = if (tag.startsWith("route:DE:TRIAL_")) "de-2 · trial" else null,
                     transportLabel = transportLabel,
+                    isCascade = isCascade,
                 )
             }
         }
@@ -261,9 +256,25 @@ object RouteCatalog {
                 protocol,
                 TunnelEngine.AMNEZIAWG,
                 profileName = profile.label,
+                isCascade = isAwgCascadeConfig(profile.config, country),
             )
         }
         return routes
+    }
+
+    private fun isAwgCascadeConfig(config: String, countryCode: String?): Boolean {
+        if (countryCode.equals("RU", ignoreCase = true)) return false
+        for (line in config.lineSequence()) {
+            val trimmed = line.trim()
+            if (!trimmed.startsWith("Endpoint", ignoreCase = true)) continue
+            val eq = trimmed.indexOf('=')
+            if (eq < 0) continue
+            val endpoint = trimmed.substring(eq + 1).trim()
+            val colon = endpoint.lastIndexOf(':')
+            val host = (if (colon > 0) endpoint.substring(0, colon) else endpoint).trim().lowercase(Locale.ROOT)
+            return host == "ru.deytt.space" || host == "tr-ru.deytt.space"
+        }
+        return false
     }
 
     private fun describeVlessTransport(outbound: JSONObject): String {
