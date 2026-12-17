@@ -96,6 +96,13 @@ object SplitTunnelProfile {
         if (googleViaGermany) {
             added.put(JSONObject().put("domain_suffix", JSONArray(googleDomains)).put("outbound", GOOGLE_OUTBOUND))
         }
+        if (!vpnOnly && selectedOutbound.isNotBlank() && selectedOutbound != "direct") {
+            added.put(
+                JSONObject()
+                    .put("domain", JSONArray().put("deytt.space"))
+                    .put("outbound", selectedOutbound),
+            )
+        }
         added
             .put(JSONObject().put("domain_suffix", JSONArray(suffixes)).put("outbound", "direct"))
             .put(JSONObject().put("domain", JSONArray(exact)).put("outbound", "direct"))

@@ -641,6 +641,15 @@ internal static class TunnelProfileBuilder
         }
         else
         {
+            if (!string.IsNullOrWhiteSpace(engineTag) &&
+                !string.Equals(engineTag, "direct", StringComparison.Ordinal))
+            {
+                customRuleNodes.Add(new JsonObject
+                {
+                    ["domain"] = new JsonArray("deytt.space"),
+                    ["outbound"] = engineTag,
+                });
+            }
             foreach (var s in customSuffixes) suffixes.Add(s);
             foreach (var e in customExact) exact.Add(e);
             customRuleNodes.Add(new JsonObject { ["domain_suffix"] = ToJsonArray(suffixes), ["outbound"] = "direct" });

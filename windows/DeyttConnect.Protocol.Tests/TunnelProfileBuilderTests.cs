@@ -735,10 +735,16 @@ public sealed class TunnelProfileBuilderTests
             Assert.Equal("geoip-ru", ruleSets[1]["tag"]!.GetValue<string>());
 
             var routeRules = bypass["route"]!["rules"]!.AsArray().OfType<JsonObject>().ToArray();
-            Assert.Contains(routeRules, r =>
+            var apexIndex = Array.FindIndex(routeRules, r =>
+                r["outbound"]?.GetValue<string>() == "route:NL:VLESS" &&
+                r["domain"] is JsonArray d &&
+                d.Select(n => n!.GetValue<string>()).SequenceEqual(["deytt.space"]));
+            var geoRuleIndex = Array.FindIndex(routeRules, r =>
                 r["outbound"]?.GetValue<string>() == "direct" &&
                 r["rule_set"] is JsonArray rs &&
                 rs.Select(n => n!.GetValue<string>()).SequenceEqual(["geosite-ru", "geoip-ru"]));
+            Assert.True(apexIndex >= 0);
+            Assert.True(geoRuleIndex > apexIndex);
 
             var dnsRules = bypass["dns"]!["rules"]!.AsArray().OfType<JsonObject>().ToArray();
             Assert.Contains(dnsRules, r =>

@@ -49,7 +49,10 @@ class SplitTunnelProfileTest {
         val google = rules.getJSONObject(2)
         assertEquals("route:DE", google.getString("outbound"))
         assertTrue(google.getJSONArray("domain_suffix").toString().contains("google.com"))
-        val suffixes = rules.getJSONObject(3).getJSONArray("domain_suffix")
+        val apex = rules.getJSONObject(3)
+        assertEquals("selected", apex.getString("outbound"))
+        assertEquals("[\"deytt.space\"]", apex.getJSONArray("domain").toString())
+        val suffixes = rules.getJSONObject(4).getJSONArray("domain_suffix")
         val domains = (0 until suffixes.length()).map(suffixes::getString).toSet()
         assertEquals(setOf("ru", "su", "рф", "xn--p1ai", "yccdn.ru", "deytt.space", "yandex.net", "vk.com", "st.ozone.ru"), domains)
         assertEquals(listOf("*.ru", "*.su", "*.рф", "*.xn--p1ai"), SplitTunnelProfile.bypassSites(config))
@@ -60,7 +63,7 @@ class SplitTunnelProfileTest {
         assertEquals(suffixes.toString(), dns.getJSONArray("rules").getJSONObject(0).getJSONArray("domain_suffix").toString())
         assertEquals("local-dns", dns.getJSONArray("rules").getJSONObject(0).getString("server"))
         assertTrue(dns.getBoolean("reverse_mapping"))
-        assertEquals("cp.cloudflare.com", rules.getJSONObject(4).getJSONArray("domain").getString(0))
+        assertEquals("cp.cloudflare.com", rules.getJSONObject(5).getJSONArray("domain").getString(0))
     }
 
     @Test fun applyEnforcesIpv6ProtectionMixedStackAndIpv4OnlyDns() {
@@ -142,7 +145,7 @@ class SplitTunnelProfileTest {
         })
         for (i in 0 until rules.length()) {
             val rule = rules.getJSONObject(i)
-            if (rule.has("outbound") && rule.optString("outbound") != "route:DE")
+            if (rule.has("outbound") && rule.optString("outbound") !in setOf("route:DE", SplitTunnelProfile.AWG_OUTBOUND))
                 assertEquals("direct", rule.getString("outbound"))
         }
         assertEquals(SplitTunnelProfile.AWG_OUTBOUND,
@@ -315,11 +318,18 @@ class SplitTunnelProfileTest {
         assertEquals("geoip-ru", ruleSets.getJSONObject(1).getString("tag"))
 
         val rules = route.getJSONArray("rules")
-        assertTrue((0 until rules.length()).any { idx ->
+        val apexIdx = (0 until rules.length()).firstOrNull { idx ->
+            val r = rules.getJSONObject(idx)
+            r.optString("outbound") == "selected" &&
+                r.optJSONArray("domain")?.toString() == "[\"deytt.space\"]"
+        } ?: -1
+        val geoIdx = (0 until rules.length()).firstOrNull { idx ->
             val r = rules.getJSONObject(idx)
             r.optString("outbound") == "direct" &&
                 r.optJSONArray("rule_set")?.toString() == "[\"geosite-ru\",\"geoip-ru\"]"
-        })
+        } ?: -1
+        assertTrue(apexIdx >= 0)
+        assertTrue(geoIdx > apexIdx)
         val dnsRules = bypass.getJSONObject("dns").getJSONArray("rules")
         assertTrue((0 until dnsRules.length()).any { idx ->
             val r = dnsRules.getJSONObject(idx)
