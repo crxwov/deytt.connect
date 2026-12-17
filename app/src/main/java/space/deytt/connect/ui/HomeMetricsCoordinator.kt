@@ -262,8 +262,10 @@ internal class HomeMetricsCoordinator(
         val routes = getRouteCatalog()
         val auto = selected.protocol == RouteProtocol.AUTO
         val connected = getCurrentPhase() == VpnPhase.CONNECTED
+        val activeTag = getAutoOutboundTag()
         val route = if (auto && connected) {
-            ActiveRouteSelection.configuredAutoRoute(selected, getAutoOutboundTag(), routes, connected)
+            ActiveRouteSelection.configuredAutoRoute(selected, activeTag, routes, connected)
+                ?: routes.firstOrNull { it.id == selected.id }?.takeIf { activeTag == XrayRouteProfile.AUTO_TAG }
         } else routes.firstOrNull { it.id == selected.id }
         if (route == null || route.engine == TunnelEngine.LOCAL) return null
         return HomeRouteMetricKey(

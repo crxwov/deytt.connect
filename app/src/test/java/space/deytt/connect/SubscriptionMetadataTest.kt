@@ -25,5 +25,24 @@ class SubscriptionMetadataTest {
         assertEquals("deytt", metadata.title)
         assertEquals(0L, metadata.usedBytes)
         assertNull(metadata.expiresAtSeconds)
+        assertNull(metadata.lteUsedBytes)
+        assertNull(metadata.lteLimitBytes)
+    }
+
+    @Test
+    fun parsesLteQuotaFromBase64AnnounceHeader() {
+        val announce50 = "base64:" + java.util.Base64.getEncoder().encodeToString(
+            "deytt./ultra • устройства 1/∞\nбелые списки LTE: 2.41/50 ГБ в месяц".toByteArray(Charsets.UTF_8),
+        )
+        val paid = SubscriptionMetadata.parse("deytt · @user", "upload=0; download=0", announce50)
+        assertEquals(2_410_000_000L, paid.lteUsedBytes)
+        assertEquals(50_000_000_000L, paid.lteLimitBytes)
+
+        val announceTrial = "base64:" + java.util.Base64.getEncoder().encodeToString(
+            "deytt./trial • устройства 1/1\nбелые списки LTE: 0.25/1 ГБ в месяц".toByteArray(Charsets.UTF_8),
+        )
+        val trial = SubscriptionMetadata.parse("deytt · @user", "upload=0; download=0", announceTrial)
+        assertEquals(250_000_000L, trial.lteUsedBytes)
+        assertEquals(1_000_000_000L, trial.lteLimitBytes)
     }
 }

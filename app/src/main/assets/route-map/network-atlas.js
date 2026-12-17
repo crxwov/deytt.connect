@@ -1119,8 +1119,8 @@
       const peakAltitude = 0.025 + Math.min(0.04, omega * 0.06);
       const lift = ground ? 1.002 : (1.012 + bell * peakAltitude);
 
-      const start = this.projectVector(from, lift);
-      const end = this.projectVector(to, lift);
+      const start = this.projectVector(from, 1);
+      const end = this.projectVector(to, 1);
       const point = this.projectVector(slerp(from, to, amount), lift);
       const dx = end.x - start.x, dy = end.y - start.y;
       const length = Math.hypot(dx, dy) || 1;
@@ -1138,9 +1138,9 @@
       const midY = (start.y + end.y) / 2;
       const vx = midX - this.centerX;
       const vy = midY - this.centerY;
-      const vDist = Math.hypot(vx, vy);
-      if (vDist > 10) {
-        if (nx * vx + ny * vy < 0) { nx = -nx; ny = -ny; }
+      const dotNormal = nx * vx + ny * vy;
+      if (Math.abs(dotNormal) > 12) {
+        if (dotNormal < 0) { nx = -nx; ny = -ny; }
       } else {
         if (ny > 0) { nx = -nx; ny = -ny; }
       }

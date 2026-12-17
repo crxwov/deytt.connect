@@ -122,7 +122,7 @@ public static class WindowsRouteCatalog
         return route.Protocol switch
         {
             "AUTO" => english ? "Select an available exit automatically" : "Выбрать доступный выход автоматически",
-            "LTE" => english ? "Whitelist LTE · 30 GB monthly limit" : "Белые списки LTE · лимит 30 ГБ в месяц",
+            "LTE" => english ? "Whitelist LTE" : "Белые списки LTE",
             "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC" or "ANYTLS" or "AWG31" or "AWG15" => IsCascadeRoute(route)
                 ? (english ? "cascade route" : "каскадный маршрут")
                 : (english ? "direct route" : "прямой маршрут"),

@@ -130,7 +130,15 @@ internal class MapRoutePickerSheet(
             }
             val detail = when (route.protocol) {
                 RouteProtocol.AUTO -> mapCopy("Выбрать доступный выход автоматически", "Select an available exit automatically")
-                RouteProtocol.LTE -> mapCopy("Белые списки LTE · лимит 30 ГБ в месяц", "Whitelist LTE · 30 GB monthly limit")
+                RouteProtocol.LTE -> {
+                    val limit = SubscriptionMetadataStore(host).read().lteLimitBytes
+                    if (limit != null && limit > 0L) {
+                        val gb = Math.round(limit / 1_000_000_000.0)
+                        mapCopy("Белые списки LTE · лимит $gb ГБ в месяц", "Whitelist LTE · $gb GB monthly limit")
+                    } else {
+                        mapCopy("Белые списки LTE", "Whitelist LTE")
+                    }
+                }
                 RouteProtocol.VLESS, RouteProtocol.TROJAN,
                 RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS ->
                     if (isDirect) mapCopy("прямой маршрут", "direct route") else mapCopy("каскадный маршрут", "cascade route")

@@ -105,7 +105,7 @@ object SubscriptionClient {
         }
         onStage("validate")
         val summary = validateDownloadedProfile(content)
-        val metadata = SubscriptionMetadata.parse(response.profileTitle, response.userInfo)
+        val metadata = SubscriptionMetadata.parse(response.profileTitle, response.userInfo, response.announce)
         val awgStore = AwgProfileStore(context)
         onStage("awg")
         val awgResults = try {
@@ -213,6 +213,7 @@ object SubscriptionClient {
         val userInfo: String?,
         val awgServers: String?,
         val cdnLteMetadata: String?,
+        val announce: String? = null,
     )
 
     internal enum class AwgFetchState { AVAILABLE, NOT_AVAILABLE, PARTIAL_FAILURE, TRANSIENT_FAILURE }
@@ -298,6 +299,7 @@ object SubscriptionClient {
         val userInfo: String? = null,
         val awgServers: String? = null,
         val cdnLteMetadata: String? = null,
+        val announce: String? = null,
         val retryAfterMillis: Long? = null,
     )
 
@@ -411,6 +413,7 @@ object SubscriptionClient {
             userInfo = response.userInfo,
             awgServers = response.awgServers,
             cdnLteMetadata = response.cdnLteMetadata,
+            announce = response.announce,
         )
     }
 
@@ -456,6 +459,7 @@ object SubscriptionClient {
                 userInfo = connection.getHeaderField("Subscription-Userinfo"),
                 awgServers = connection.getHeaderField("X-Deytt-Awg-Servers"),
                 cdnLteMetadata = connection.getHeaderField("X-Deytt-Cdn-Lte"),
+                announce = connection.getHeaderField("Announce"),
                 retryAfterMillis = parseRetryAfter(connection.getHeaderField("Retry-After")),
             )
         }

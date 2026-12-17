@@ -435,22 +435,37 @@ internal class RoutePageView(
         val leadingMark = host.routePairMark(selected)
         root.addView(leadingMark, LinearLayout.LayoutParams(host.dp(40), host.dp(40)).apply { marginEnd = host.dp(10) })
 
+        val meta = SubscriptionMetadataStore(host).read()
         val middle = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             val title = host.text(copy("LTE · белые списки", "LTE · whitelist"), 15f, TEXT, android.graphics.Typeface.BOLD)
             addView(title)
 
-            val barTrack = FrameLayout(host).apply {
+            val limit = meta.lteLimitBytes
+            val used = (meta.lteUsedBytes ?: 0L).coerceAtLeast(0L)
+            val fraction = when {
+                limit == null || limit <= 0L -> 0f
+                used <= 0L -> 0f
+                else -> (used.toDouble() / limit.toDouble()).toFloat().coerceIn(0.02f, 1f)
+            }
+            val barTrack = LinearLayout(host).apply {
+                orientation = LinearLayout.HORIZONTAL
+                weightSum = 1f
                 background = host.rounded(0x28FFFFFF, 3f, Color.TRANSPARENT)
-                val fill = View(host).apply {
-                    val gd = GradientDrawable(
-                        GradientDrawable.Orientation.LEFT_RIGHT,
-                        intArrayOf(0xFF38BDF8.toInt(), 0xFF10B981.toInt())
-                    )
-                    gd.cornerRadius = host.dp(3).toFloat()
-                    background = gd
+                if (fraction > 0f) {
+                    val fill = View(host).apply {
+                        val gd = GradientDrawable(
+                            GradientDrawable.Orientation.LEFT_RIGHT,
+                            intArrayOf(0xFF38BDF8.toInt(), 0xFF10B981.toInt())
+                        )
+                        gd.cornerRadius = host.dp(3).toFloat()
+                        background = gd
+                    }
+                    addView(fill, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, fraction))
                 }
-                addView(fill, FrameLayout.LayoutParams(host.dp(18), ViewGroup.LayoutParams.MATCH_PARENT))
+                if (fraction < 1f) {
+                    addView(View(host), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - fraction))
+                }
             }
             addView(barTrack, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, host.dp(4)).apply {
                 topMargin = host.dp(5)
@@ -458,7 +473,7 @@ internal class RoutePageView(
                 marginEnd = host.dp(8)
             })
 
-            val sub = host.text(lteRenewalText(), 11f, MUTED)
+            val sub = host.text(lteRenewalText(meta), 11f, MUTED)
             addView(sub)
         }
         root.addView(middle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -486,7 +501,7 @@ internal class RoutePageView(
         return root
     }
 
-    private fun lteRenewalText(): String {
+    private fun lteRenewalText(meta: SubscriptionMetadata): String {
         val cal = java.util.Calendar.getInstance()
         cal.add(java.util.Calendar.MONTH, 1)
         val ruMonth = when (cal.get(java.util.Calendar.MONTH)) {
@@ -519,7 +534,14 @@ internal class RoutePageView(
             java.util.Calendar.DECEMBER -> "Dec 1"
             else -> "the 1st"
         }
-        return copy("0 / 30 ГБ · до 1 $ruMonth", "0 / 30 GB · until $enMonth")
+        val limit = meta.lteLimitBytes
+        if (limit != null && limit > 0L) {
+            val used = (meta.lteUsedBytes ?: 0L).coerceAtLeast(0L)
+            val usedText = if (used == 0L) "0" else String.format(java.util.Locale.US, "%.1f", used / 1_000_000_000.0)
+            val limitGb = Math.round(limit / 1_000_000_000.0)
+            return copy("$usedText / $limitGb ГБ · до 1 $ruMonth", "$usedText / $limitGb GB · until $enMonth")
+        }
+        return copy("обход белых списков · до 1 $ruMonth", "whitelist bypass · until $enMonth")
     }
 
     private fun routeGroup(): LinearLayout = LinearLayout(host).apply {
