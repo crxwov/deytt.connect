@@ -70,9 +70,15 @@ class RouteProxyProbeTest {
 
     @Test
     fun boundsDownloadAfterConnectionSetup() {
-        assertEquals(2_000, RouteProxyProbe.QUICK_DOWNLOAD_MILLIS)
+        assertEquals(3_000, RouteProxyProbe.QUICK_DOWNLOAD_MILLIS)
         assertEquals(4_000, RouteProxyProbe.HOME_DOWNLOAD_MILLIS)
-        assertEquals(7_000L, RouteProxyProbe.systemDownloadTaskTimeoutMillis(RouteProxyProbe.QUICK_DOWNLOAD_MILLIS))
+        assertEquals(8_000L, RouteProxyProbe.systemDownloadTaskTimeoutMillis(RouteProxyProbe.QUICK_DOWNLOAD_MILLIS))
+    }
+
+    @Test
+    fun prefersLowOverheadIpLatencyEndpointWithWarmupSample() {
+        assertEquals("1.1.1.1", RouteProxyProbe.LATENCY_ENDPOINTS.first().host)
+        assertEquals(3, RouteProxyProbe.LATENCY_SAMPLE_COUNT)
     }
 
     @Test

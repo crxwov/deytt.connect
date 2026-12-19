@@ -5,9 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
@@ -91,12 +93,15 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         private const val NOTIFICATION_ID = 42
         private const val TAG = "deytt-connect"
         private const val MAX_CARRIER_DNS_SERVERS = 4
-        private const val MAX_PARALLEL_LATENCY_PROBES = 6
+        private const val MAX_PARALLEL_LATENCY_PROBES = 2
         private val FALLBACK_CARRIER_DNS = arrayOf("1.1.1.1", "8.8.8.8")
         private const val CANARY_TIMEOUT_MILLIS = 6_000
         private const val CANARY_BUDGET_MILLIS = 36_000L
-        private const val HEALTH_INTERVAL_SECONDS = 30L
-        private const val HEALTH_RECHECK_SECONDS = 5L
+        private const val HEALTH_TUN_TIMEOUT_MILLIS = 4_000
+        private const val HEALTH_TUN_BUDGET_MILLIS = 12_000L
+        private const val HEALTH_INTERVAL_SECONDS = 180L
+        private const val HEALTH_RECHECK_SECONDS = 10L
+        private const val HEALTH_FAILURE_THRESHOLD = 3
         private const val HEALTH_MAX_RETRY_SECONDS = 60L
         private const val AUTO_ROUTE_SNAPSHOT_RETRIES = 5
         private const val NETWORK_CHANGE_SETTLE_SECONDS = 2L
@@ -138,6 +143,8 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     @Volatile private var appUsesTunnel = true
     private var healthFailures = 0
     private var healthRetrySeconds = HEALTH_RECHECK_SECONDS
+    @Volatile private var lastHealthSuccessAt = 0L
+    private var powerStateReceiver: BroadcastReceiver? = null
     private val openFluxExecutor = Executors.newSingleThreadExecutor()
     private val openFluxLeaseExecutor = Executors.newSingleThreadExecutor()
     private val canaryTimeoutExecutor = Executors.newSingleThreadScheduledExecutor()
@@ -191,9 +198,11 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         AndroidNetworkBridge(this) { network ->
             applyUnderlyingNetworks(network)
             val operationId = operation.get()
-            if (runtimeRunning && !executor.isShutdown) runCatching {
+            if (network != null && runtimeRunning && !executor.isShutdown) runCatching {
                 executor.execute {
-                    if (operation.get() == operationId && healthCheck != null) {
+                    if (operation.get() == operationId && monitoredRoute != null &&
+                        VpnStateStore(this).read().phase == VpnPhase.CHECKING
+                    ) {
                         monitoredRoute?.let { scheduleHealthCheck(operationId, it, NETWORK_CHANGE_SETTLE_SECONDS) }
                     }
                 }
@@ -351,7 +360,66 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         super.onTaskRemoved(rootIntent)
     }
 
+    private fun registerPowerStateReceiver() {
+        if (powerStateReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val power = getSystemService(PowerManager::class.java)
+                val action = intent.action
+                if (action == Intent.ACTION_SCREEN_OFF || power.isDeviceIdleMode) {
+                    if (!executor.isShutdown) runCatching {
+                        executor.execute {
+                            healthCheck?.cancel(false)
+                            healthCheck = null
+                        }
+                    }
+                } else if (action == Intent.ACTION_SCREEN_ON ||
+                    (action == PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED && !power.isDeviceIdleMode && power.isInteractive)
+                ) {
+                    val operationId = operation.get()
+                    if (runtimeRunning && !executor.isShutdown) runCatching {
+                        executor.execute {
+                            if (operation.get() != operationId || !runtimeRunning || healthSession == null) return@execute
+                            val stale = lastHealthSuccessAt == 0L ||
+                                android.os.SystemClock.elapsedRealtime() - lastHealthSuccessAt >= HEALTH_INTERVAL_SECONDS * 1_000L
+                            if (stale || VpnStateStore(this@ConnectVpnService).read().phase == VpnPhase.CHECKING) {
+                                monitoredRoute?.let { scheduleHealthCheck(operationId, it, NETWORK_CHANGE_SETTLE_SECONDS) }
+                            } else if (healthCheck == null) {
+                                val remainingMs = (HEALTH_INTERVAL_SECONDS * 1_000L -
+                                    (android.os.SystemClock.elapsedRealtime() - lastHealthSuccessAt)).coerceAtLeast(NETWORK_CHANGE_SETTLE_SECONDS * 1_000L)
+                                monitoredRoute?.let { scheduleHealthCheck(operationId, it, remainingMs / 1_000L) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+        }
+        powerStateReceiver = receiver
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+        }.onFailure {
+            Log.w(TAG, "Failed to register power state receiver", it)
+            powerStateReceiver = null
+        }
+    }
+
+    private fun unregisterPowerStateReceiver() {
+        val receiver = powerStateReceiver ?: return
+        powerStateReceiver = null
+        runCatching { unregisterReceiver(receiver) }
+    }
+
     override fun onDestroy() {
+        unregisterPowerStateReceiver()
         operation.incrementAndGet()
         val probing = this is RouteProbeVpnService || routeProbeOnly
         if (probing) {
@@ -958,6 +1026,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 }
                 updateNotification(formatConnectedNotificationText())
                 publishStatus(VpnPhase.CONNECTED, "Подключено")
+                releaseWakeLock()
                 if (openFluxProfile != null) {
                     openFluxMonitor = openFluxExecutor.submit {
                         try {
@@ -974,9 +1043,14 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 }
             }
             autoGroupTag?.let { refreshInitialAutoRoute(operationId, it, AUTO_ROUTE_SNAPSHOT_RETRIES) }
+            registerPowerStateReceiver()
             healthFailures = 0
             healthRetrySeconds = HEALTH_RECHECK_SECONDS
-            if (healthSession != null) scheduleHealthCheck(operationId, selected, HEALTH_INTERVAL_SECONDS)
+            lastHealthSuccessAt = android.os.SystemClock.elapsedRealtime()
+            val power = getSystemService(PowerManager::class.java)
+            if (healthSession != null && power.isInteractive && !power.isDeviceIdleMode) {
+                scheduleHealthCheck(operationId, selected, HEALTH_INTERVAL_SECONDS)
+            }
             Log.i(TAG, "VPN service started")
         } catch (error: Throwable) {
             runCatching { pendingOpenFlux?.close() }
@@ -1000,17 +1074,15 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     private fun checkTunnelHealth(operationId: Long, selected: SelectedRoute) {
         if (operation.get() != operationId || !runtimeRunning) return
         val power = getSystemService(PowerManager::class.java)
-        // Android can defer network I/O in Doze, including watchdog probes.
-        if (power.isDeviceIdleMode) {
+        // Pause health checks while the screen is off or in Doze; powerStateReceiver resumes them.
+        if (!power.isInteractive || power.isDeviceIdleMode) {
             healthFailures = 0
-            scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
             return
         }
         val physicalNetwork = networkBridge.currentNetwork
         if (physicalNetwork == null) {
             healthFailures = 0
             reportRecovery("Ждём сеть…")
-            scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
             return
         }
 
@@ -1018,17 +1090,25 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         if (session != null) {
             val healthResult = runCatching {
                 val vpnNetwork = checkNotNull(currentVpnNetwork())
-                verifyHealthRoute(session)
-                if (appUsesTunnel) verifyTunTransport(vpnNetwork, operationId)
+                if (appUsesTunnel) {
+                    verifyTunTransport(vpnNetwork, operationId)
+                } else {
+                    verifyHealthRoute(session)
+                }
             }
             if (operation.get() != operationId) return
-            if (power.isDeviceIdleMode || networkBridge.currentNetwork != physicalNetwork) {
+            if (!power.isInteractive || power.isDeviceIdleMode) {
+                healthFailures = 0
+                return
+            }
+            if (networkBridge.currentNetwork != physicalNetwork) {
                 healthFailures = 0
                 scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
                 return
             }
             if (healthResult.isSuccess) {
                 healthFailures = 0
+                lastHealthSuccessAt = android.os.SystemClock.elapsedRealtime()
                 if (VpnStateStore(this).read().phase == VpnPhase.CHECKING) {
                     updateNotification(formatConnectedNotificationText())
                     publishStatus(VpnPhase.CONNECTED, "Подключено")
@@ -1038,7 +1118,15 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 return
             }
             healthResult.onFailure { Log.i(TAG, "VPN health check failed: ${safeNetworkFailure(it)}") }
-            if (++healthFailures < 2) {
+            val physicalValidated = getSystemService(ConnectivityManager::class.java)
+                .getNetworkCapabilities(physicalNetwork)
+                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            if (!physicalValidated) {
+                healthFailures = 0
+                scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
+                return
+            }
+            if (++healthFailures < HEALTH_FAILURE_THRESHOLD) {
                 scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
                 return
             }
@@ -1104,6 +1192,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 activeRuntimeConfig = config
                 publishStatus(VpnPhase.CONNECTED, "byedpi · без смены ip")
                 updateNotification("byedpi · локальный обход dpi · без смены ip")
+                releaseWakeLock()
             } catch (error: Throwable) {
                 backend.close()
                 if (error is InterruptedException) throw error
@@ -1116,7 +1205,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                     synchronized(this) { if (operation.get() == operationId) fail("движок byedpi остановился") }
                     break
                 }
-                Thread.sleep(500)
+                Thread.sleep(5_000)
             }
         }
     }
@@ -1496,13 +1585,13 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     }
 
     private fun verifyTunTransport(vpnNetwork: Network, operationId: Long) {
-        val deadline = android.os.SystemClock.elapsedRealtime() + CANARY_TIMEOUT_MILLIS
+        val deadline = android.os.SystemClock.elapsedRealtime() + HEALTH_TUN_BUDGET_MILLIS
         TunnelCanary.verifyAny(checkpoint = {
             ensureCurrent(operationId)
             if (android.os.SystemClock.elapsedRealtime() >= deadline)
                 throw java.net.SocketTimeoutException("VPN tunnel check timed out")
         }) { endpoint ->
-            verifyTunnelOnce(vpnNetwork, endpoint.url, endpoint.expectedStatus, operationId, deadline, 1_500)
+            verifyTunnelOnce(vpnNetwork, endpoint.url, endpoint.expectedStatus, operationId, deadline, HEALTH_TUN_TIMEOUT_MILLIS)
         }
     }
 
@@ -1597,10 +1686,12 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     @Synchronized
     private fun closeTunnelRuntime() {
+        unregisterPowerStateReceiver()
         healthCheck?.cancel(false)
         healthCheck = null
         monitoredRoute = null
         healthSession = null
+        lastHealthSuccessAt = 0L
         closeLocalBypass()
         stopTunnelXray()
         runCatching { activeCanary?.disconnect() }
@@ -1682,8 +1773,9 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 NotificationChannel(CHANNEL_ID, "deytt./connect", NotificationManager.IMPORTANCE_LOW),
             )
         }
-        val openIntent = packageManager.getLaunchIntentForPackage(packageName)
-            ?: Intent(this, MainActivity::class.java)
+        val openIntent = (packageManager.getLaunchIntentForPackage(packageName)
+            ?: Intent(this, MainActivity::class.java))
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val openApp = PendingIntent.getActivity(
             this,
             0,

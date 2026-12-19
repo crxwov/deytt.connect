@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.OsConstants
 import android.util.Log
@@ -36,8 +37,6 @@ internal class AndroidNetworkBridge(
     private val callbacks = ConcurrentHashMap<InterfaceUpdateListener, ConnectivityManager.NetworkCallback>()
     @Volatile
     private var _currentNetwork: Network? = null
-    @Volatile
-    private var requestedNetwork: Network? = null
     val currentNetwork: Network? get() = selectUnderlyingNetwork()
 
     fun resolveHost(domain: String) = underlyingNetwork().getAllByName(domain)
@@ -127,6 +126,22 @@ internal class AndroidNetworkBridge(
         if (callbacks.containsKey(listener)) return
         val callback = object : ConnectivityManager.NetworkCallback() {
             private var publishedInterface: Pair<String, Int>? = null
+            private val capabilitySignatures = HashMap<Network, Int>()
+
+            private fun capabilitySignature(capabilities: NetworkCapabilities): Int {
+                var bits = 0
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) bits = bits or 1
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) bits = bits or 2
+                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) bits = bits or 4
+                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) bits = bits or 8
+                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) bits = bits or 16
+                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) bits = bits or 32
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) bits = bits or 64
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+                ) bits = bits or 128
+                return bits
+            }
 
             @Synchronized
             fun refresh() {
@@ -141,17 +156,22 @@ internal class AndroidNetworkBridge(
                 val newInterface = if (name != null && index != null) name to index else null
                 if (publishedInterface == newInterface) return
                 publishedInterface = newInterface
-                listener.updateDefaultInterface(name.orEmpty(), index ?: -1, false, false)
+                val isExpensive = network?.let {
+                    connectivity.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
+                } ?: false
+                listener.updateDefaultInterface(name.orEmpty(), index ?: -1, isExpensive, false)
             }
 
-            override fun onAvailable(network: Network) {
-                requestedNetwork = network
+            override fun onAvailable(network: Network) = refresh()
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val signature = capabilitySignature(capabilities)
+                val previous = capabilitySignatures.put(network, signature)
+                if (previous == signature && network == _currentNetwork) return
                 refresh()
             }
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refresh()
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = refresh()
             override fun onLost(network: Network) {
-                if (requestedNetwork == network) requestedNetwork = null
+                capabilitySignatures.remove(network)
                 refresh()
             }
         }
@@ -160,7 +180,7 @@ internal class AndroidNetworkBridge(
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
-        connectivity.requestNetwork(request, callback)
+        connectivity.registerNetworkCallback(request, callback)
         runCatching { callback.refresh() }
             .onFailure { Log.w(TAG, "Unable to publish the initial physical network", it) }
     }
@@ -179,26 +199,42 @@ internal class AndroidNetworkBridge(
     }
 
     private fun selectUnderlyingNetwork(): Network? {
-        val candidates = connectivity.allNetworks.mapNotNull { network ->
+        val systemDefault = connectivity.activeNetwork
+        val current = _currentNetwork
+        return connectivity.allNetworks.mapNotNull { network ->
             val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
             if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
                 !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             ) return@mapNotNull null
-            network to capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        }
-        val systemDefault = connectivity.activeNetwork
-        val current = _currentNetwork
-        val requested = requestedNetwork
-        // The default visible to the app can be its VPN. In that case retain a
-        // validated carrier across unrelated callbacks from the other radios.
-        return candidates.firstOrNull { (network, _) -> network == systemDefault }?.first
-            ?: candidates.firstOrNull { (network, validated) -> network == requested && validated }?.first
-            ?: candidates.firstOrNull { (network, validated) -> network == current && validated }?.first
-            ?: candidates.firstOrNull { (_, validated) -> validated }?.first
-            ?: candidates.firstOrNull { (network, _) -> network == requested }?.first
-            ?: candidates.firstOrNull { (network, _) -> network == current }?.first
-            ?: candidates.firstOrNull()?.first
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val notSuspended = Build.VERSION.SDK_INT < Build.VERSION_CODES.P ||
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+            val transportRank = when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 3
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 2
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 1
+                else -> 0
+            }
+            RankedNetwork(network, validated, notSuspended, transportRank, network == systemDefault, network == current)
+        }.maxWithOrNull(
+            compareBy<RankedNetwork>(
+                { it.validated },
+                { it.notSuspended },
+                { it.transportRank },
+                { it.isSystemDefault },
+                { it.isCurrent },
+            ),
+        )?.network
     }
+
+    private data class RankedNetwork(
+        val network: Network,
+        val validated: Boolean,
+        val notSuspended: Boolean,
+        val transportRank: Int,
+        val isSystemDefault: Boolean,
+        val isCurrent: Boolean,
+    )
 
     private fun underlyingNetwork(): Network =
         selectUnderlyingNetwork() ?: error("Нет доступной физической сети")

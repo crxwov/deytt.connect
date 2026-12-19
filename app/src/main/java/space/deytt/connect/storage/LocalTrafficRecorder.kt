@@ -44,6 +44,7 @@ object LocalTrafficRecorder {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val lastRx = prefs.getLong(KEY_LAST_RX, -1L)
         val lastTx = prefs.getLong(KEY_LAST_TX, -1L)
+        if (lastRx == currentRx && lastTx == currentTx) return 0L
 
         var delta = 0L
         if (lastRx >= 0L && currentRx >= lastRx) {

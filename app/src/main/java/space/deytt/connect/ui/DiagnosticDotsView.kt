@@ -55,7 +55,13 @@ internal class DiagnosticDotsView(context: Context) : TextView(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         handler.removeCallbacks(tick)
-        if (loading && animationsEnabled()) handler.post(tick)
+        if (loading && windowVisibility == View.VISIBLE && animationsEnabled()) handler.post(tick)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        handler.removeCallbacks(tick)
+        if (visibility == View.VISIBLE && loading && animationsEnabled()) handler.post(tick)
     }
 
     override fun onDetachedFromWindow() {

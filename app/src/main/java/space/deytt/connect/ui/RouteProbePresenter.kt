@@ -246,16 +246,16 @@ internal class RouteProbePresenter(
                     ?.let { country.errors[row.route.id] = it }
                 when (probeStage) {
                     "latency", "latency_sample", "latency_retry", "waiting_download" -> {
-                        row.status.text = styling.sampleLabel(RouteQualityStore.merge(sample, cached ?: sample))
+                        row.status.text = styling.sampleLabel(RouteQualityStore.merge(cached, sample))
                         row.status.setTextColor(TEXT)
                         row.status.setTypeface(null, android.graphics.Typeface.NORMAL)
                         row.progress.setLoading(true)
                     }
                     "download", "download_progress" -> {
                         row.status.text = RouteProbePresentation.speedProgress(
-                            (cached?.latencyMillis ?: latency)?.let(styling::formatLatency),
+                            (latency ?: cached?.latencyMillis)?.let(styling::formatLatency),
                             english,
-                            cached?.downloadBytesPerSecond ?: reportedSpeed,
+                            reportedSpeed ?: cached?.downloadBytesPerSecond,
                         )
                         row.status.setTextColor(SKY)
                         row.progress.setLoading(true)
@@ -338,8 +338,8 @@ internal class RouteProbePresenter(
             }
             "download", "download_progress" -> {
                 row.status.text = RouteProbePresentation.speedProgress(
-                    (cached?.latencyMillis ?: latency)?.let(styling::formatLatency), english,
-                    cached?.downloadBytesPerSecond ?: reportedSpeed,
+                    (latency ?: cached?.latencyMillis)?.let(styling::formatLatency), english,
+                    reportedSpeed ?: cached?.downloadBytesPerSecond,
                 )
                 row.status.setTextColor(SKY)
                 row.progress.setLoading(true)

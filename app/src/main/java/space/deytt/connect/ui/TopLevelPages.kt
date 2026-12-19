@@ -469,6 +469,7 @@ internal class PrimaryPages(
     fun startForegroundUpdates() {
         routeProbePresenter.startForegroundDiagnostics()
         inAppUpdateFlow.startForegroundUpdates()
+        profileFlows.resumeForegroundPolling()
     }
 
     fun hasActiveRouteDiagnostics(): Boolean = routeProbePresenter.hasActiveRouteDiagnostics()
@@ -476,6 +477,7 @@ internal class PrimaryPages(
     fun stopForegroundUpdates() {
         routeProbePresenter.stopForegroundDiagnostics()
         inAppUpdateFlow.stopForegroundUpdates()
+        profileFlows.pauseForegroundPolling()
     }
 
     fun cancelRouteDiagnosticsForSelection() = routeProbePresenter.cancelRouteDiagnosticsForSelection()

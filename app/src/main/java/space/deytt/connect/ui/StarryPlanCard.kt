@@ -261,12 +261,19 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
     }
 
     private fun applyGalaxyMotion() {
-        galaxy?.evaluateJavascript("window.deyttSetGalaxyMotion && window.deyttSetGalaxyMotion($galaxyMotion)", null)
+        val active = galaxyMotion && windowVisibility == View.VISIBLE && isAttachedToWindow
+        if (active) galaxy?.onResume() else galaxy?.onPause()
+        galaxy?.evaluateJavascript("window.deyttSetGalaxyMotion && window.deyttSetGalaxyMotion($active)", null)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        applyGalaxyMotion()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        galaxy?.onResume()
+        applyGalaxyMotion()
         post { if (isAttachedToWindow) (context as? MainActivity)?.updatePrimaryPageMotion() }
     }
 

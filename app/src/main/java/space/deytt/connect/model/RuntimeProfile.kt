@@ -113,7 +113,47 @@ object RuntimeProfile {
         }
     }
 
+    private fun parseDurationSeconds(raw: String): Long? {
+        val trimmed = raw.trim().lowercase()
+        val match = Regex("^(\\d+)([smh])$").matchEntire(trimmed) ?: return null
+        val value = match.groupValues[1].toLongOrNull() ?: return null
+        return when (match.groupValues[2]) {
+            "s" -> value
+            "m" -> value * 60L
+            "h" -> value * 3600L
+            else -> null
+        }
+    }
+
     fun sanitizeOutbound(outbound: JSONObject) {
+        when (outbound.optString("type")) {
+            "urltest" -> {
+                val intervalSec = parseDurationSeconds(outbound.optString("interval"))
+                if (intervalSec == null || intervalSec < 300L) {
+                    outbound.put("interval", "5m")
+                }
+                val idleTimeoutSec = parseDurationSeconds(outbound.optString("idle_timeout"))
+                if (idleTimeoutSec == null || idleTimeoutSec < 300L) {
+                    outbound.put("idle_timeout", "5m")
+                }
+            }
+            "tuic" -> {
+                if (outbound.has("heartbeat")) {
+                    val heartbeatSec = parseDurationSeconds(outbound.optString("heartbeat"))
+                    if (heartbeatSec != null && heartbeatSec < 30L) {
+                        outbound.put("heartbeat", "30s")
+                    }
+                }
+            }
+            "anytls" -> {
+                if (outbound.has("idle_session_check_interval")) {
+                    val checkSec = parseDurationSeconds(outbound.optString("idle_session_check_interval"))
+                    if (checkSec != null && checkSec < 60L) {
+                        outbound.put("idle_session_check_interval", "60s")
+                    }
+                }
+            }
+        }
         val serverPorts = outbound.optJSONArray("server_ports") ?: return
         val hasServerPort = outbound.has("server_port") && outbound.optInt("server_port") > 0
         val validRanges = org.json.JSONArray()

@@ -64,7 +64,6 @@ class MainActivity : Activity() {
     private var pageMotionEnabled = true
     private var pendingRoute: SelectedRoute? = null
     private var initialPage = 0
-    private var hasStartedBefore = false
     private var cachedRouteCatalog: List<DeyttRoute>? = null
     private var cachedSubscriptionContent: String? = null
     private var cachedSelectedRoute: SelectedRoute? = null
@@ -182,11 +181,15 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (openIncomingSubscription(intent)) { finish(); return }
         if (getCachedSubscriptionContent() == null) { startActivity(Intent(this, SetupActivity::class.java)); finish(); return }
-        StartupAnimationView.configureSystemSplash(this); migrateRemovedSelectedRoute()
-        initialPage = savedInstanceState?.getInt(STATE_SELECTED_TAB) ?: intent?.getIntExtra(EXTRA_START_TAB, 0)?.coerceIn(0, 3) ?: 0
-        IpNetworkLocationStore(this).clear(); buildScreen()
+        val skipSplash = savedInstanceState != null || ConnectVpnService.isRunning() || AwgTunnelController.isRunning()
+        StartupAnimationView.configureSystemSplash(this, skip = skipSplash); migrateRemovedSelectedRoute()
+        initialPage = savedInstanceState?.getInt(STATE_SELECTED_TAB)
+            ?: intent?.takeIf { it.hasExtra(EXTRA_START_TAB) }?.getIntExtra(EXTRA_START_TAB, 0)
+            ?: getSharedPreferences(UI_STATE_PREFS, MODE_PRIVATE).getInt(STATE_SELECTED_TAB, 0)
+        initialPage = initialPage.coerceIn(0, 3)
+        buildScreen()
         SubscriptionRefreshWorker.schedule(this)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) showStartupAnimation()
+        if (!skipSplash && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) showStartupAnimation()
         window.decorView.post { networkLocationCoordinator.showNetworkLocationConsentIfNeeded() }
         requestNotificationPermissionIfNeeded()
         SubscriptionRefreshState.addListener(globalSubscriptionRefreshListener)
@@ -203,8 +206,7 @@ class MainActivity : Activity() {
             ?.takeIf { it == "ru-de" || RouteCatalog.isCountryCode(it.uppercase()) }
         tunnelConnectionCoordinator.currentAutoOutboundTag = ConnectVpnService.activeAutoOutboundTag(this)
         if (::action.isInitialized) { tunnelConnectionCoordinator.renderStoredState(); rebuildRouteRow() }
-        if (hasStartedBefore && ::pageAdapter.isInitialized) { pageAdapter.refresh(1); pageAdapter.refresh(2) }
-        hasStartedBefore = true; refreshNetworkLocation(); refreshTelegramAccount(); refreshSubscriptionIfNeeded()
+        refreshNetworkLocation(); refreshTelegramAccount(); refreshSubscriptionIfNeeded()
         if (::primaryPages.isInitialized) primaryPages.startForegroundUpdates()
         homeMetricsCoordinator.scheduleHomeMeasurements()
         homeMetricsCoordinator.updateMapTraffic()
@@ -213,6 +215,11 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        if (::pager.isInitialized) {
+            getSharedPreferences(UI_STATE_PREFS, MODE_PRIVATE).edit()
+                .putInt(STATE_SELECTED_TAB, pager.currentItem)
+                .apply()
+        }
         if (::daytiMascot.isInitialized) daytiMascot.hide()
         if (::globe.isInitialized) globe.onPause()
         homeMetricsCoordinator.homeSpeedForeground = false; homeMetricExplanationSheet.dismiss(); mapRoutePickerSheet.dismiss()
@@ -745,6 +752,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_START_TAB = "space.deytt.connect.extra.START_TAB"
+        private const val UI_STATE_PREFS = "ui_state"
         private const val STATE_SELECTED_TAB = "selected_primary_tab"
         private const val VPN_PERMISSION_REQUEST = 701
         private const val NOTIFICATION_REQUEST = 702

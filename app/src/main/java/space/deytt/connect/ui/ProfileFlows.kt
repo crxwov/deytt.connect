@@ -67,6 +67,16 @@ internal class ProfileFlows(
     @Volatile private var closed = false
     private var pageToken: String? = null
     private var closeSupport: (() -> Unit)? = null
+    private var pauseSupportPolling: (() -> Unit)? = null
+    private var resumeSupportPolling: (() -> Unit)? = null
+
+    fun pauseForegroundPolling() {
+        pauseSupportPolling?.invoke()
+    }
+
+    fun resumeForegroundPolling() {
+        resumeSupportPolling?.invoke()
+    }
     private var identityName: TextView? = null
     private var identityHandle: TextView? = null
     private var identitySince: TextView? = null
@@ -1487,13 +1497,28 @@ internal class ProfileFlows(
                 }
                 .show()
         }
+        val pausePoll: () -> Unit = {
+            handler.removeCallbacks(poll)
+        }
+        val resumePoll: () -> Unit = {
+            handler.removeCallbacks(poll)
+            if (dialog.isShowing && isCurrent(token)) {
+                handler.postDelayed(poll, SUPPORT_REFRESH_INTERVAL_MS)
+            }
+        }
         val cleanup: () -> Unit = {
             handler.removeCallbacksAndMessages(null)
+            if (pauseSupportPolling === pausePoll) pauseSupportPolling = null
+            if (resumeSupportPolling === resumePoll) resumeSupportPolling = null
             if (dialog.isShowing) dialog.dismiss()
         }
+        pauseSupportPolling = pausePoll
+        resumeSupportPolling = resumePoll
         closeSupport = cleanup
         dialog.setOnDismissListener {
             handler.removeCallbacksAndMessages(null)
+            if (pauseSupportPolling === pausePoll) pauseSupportPolling = null
+            if (resumeSupportPolling === resumePoll) resumeSupportPolling = null
             if (closeSupport === cleanup) closeSupport = null
         }
         showSheet(dialog, root)

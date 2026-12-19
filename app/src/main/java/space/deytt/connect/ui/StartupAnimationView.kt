@@ -22,9 +22,13 @@ internal class StartupAnimationView(activity: Activity, private val reducedMotio
         internal fun systemSplashExitDelayMillis(iconElapsedMillis: Long?): Long =
             (SPLASH_EXIT_START_MS - (iconElapsedMillis ?: 0L)).coerceAtLeast(0L)
 
-        fun configureSystemSplash(activity: Activity) {
+        fun configureSystemSplash(activity: Activity, skip: Boolean = false) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
             activity.splashScreen.setOnExitAnimationListener { nativeSplash ->
+                if (skip) {
+                    nativeSplash.remove()
+                    return@setOnExitAnimationListener
+                }
                 val elapsed = nativeSplash.iconAnimationStart?.let {
                     System.currentTimeMillis() - it.toEpochMilli()
                 }

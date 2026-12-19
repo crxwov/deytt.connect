@@ -113,4 +113,31 @@ class RuntimeProfileTest {
         assertEquals("8443:8443", ports.getString(0))
         assertEquals("20000:50000", ports.getString(1))
     }
+
+    @Test
+    fun clampsAggressiveUrltestTuicAndAnyTlsIntervals() {
+        val result = RuntimeProfile.withPrivateCacheFile(
+            """{
+                "inbounds":[{"type":"tun"}],
+                "dns":{"servers":[{"type":"local","tag":"local-dns"}]},
+                "route":{"final":"auto-fast"},
+                "outbounds":[
+                    {"type":"urltest","tag":"auto-fast","outbounds":["route:NL"],"interval":"30s","idle_timeout":"30s"},
+                    {"type":"urltest","tag":"auto-slow","outbounds":["route:NL"],"interval":"10m","idle_timeout":"10m"},
+                    {"type":"tuic","tag":"route:NL:TUIC","heartbeat":"10s"},
+                    {"type":"tuic","tag":"route:DE:TUIC","heartbeat":"45s"},
+                    {"type":"anytls","tag":"route:FI:ANYTLS","idle_session_check_interval":"15s"}
+                ]
+            }""",
+            "/data/user/0/space.deytt.connect/no_backup/sing-box/cache.db",
+        )
+        val outbounds = JSONObject(result).getJSONArray("outbounds")
+        assertEquals("5m", outbounds.getJSONObject(0).getString("interval"))
+        assertEquals("5m", outbounds.getJSONObject(0).getString("idle_timeout"))
+        assertEquals("10m", outbounds.getJSONObject(1).getString("interval"))
+        assertEquals("10m", outbounds.getJSONObject(1).getString("idle_timeout"))
+        assertEquals("30s", outbounds.getJSONObject(2).getString("heartbeat"))
+        assertEquals("45s", outbounds.getJSONObject(3).getString("heartbeat"))
+        assertEquals("60s", outbounds.getJSONObject(4).getString("idle_session_check_interval"))
+    }
 }

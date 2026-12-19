@@ -103,11 +103,11 @@ internal class DownloadThroughputTracker(
 
 /** Runs a bounded GET/HEAD check through a loopback-only proxy (sing-box HTTP or AWG SOCKS5). */
 object RouteProxyProbe {
-    const val TIMEOUT_MILLIS = 5_000
-    const val QUICK_DOWNLOAD_MILLIS = 2_000
+    const val TIMEOUT_MILLIS = 7_000
+    const val QUICK_DOWNLOAD_MILLIS = 3_000
     const val HOME_DOWNLOAD_MILLIS = 4_000
-    const val LATENCY_SAMPLE_COUNT = 2
-    internal const val DOWNLOAD_WARMUP_MILLIS = 400L
+    const val LATENCY_SAMPLE_COUNT = 3
+    internal const val DOWNLOAD_WARMUP_MILLIS = 700L
     internal const val DOWNLOAD_MIN_STEADY_MILLIS = 250L
     private const val DOWNLOAD_PROGRESS_INTERVAL_MILLIS = 250L
     private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
@@ -129,15 +129,15 @@ object RouteProxyProbe {
     // Neither host is bypassed by SplitTunnelProfile direct rules (cp.cloudflare.com)
     // or pinned to route:DE (googleDomains), so probes always traverse the selected tunnel.
     internal val LATENCY_ENDPOINTS = listOf(
-        LatencyProbeEndpoint("speed.cloudflare.com", "/__down?bytes=0"),
         LatencyProbeEndpoint("1.1.1.1", "/cdn-cgi/trace"),
+        LatencyProbeEndpoint("speed.cloudflare.com", "/__down?bytes=0"),
     )
     private const val PROBE_PORT = 443
     private const val HTTP_OK = 200
     private const val HTTP_NO_CONTENT = 204
     private const val PRIMARY_DOWNLOAD_HOST = "speed.cloudflare.com"
     private const val PRIMARY_DOWNLOAD_PATH = "/__down?bytes=33554432"
-    private const val PRIMARY_DOWNLOAD_CONNECT_TIMEOUT_MILLIS = 2_500
+    private const val PRIMARY_DOWNLOAD_CONNECT_TIMEOUT_MILLIS = 4_000
     private const val DOWNLOAD_HOST = "deytt.space"
     private const val DOWNLOAD_PATH = "/api/tg/mobile/probe/download"
     private const val MAX_HTTP_LINE_BYTES = 8_192
@@ -313,7 +313,7 @@ object RouteProxyProbe {
         } finally {
             closeConnection()
         }
-        return samples.minOrNull()
+        return (if (samples.size >= 2) samples.drop(1) else samples).minOrNull()
             ?: throw (lastFailure ?: SocketTimeoutException("Проверка маршрута превысила лимит времени"))
     }
 
@@ -350,6 +350,7 @@ object RouteProxyProbe {
         val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
         if (keepAlive && method == RouteProbeMethod.GET && response.status != HTTP_NO_CONTENT) {
             val contentLength = response.headers["content-length"]?.toLongOrNull()
+            val isChunked = response.headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
             if (contentLength != null && contentLength in 1L..4_096L) {
                 var remaining = contentLength
                 val drain = ByteArray(minOf(remaining, 1024L).toInt())
@@ -358,11 +359,38 @@ object RouteProxyProbe {
                     if (read < 0) break
                     remaining -= read
                 }
+            } else if (isChunked) {
+                val drained = runCatching { drainSmallChunkedBody(socket, input, deadline, 4_096L) }.getOrDefault(false)
+                if (!drained) runCatching { socket.close() }
             } else if (contentLength == null) {
                 runCatching { socket.close() }
             }
         }
         return elapsed
+    }
+
+    private fun drainSmallChunkedBody(socket: Socket, input: InputStream, deadline: Long, maxBytes: Long): Boolean {
+        var total = 0L
+        while (true) {
+            val sizeLine = readHttpLine(socket, input, deadline).substringBefore(';').trim()
+            val size = sizeLine.toLongOrNull(16) ?: return false
+            if (size == 0L) {
+                while (readHttpLine(socket, input, deadline).isNotEmpty()) {
+                    // Drain optional trailing headers.
+                }
+                return true
+            }
+            if (total + size > maxBytes) return false
+            var remaining = size
+            val buf = ByteArray(minOf(remaining, 1024L).toInt())
+            while (remaining > 0L) {
+                val read = input.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
+                if (read < 0) return false
+                remaining -= read
+            }
+            if (readHttpLine(socket, input, deadline).isNotEmpty()) return false
+            total += size
+        }
     }
 
     /** Measures steady-state bytes/s returned during a bounded authenticated download sample. */
@@ -858,7 +886,8 @@ object RouteProxyProbe {
         } finally {
             closeCurrentConnection()
         }
-        return samples.filter(RouteProbeStatistics::isValidLatencyMillis).minOrNull()
+        val valid = samples.filter(RouteProbeStatistics::isValidLatencyMillis)
+        return (if (valid.size >= 2) valid.drop(1) else valid).minOrNull()
             ?: throw (lastFailure ?: SocketTimeoutException("Проверочный сервер не ответил вовремя"))
     }
 
