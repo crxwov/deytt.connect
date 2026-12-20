@@ -305,6 +305,19 @@ internal static class TunnelProfileBuilder
         route["rules"] = inboundRules.DeepClone();
         route["final"] = AwgConfigTag(endpoints[0].RouteTag, endpoints[0].AwgConfig);
 
+        // Diagnostic inbounds select their own outbound. Loading subscription geo
+        // sets here would require a download detour that pruning can remove.
+        route.Remove("rule_set");
+        if (root["dns"]?["rules"] is JsonArray dnsRules)
+        {
+            for (var i = dnsRules.Count - 1; i >= 0; i--)
+                if (dnsRules[i] is JsonObject rule && UsesRuleSet(rule))
+                    dnsRules.RemoveAt(i);
+        }
+
+        static bool UsesRuleSet(JsonObject rule) => rule.ContainsKey("rule_set") ||
+            rule["rules"] is JsonArray nested && nested.OfType<JsonObject>().Any(UsesRuleSet);
+
         if (root["dns"] is JsonObject dns && dns["servers"] is JsonArray servers)
         {
             foreach (var server in servers.OfType<JsonObject>())
@@ -628,7 +641,14 @@ internal static class TunnelProfileBuilder
             ["action"] = "reject",
         };
 
-        var customRuleNodes = new JsonArray();
+        const string clientProcess = "DeyttConnect.Windows.exe";
+        var customRuleNodes = new JsonArray
+        {
+            new JsonObject { ["process_name"] = new JsonArray(clientProcess), ["outbound"] = engineTag },
+            new JsonObject { ["domain_suffix"] = new JsonArray("deytt.space"), ["outbound"] = engineTag },
+            // The embedded map runs in a shared WebView2 executable.
+            new JsonObject { ["domain"] = new JsonArray("photon.komoot.io"), ["outbound"] = engineTag },
+        };
         foreach (var pr in processRules)
             customRuleNodes.Add(pr);
 
@@ -641,15 +661,6 @@ internal static class TunnelProfileBuilder
         }
         else
         {
-            if (!string.IsNullOrWhiteSpace(engineTag) &&
-                !string.Equals(engineTag, "direct", StringComparison.Ordinal))
-            {
-                customRuleNodes.Add(new JsonObject
-                {
-                    ["domain"] = new JsonArray("deytt.space"),
-                    ["outbound"] = engineTag,
-                });
-            }
             foreach (var s in customSuffixes) suffixes.Add(s);
             foreach (var e in customExact) exact.Add(e);
             customRuleNodes.Add(new JsonObject { ["domain_suffix"] = ToJsonArray(suffixes), ["outbound"] = "direct" });
@@ -774,6 +785,26 @@ internal static class TunnelProfileBuilder
                 }
             }
             dns["rules"] = dnsRules;
+        }
+
+        // Windows DNS Client can own the lookup instead of the requesting process.
+        // Keep the engine's bootstrap resolver separate from client lookups.
+        if (dns["servers"] is JsonArray resolvers &&
+            resolvers.OfType<JsonObject>().FirstOrDefault(s => ReadString(s, "tag") == "remote-dns") is { } remote)
+        {
+            remote["detour"] = engineTag;
+            var rules = dns["rules"]!.AsArray();
+            rules.Insert(0, new JsonObject
+            {
+                ["process_name"] = new JsonArray(clientProcess),
+                ["action"] = "route", ["server"] = "remote-dns",
+            });
+            rules.Insert(1, new JsonObject
+            {
+                ["domain_suffix"] = new JsonArray("deytt.space", "github.com", "githubusercontent.com",
+                    "api.ipify.org", "ipinfo.io", "photon.komoot.io"),
+                ["action"] = "route", ["server"] = "remote-dns",
+            });
         }
     }
 

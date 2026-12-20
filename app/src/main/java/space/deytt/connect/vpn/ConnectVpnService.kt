@@ -1919,7 +1919,21 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         sourcePort: Int,
         destinationAddress: String,
         destinationPort: Int,
-    ): ConnectionOwner = error("Поиск владельца соединения ещё не включён")
+    ): ConnectionOwner {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) error("Connection owner requires Android 10")
+        val uid = getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(
+            ipProtocol,
+            java.net.InetSocketAddress(sourceAddress, sourcePort),
+            java.net.InetSocketAddress(destinationAddress, destinationPort),
+        )
+        check(uid >= 0) { "Connection owner unavailable" }
+        val packages = if (uid == applicationInfo.uid) listOf(packageName)
+            else packageManager.getPackagesForUid(uid)?.toList().orEmpty()
+        return ConnectionOwner().apply {
+            userId = uid
+            setAndroidPackageNames(StringListIterator(packages))
+        }
+    }
 
     override fun getInterfaces(): NetworkInterfaceIterator = networkBridge.interfaces()
 
@@ -2005,7 +2019,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
     override fun usePlatformBridge(): Boolean = false
     override fun usePlatformShell(): Boolean = false
-    override fun useProcFS(): Boolean = true
+    override fun useProcFS(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
 
     private fun prefixIterator(iterator: RoutePrefixIterator): List<Pair<String, Int>> {
         val result = mutableListOf<Pair<String, Int>>()

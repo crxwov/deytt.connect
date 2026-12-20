@@ -240,7 +240,7 @@ internal class AndroidNetworkBridge(
         selectUnderlyingNetwork() ?: error("Нет доступной физической сети")
 }
 
-private class StringListIterator(values: List<String>) : StringIterator {
+internal class StringListIterator(values: List<String>) : StringIterator {
     private val iterator = values.iterator()
     private val size = values.size
 

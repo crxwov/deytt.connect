@@ -60,6 +60,8 @@ public partial class MainWindow : Window
         new(StringComparer.Ordinal);
     private readonly Dictionary<string, RouteCountryProbeState> _routeCountryProbeStates =
         new(StringComparer.Ordinal);
+    private readonly HashSet<string> _routeOverviewAttemptedTags = new(StringComparer.Ordinal);
+    private string? _routeOverviewAttemptedConfiguration;
     private string? _activeRouteProbeCountry;
     private long _routeCountryProbeGeneration;
     private long _activeRouteProbeSequence;
@@ -162,6 +164,7 @@ public partial class MainWindow : Window
         };
         Opened += async (_, _) =>
         {
+            ApplyNativeWindowCorners();
             ApplyNativeWindowIcon();
             InitializeTray();
             AttachSystemThemeWatcher();
@@ -379,6 +382,43 @@ public partial class MainWindow : Window
             _routeGlobe.ResumeHost();
     }
 
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmWindowCornerRound = 2;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, uint size);
+
+    private static void SetNativeWindowCornerPreference(IntPtr hwnd, int attribute, int preference)
+    {
+        _ = DwmSetWindowAttribute(hwnd, attribute, ref preference, (uint)sizeof(int));
+    }
+
+    internal static void ApplyWindowCornerPreference(
+        IntPtr hwnd,
+        bool useSystemWindowChrome,
+        bool isWindows11,
+        Action<IntPtr, int, int> setWindowAttribute)
+    {
+        if (hwnd == IntPtr.Zero || useSystemWindowChrome || !isWindows11)
+            return;
+
+        setWindowAttribute(hwnd, DwmwaWindowCornerPreference, DwmWindowCornerRound);
+    }
+
+    private void ApplyNativeWindowCorners()
+    {
+        if (!OperatingSystem.IsWindows() ||
+            TryGetPlatformHandle()?.Handle is not { } hwnd ||
+            hwnd == IntPtr.Zero)
+            return;
+
+        ApplyWindowCornerPreference(
+            hwnd,
+            _useSystemWindowChrome,
+            OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000),
+            SetNativeWindowCornerPreference);
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ReleaseCapture();
@@ -497,6 +537,11 @@ public partial class MainWindow : Window
 
         _activeTab = tab;
         _shellViewModel.ActivePage = tab.ToString();
+        if (previousTab != tab && tab == MainTab.Routes)
+        {
+            _routeOverviewAttemptedTags.Clear();
+            _routeOverviewAttemptedConfiguration = RouteMetricConfiguration();
+        }
         var webTab = OperatingSystem.IsLinux() && !UseNativeDesktopShell &&
             _routeGlobe is not null && _pageViews.ContainsKey(MainTab.Home) &&
             tab is MainTab.Routes or MainTab.Profile or MainTab.Settings;
@@ -574,6 +619,8 @@ public partial class MainWindow : Window
         PageScroll.Offset = previousTab == tab
             ? previousScroll
             : _pageScrollOffsets.GetValueOrDefault(tab, new Vector(0, 0));
+        if (previousTab != tab && tab == MainTab.Routes)
+            StartRouteDiagnostics();
     }
 
     private Control BuildPage(MainTab tab) => tab switch
@@ -923,6 +970,36 @@ public partial class MainWindow : Window
 
     private bool IsVpnDisplayConnected() =>
         WindowsTunnelHealth.IsFreshlyConnected(_vpnSnapshot, DateTimeOffset.UtcNow);
+
+    internal static bool CanRunRouteDiagnostics(bool isWindows, WindowsTunnelSnapshot snapshot,
+        bool vpnActionInProgress, DateTimeOffset now) =>
+        !vpnActionInProgress &&
+        (snapshot.State is "disconnected" or "idle" ||
+         isWindows && WindowsTunnelHealth.IsFreshlyConnected(snapshot, now));
+
+    private bool CanRunRouteDiagnostics() =>
+        CanRunRouteDiagnostics(OperatingSystem.IsWindows(), _vpnSnapshot, _vpnActionInProgress,
+            DateTimeOffset.UtcNow);
+
+    private static bool IsRouteProbeTransitioning(string state) =>
+        state is "starting" or "checking" or "stopping" or "health_checking" or "degraded" or "unknown";
+
+    private bool NeedsRouteProbeDisconnect() =>
+        !OperatingSystem.IsWindows() && _vpnSnapshot.State == "connected";
+
+    private void StartRouteDiagnostics()
+    {
+        if (_qaFixture || _activeTab != MainTab.Routes)
+            return;
+        if (OperatingSystem.IsWindows() && IsVpnDisplayConnected())
+            RefreshHomeConnectionMeasurement();
+        if (_homeProbeCancellation is not null)
+            return;
+        if (_pendingRouteProbeQueue.Count > 0)
+            StartNextCountryProbe();
+        else
+            StartRouteOverviewProbe();
+    }
 
     private static bool IsVpnTunnelActive(string state) =>
         state is "connected" or "health_checking" or "degraded" or "unknown";
@@ -1899,15 +1976,20 @@ public partial class MainWindow : Window
             SelectRoute(route.Id);
         else if (choice == "measure")
         {
-            if (_routeProbeInProgress || _vpnActionInProgress ||
-                WindowsTunnelHealth.IsTunnelActive(_vpnSnapshot.State))
+            if (_routeProbeInProgress || !CanRunRouteDiagnostics())
             {
                 ShowInfoDialog(Copy("Проверка недоступна", "Measurement unavailable"),
-                    Copy("Дождитесь окончания текущей проверки или отключите VPN.",
-                        "Wait for the current measurement to finish or disconnect the VPN."));
+                    IsRouteProbeTransitioning(_vpnSnapshot.State)
+                        ? Copy("Дождитесь завершения смены состояния VPN.",
+                            "Wait for the VPN state transition to finish.")
+                        : Copy("Дождитесь окончания текущей проверки или отключите VPN.",
+                            "Wait for the current measurement to finish or disconnect the VPN."));
                 return;
             }
-            await ProbeRoutesAsync([route.Tag]);
+            if (IsVpnDisplayConnected() && route.Tag == (_vpnSnapshot.ActiveRouteTag ?? _vpnSnapshot.RouteTag))
+                RefreshHomeConnectionMeasurement(forceRefresh: true);
+            else
+                await ProbeRoutesAsync([route.Tag]);
         }
     }
 
@@ -3028,6 +3110,8 @@ public partial class MainWindow : Window
             if (operationVersion == _vpnOperationVersion && !_vpnCancelRequested)
                 UpdateMapLocationAfterVpnAction(wasConnected);
             RenderActiveTabPreservingScroll();
+            if (_activeTab == MainTab.Routes)
+                StartRouteDiagnostics();
         }
 
         if (operationVersion == _vpnOperationVersion && _vpnSnapshot.State is ("starting" or "checking"))
@@ -3247,12 +3331,17 @@ public partial class MainWindow : Window
             RenderActiveTabPreservingScroll();
             return;
         }
-        if (_vpnActionInProgress || WindowsTunnelHealth.IsTunnelActive(_vpnSnapshot.State))
+        if (_vpnActionInProgress)
+            return;
+        if (!CanRunRouteDiagnostics())
         {
-            Services.UiDiagnostics.Log($"queue probe: {countryCode} blocked (tunnel={_vpnSnapshot.State} actionInProgress={_vpnActionInProgress})");
-            _routeCountryProbeStates[countryCode] = RouteCountryProbeState.NeedsDisconnect;
-            PushRouteProbeHint(RouteCountryProbeState.NeedsDisconnect);
-            RenderActiveTabPreservingScroll();
+            Services.UiDiagnostics.Log($"queue probe: {countryCode} blocked (tunnel={_vpnSnapshot.State})");
+            if (NeedsRouteProbeDisconnect())
+            {
+                _routeCountryProbeStates[countryCode] = RouteCountryProbeState.NeedsDisconnect;
+                PushRouteProbeHint(RouteCountryProbeState.NeedsDisconnect);
+                RenderActiveTabPreservingScroll();
+            }
             return;
         }
 
@@ -3333,21 +3422,38 @@ public partial class MainWindow : Window
     private void StartRouteOverviewProbe()
     {
         if (_qaFixture || _activeTab != MainTab.Routes || _routeProbeInProgress || _vpnActionInProgress ||
-            _activeRouteProbeCountry is not null || _keysSnapshot?.ProfileJson is not { Length: > 0 })
+            _activeRouteProbeCountry is not null || _homeProbeCancellation is not null ||
+            _pendingRouteProbeQueue.Count > 0 || _keysSnapshot?.ProfileJson is not { Length: > 0 })
             return;
 
-        if (!_vpnServiceAvailable || WindowsTunnelHealth.IsTunnelActive(_vpnSnapshot.State))
+        if (!_vpnServiceAvailable || !CanRunRouteDiagnostics())
         {
-            PushRouteProbeHint(!_vpnServiceAvailable
-                ? RouteCountryProbeState.ServiceUnavailable : RouteCountryProbeState.NeedsDisconnect);
+            if (!_vpnServiceAvailable)
+                PushRouteProbeHint(RouteCountryProbeState.ServiceUnavailable);
+            else if (NeedsRouteProbeDisconnect())
+                PushRouteProbeHint(RouteCountryProbeState.NeedsDisconnect);
             return;
         }
 
-        var tags = _routes.Where(route => route.CountryCode is not ("AUTO" or "EU" or "RU-DE" or "LOCAL") &&
-                route.Tag != DeyttConnect.Protocol.CdnLteProfile.RouteTag &&
-                _routeProbeResults.GetValueOrDefault(route.Tag)?.Stage != "complete")
-            .Select(route => route.Tag).Distinct(StringComparer.Ordinal)
-            .Take(WindowsPipeProtocol.MaximumProbeRouteCount).ToArray();
+        var configuration = RouteMetricConfiguration();
+        if (_routeOverviewAttemptedConfiguration != configuration)
+        {
+            _routeOverviewAttemptedTags.Clear();
+            _routeOverviewAttemptedConfiguration = configuration;
+        }
+        var now = DateTimeOffset.UtcNow;
+        var requireSpeed = HasProbeSpeedToken();
+        var activeRouteTag = IsVpnDisplayConnected()
+            ? _vpnSnapshot.ActiveRouteTag ?? _vpnSnapshot.RouteTag
+            : null;
+        var tags = FilterProbeableRouteTags(_routes)
+            .Where(tag => tag != activeRouteTag && !_routeOverviewAttemptedTags.Contains(tag))
+            .Where(tag =>
+            {
+                var fresh = _routeMetricCache.Read(new(tag, configuration), now, freshOnly: true);
+                return fresh?.LatencyMilliseconds is not > 0 ||
+                       requireSpeed && fresh?.BytesPerSecond is not > 0;
+            }).ToArray();
         if (tags.Length == 0)
         {
             StartNextCountryProbe();
@@ -3361,6 +3467,7 @@ public partial class MainWindow : Window
     private void StartNextCountryProbe()
     {
         if (_activeTab != MainTab.Routes || _routeProbeInProgress || _vpnActionInProgress ||
+            _homeProbeCancellation is not null ||
             _activeRouteProbeCountry is not null ||
             _pendingRouteProbeQueue.Count == 0)
         {
@@ -3368,7 +3475,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!_vpnServiceAvailable || WindowsTunnelHealth.IsTunnelActive(_vpnSnapshot.State))
+        if (!_vpnServiceAvailable || NeedsRouteProbeDisconnect())
         {
             var blockedState = !_vpnServiceAvailable
                 ? RouteCountryProbeState.ServiceUnavailable
@@ -3387,6 +3494,8 @@ public partial class MainWindow : Window
             RenderActiveTabPreservingScroll();
             return;
         }
+        if (!CanRunRouteDiagnostics())
+            return;
 
         while (_pendingRouteProbeQueue.First is { } node)
         {
@@ -3421,15 +3530,18 @@ public partial class MainWindow : Window
             : probeableTags.ToArray();
     }
 
+    internal static string[][] SplitRouteProbeTags(IReadOnlyCollection<string> routeTags) =>
+        routeTags.Chunk(WindowsPipeProtocol.MaximumProbeRouteCount).ToArray();
+
     private async Task ProbeRoutesAsync(IReadOnlyCollection<string>? requestedRouteTags = null,
         string? countryCode = null)
     {
         var countryProbeGeneration = _routeCountryProbeGeneration;
-        if (_routeProbeInProgress || _vpnActionInProgress ||
-            WindowsTunnelHealth.IsTunnelActive(_vpnSnapshot.State))
+        if (_routeProbeInProgress || _vpnActionInProgress || _homeProbeCancellation is not null ||
+            !CanRunRouteDiagnostics())
         {
             Services.UiDiagnostics.Log($"probe async: skipped (running={_routeProbeInProgress} action={_vpnActionInProgress} tunnel={_vpnSnapshot.State})");
-            if (WindowsTunnelHealth.IsTunnelActive(_vpnSnapshot.State) && !_routeProbeInProgress && !_vpnActionInProgress)
+            if (NeedsRouteProbeDisconnect() && !_routeProbeInProgress && !_vpnActionInProgress)
                 PushRouteProbeHint(RouteCountryProbeState.NeedsDisconnect);
             return;
         }
@@ -3463,14 +3575,24 @@ public partial class MainWindow : Window
                 if (sample.Stage is (null or "complete" or "error") && routeTags.Contains(sample.RouteTag, StringComparer.Ordinal))
                     _routeMetricCache.Store(new(sample.RouteTag, configuration), sample, sequence, now);
         }
+        var remainingRouteTags = Array.Empty<string>();
+        var continueBatch = false;
+        var cancelled = false;
         string[]? activeRouteTags = null;
         var previousRouteResults = new Dictionary<string, WindowsRouteProbeResult>(StringComparer.Ordinal);
         try
         {
             RenderProbeProgressPreservingFocus();
-            var routeTags = FilterProbeableRouteTags(_routes, requestedRouteTags);
-            if (routeTags.Length == 0)
+            var activeRouteTag = IsVpnDisplayConnected()
+                ? _vpnSnapshot.ActiveRouteTag ?? _vpnSnapshot.RouteTag
+                : null;
+            var filteredTags = FilterProbeableRouteTags(_routes, requestedRouteTags)
+                .Where(tag => tag != activeRouteTag).ToArray();
+            var batches = SplitRouteProbeTags(filteredTags);
+            if (batches.Length == 0)
                 return;
+            var routeTags = batches[0];
+            remainingRouteTags = batches.Skip(1).SelectMany(batch => batch).ToArray();
             activeRouteTags = routeTags;
             _activeRouteProbeTags = new HashSet<string>(routeTags, StringComparer.Ordinal);
             foreach (var routeTag in routeTags)
@@ -3508,11 +3630,14 @@ public partial class MainWindow : Window
             var result = await probeTask;
             if (!IsCurrent() || _routeProbeCancelRequested)
             {
+                cancelled = true;
                 if (sequence == _activeRouteProbeSequence && configuration == RouteMetricConfiguration())
                     RestoreProbeResults(routeTags, previousRouteResults);
                 return;
             }
             Services.UiDiagnostics.Log($"probe async: service returned state={result.State} detail={(result.Detail ?? "-")}");
+            if (result.State != "probe_cancelled")
+                _routeOverviewAttemptedTags.UnionWith(routeTags);
             if (result.State == "probe_complete" && result.ProbeResults is { } probes)
             {
                 CacheCompleted(probes, routeTags);
@@ -3536,9 +3661,11 @@ public partial class MainWindow : Window
                                 "The service returned no result. Retry the measurement."), "error");
                 _routeProbeResults = updatedResults;
                 _routeGlobe?.UpdateRoutesAndProbes(_routes, _routeProbeResults, _selectedRoute);
+                continueBatch = remainingRouteTags.Length > 0;
             }
             else if (result.State == "probe_cancelled")
             {
+                cancelled = true;
                 RestoreProbeResults(routeTags, previousRouteResults);
             }
             else
@@ -3549,6 +3676,7 @@ public partial class MainWindow : Window
                         result.Detail ?? Copy("Нет ответа от службы VPN.", "No response from the VPN service."));
                 else
                     _routeCountryProbeStates[countryCode] = RouteCountryProbeState.Failed;
+                continueBatch = remainingRouteTags.Length > 0;
             }
         }
         catch (Exception error) when (IsTunnelTransportError(error))
@@ -3556,9 +3684,13 @@ public partial class MainWindow : Window
             if (!IsCurrent())
                 return;
             if (activeRouteTags is not null)
+            {
                 MarkRouteProbeFailure(activeRouteTags,
                     Copy("Служба VPN не ответила. Повторите замер.",
                         "The VPN service did not respond. Retry the measurement."));
+                _routeOverviewAttemptedTags.UnionWith(activeRouteTags);
+                continueBatch = remainingRouteTags.Length > 0;
+            }
             if (countryCode is null)
                 ShowInfoDialog(Copy("Не удалось проверить маршруты", "Could not check routes"),
                     Copy("Служба VPN не ответила. Проверьте её установку и повторите попытку.",
@@ -3570,17 +3702,28 @@ public partial class MainWindow : Window
         {
             if (sequence == _activeRouteProbeSequence)
             {
+                var proceedToNextBatch = continueBatch && !cancelled && IsCurrent() &&
+                    !_routeProbeCancelRequested && remainingRouteTags.Length > 0;
                 _activeRouteProbeTags.Clear();
                 _routeProbeInProgress = false;
                 _routeProbeCancelRequested = false;
-                if (countryCode is not null && _activeRouteProbeCountry == countryCode)
+                if (!proceedToNextBatch && countryCode is not null && _activeRouteProbeCountry == countryCode)
                 {
                     _activeRouteProbeCountry = null;
                     if (_routeCountryProbeStates.GetValueOrDefault(countryCode) == RouteCountryProbeState.Running)
                         _routeCountryProbeStates.Remove(countryCode);
                 }
                 RenderProbeProgressPreservingFocus();
-                StartNextCountryProbe();
+                if (proceedToNextBatch)
+                {
+                    _ = ProbeRoutesAsync(remainingRouteTags, countryCode);
+                }
+                else
+                {
+                    StartNextCountryProbe();
+                    if (!cancelled)
+                        StartRouteDiagnostics();
+                }
                 RefreshTrayMenu();
             }
         }
@@ -3592,6 +3735,8 @@ public partial class MainWindow : Window
             return;
         if (_activeRouteProbeCountry is { } countryCode)
             _routeCountryProbeStates[countryCode] = RouteCountryProbeState.Cancelled;
+        if (renderProgress)
+            _routeOverviewAttemptedTags.UnionWith(_activeRouteProbeTags);
         MarkProbeCancellationRequested(renderProgress);
         try
         {
@@ -3772,6 +3917,8 @@ public partial class MainWindow : Window
                     Services.UiDiagnostics.Log($"vpn status: state={_vpnSnapshot.State} route={_vpnSnapshot.RouteTag} health={_vpnSnapshot.HealthCheckedAt != null} service=True detail={_vpnSnapshot.Detail}");
                 RenderActiveTabPreservingScroll();
             }
+            if (_activeTab == MainTab.Routes)
+                StartRouteDiagnostics();
         }
         catch (Exception error) when (IsTunnelTransportError(error))
         {

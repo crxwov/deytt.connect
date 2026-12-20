@@ -334,21 +334,35 @@ internal sealed partial class EngineController
         var generation = Volatile.Read(ref _localGeneration);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var probeRequestInitialized = false;
-        var probeProfileWritten = false;
+        var gateHeld = true;
+        // A probe owns its SOCKS listeners, engine, Xray and temporary profiles.
+        // Its cleanup must never touch a live tunnel, even after a failed startup.
+        var diagnostics = new EngineController();
         try
         {
             if (generation != Volatile.Read(ref _localGeneration))
                 return ProbeError("проверка отменена сменой режима");
-            if (Snapshot.State is "connected" or "starting" or "checking" ||
-                _engine is { HasExited: false })
+            var connected = OperatingSystem.IsWindows() && Snapshot.State == "connected" &&
+                _engine is { HasExited: false };
+            if (!connected && (Snapshot.State is "connected" or "starting" or "checking" ||
+                _engine is { HasExited: false }))
                 return ProbeError("Сначала отключите VPN для проверки маршрутов.");
+            if (_probeCancellation is not null)
+                return ProbeError("Проверка маршрутов уже выполняется.");
             if (!IsProbeRequestValid(profile, routeTags, awgProfiles, method))
                 return ProbeError("Список маршрутов не прошёл проверку.");
 
-            using var probeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            Interlocked.Exchange(ref _probeCancellation, probeCancellation)?.Cancel();
+            using var probeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken,
+                connected ? _verification?.Token ?? CancellationToken.None : CancellationToken.None);
+            Interlocked.Exchange(ref _probeCancellation, probeCancellation);
             probeRequestInitialized = true;
             var probeToken = probeCancellation.Token;
+            if (connected)
+            {
+                // Keep health checks, disconnect and foreground measurements responsive.
+                _gate.Release();
+                gateHeld = false;
+            }
 
             var endpoints = CreateProbeEndpoints(routeTags, awgProfiles);
             var requestedEndpoints = endpoints;
@@ -362,7 +376,7 @@ internal sealed partial class EngineController
             var xrayRoutes = await XrayRouteProfile.PrepareAsync(profile, ResolveDnsAddressesAsync, probeToken)
                 .ConfigureAwait(false);
             var probeProfile = TunnelProfileBuilder.BuildProbeProfile(xrayRoutes?.Profile ?? profile, endpoints,
-                FindActiveHappTunnel(), xrayRoutes?.LocalPorts);
+                connected ? FindXrayDialer(null).InterfaceName : FindActiveHappTunnel(), xrayRoutes?.LocalPorts);
             var resolvedProbe = await ResolveProbeAwgHostsAsync(probeProfile, endpoints,
                 ResolveDnsAddressesAsync, probeToken).ConfigureAwait(false);
             endpoints = resolvedProbe.Endpoints;
@@ -378,17 +392,16 @@ internal sealed partial class EngineController
             var resolvedOutbounds = await ResolveOutboundServerHostsAsync(probeProfile,
                 ResolveDnsAddressesAsync, probeToken).ConfigureAwait(false);
             probeProfile = resolvedOutbounds.Profile;
-            _profilePath = WritePrivateProfile(probeProfile);
-            probeProfileWritten = true;
+            diagnostics._profilePath = WritePrivateProfile(probeProfile);
             var enginePath = GetEnginePath();
             if (!File.Exists(enginePath))
                 return ProbeError("Не найдено ядро VPN. Переустановите приложение.");
 
             if (xrayRoutes is not null)
-                await StartProfileXrayAsync(xrayRoutes.Xray, xrayRoutes.Ports, probeToken).ConfigureAwait(false);
+                await diagnostics.StartProfileXrayAsync(xrayRoutes.Xray, xrayRoutes.Ports, probeToken).ConfigureAwait(false);
 
             var runtimeDiagnostic = new EngineRuntimeDiagnostic();
-            var process = StartOwnedEngine(enginePath, _profilePath, runtimeDiagnostic);
+            var process = diagnostics.StartOwnedEngine(enginePath, diagnostics._profilePath, runtimeDiagnostic);
             using var measurementCancellation = CancellationTokenSource.CreateLinkedTokenSource(probeToken);
             using var monitorCancellation = new CancellationTokenSource();
             var engineMonitor = WatchProbeEngineAsync(process, measurementCancellation, monitorCancellation.Token);
@@ -517,18 +530,16 @@ internal sealed partial class EngineController
         }
         finally
         {
+            if (diagnostics._profilePath is not null)
+                diagnostics.StopCore();
             if (probeRequestInitialized)
             {
                 lock (_probeProgressLock)
                     _probeProgress.Clear();
                 Interlocked.Exchange(ref _probeCancellation, null);
             }
-            if (probeProfileWritten)
-            {
-                StopCore();
-                SetSnapshot(new ServiceSnapshot("disconnected", "VPN выключен"));
-            }
-            _gate.Release();
+            if (gateHeld)
+                _gate.Release();
         }
     }
 

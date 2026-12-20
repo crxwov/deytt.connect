@@ -218,6 +218,8 @@ public partial class MainWindow
                 _homeLatencyInFlight = _homeSpeedInFlight = false;
                 UpdateHomeGlobePresentation();
             }
+            if (_activeTab == MainTab.Routes)
+                StartRouteDiagnostics();
         }
     }
 
@@ -231,6 +233,8 @@ public partial class MainWindow
         {
             [key.RouteTag] = stored
         };
+        if (_routeOptionRefreshActions.TryGetValue(key.RouteTag, out var refreshRouteRow))
+            refreshRouteRow();
     }
 
     private Control BuildHomePage()
@@ -778,6 +782,8 @@ public partial class MainWindow
         Services.UiDiagnostics.Log($"country probe requested: {countryCode} routes={_routes.Count} tab={_activeTab} service={_vpnServiceAvailable} tunnel={_vpnSnapshot.State}");
         _expandedRouteCountries.Add(countryCode);
         _activeTab = MainTab.Routes;
+        if (OperatingSystem.IsWindows() && IsVpnDisplayConnected())
+            RefreshHomeConnectionMeasurement();
 
         var tags = _routes.Where(route => string.Equals(route.CountryCode, countryCode, StringComparison.OrdinalIgnoreCase))
             .Select(route => route.Tag).ToArray();

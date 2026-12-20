@@ -394,6 +394,37 @@ public sealed class HomeWindowTests
         Assert.Null(MainWindow.InitialProbeCountry(routes.Where(route => route.CountryCode == "AUTO").ToArray()));
     }
 
+    [Fact]
+    public void Route_diagnostics_require_disconnected_or_stably_connected_Windows_state()
+    {
+        var now = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+        var connected = new WindowsTunnelSnapshot("connected", "QA", "qa:nl-vless",
+            HealthCheckedAt: now, ConnectedAt: now);
+
+        Assert.True(MainWindow.CanRunRouteDiagnostics(true, connected, false, now));
+        Assert.False(MainWindow.CanRunRouteDiagnostics(false, connected, false, now));
+        Assert.False(MainWindow.CanRunRouteDiagnostics(true, connected with
+        {
+            HealthCheckedAt = now - WindowsTunnelHealth.MaximumFreshness - TimeSpan.FromSeconds(1),
+        }, false, now));
+        Assert.False(MainWindow.CanRunRouteDiagnostics(true, connected with { State = "starting" }, false, now));
+        Assert.False(MainWindow.CanRunRouteDiagnostics(true, connected with { State = "checking" }, false, now));
+        Assert.False(MainWindow.CanRunRouteDiagnostics(true, connected with { State = "stopping" }, false, now));
+        Assert.False(MainWindow.CanRunRouteDiagnostics(true, connected, true, now));
+        Assert.True(MainWindow.CanRunRouteDiagnostics(false,
+            new WindowsTunnelSnapshot("disconnected", "QA"), false, now));
+    }
+
+    [Fact]
+    public void Route_probe_batches_cover_more_than_the_pipe_limit()
+    {
+        var tags = Enumerable.Range(0, 65).Select(index => $"route:{index}").ToArray();
+        var batches = MainWindow.SplitRouteProbeTags(tags);
+
+        Assert.Equal(new[] { 32, 32, 1 }, batches.Select(batch => batch.Length));
+        Assert.Equal(tags, batches.SelectMany(batch => batch));
+    }
+
     [Theory]
     [InlineData(-1, -1)]
     [InlineData(0, -1)]
@@ -1130,6 +1161,54 @@ public sealed class HomeWindowTests
             Dispatcher.UIThread.RunJobs();
             await task.WaitAsync(TimeSpan.FromSeconds(3));
             Assert.False(overlay.IsVisible);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Route_rows_display_cached_latency_and_speed_measurements()
+    {
+        var fixture = Fixture(tab: "routes", signedIn: true) with
+        {
+            ProbeResult = new WindowsRouteProbeResult("qa:nl-vless", 48, 12_500_000, null, "complete"),
+        };
+        var window = new MainWindow(fixture) { Width = 900, Height = 830 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var route = Descendants(Required<Grid>(window, "PageHost")).OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "RouteOption-nl-vless");
+            var text = Descendants(route).OfType<TextBlock>().Select(block => block.Text).ToArray();
+            Assert.Contains("48 мс", text);
+            Assert.Contains("100 Мбит/с", text);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Home_measurement_updates_the_visible_route_row()
+    {
+        var window = new MainWindow(Fixture(tab: "routes", signedIn: true)) { Width = 900, Height = 830 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var configuration = (string)typeof(MainWindow)
+                .GetMethod("RouteMetricConfiguration", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window, null)!;
+            typeof(MainWindow).GetMethod("StoreRouteMetric", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window,
+                [new WindowsRouteMetricKey("qa:nl-vless", configuration),
+                    new WindowsRouteProbeResult("qa:nl-vless", 48, 12_500_000, null, "complete"), 1L]);
+            Dispatcher.UIThread.RunJobs();
+
+            var route = Descendants(Required<Grid>(window, "PageHost")).OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "RouteOption-nl-vless");
+            var text = Descendants(route).OfType<TextBlock>().Select(block => block.Text).ToArray();
+            Assert.Contains("48 мс", text);
+            Assert.Contains("100 Мбит/с", text);
         }
         finally { window.Close(); }
     }

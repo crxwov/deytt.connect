@@ -52,7 +52,7 @@ public sealed class EngineControllerProbeTests
     }
 
     [Fact]
-    public async Task ProbeRejectedWhileConnectedDoesNotStopTheExistingTunnelProcess()
+    public async Task InvalidProbeWhileConnectedReachesValidationWithoutStoppingTunnel()
     {
         if (!OperatingSystem.IsWindows())
             return;
@@ -75,6 +75,7 @@ public sealed class EngineControllerProbeTests
                 new Dictionary<string, string>(StringComparer.Ordinal), "HEAD", "", CancellationToken.None);
 
             Assert.Equal("probe_error", result.State);
+            Assert.DoesNotContain("отключите VPN", result.Detail);
             Assert.Equal("connected", controller.Snapshot.State);
             Assert.False(process.HasExited);
         }

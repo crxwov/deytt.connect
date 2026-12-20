@@ -8,6 +8,7 @@ object SplitTunnelProfile {
     const val AWG_OUTBOUND = "deytt-awg"
     const val OPENFLUX_OUTBOUND = "deytt-openflux"
     private const val GOOGLE_OUTBOUND = "route:DE"
+    private const val DEYTT_DOMAIN = "deytt.space"
     private val googleDomains = listOf(
         "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com", "ggpht.com",
         "google.dev", "googletagmanager.com", "google-analytics.com", "g.co", "goo.gle",
@@ -24,22 +25,29 @@ object SplitTunnelProfile {
         providerDisallowed: Collection<String>,
         selectedPackages: Collection<String>,
         mode: String,
+        ownPackage: String = BuildConfig.APPLICATION_ID,
     ): AndroidAppFilter {
         val allowed = providerAllowed.map(String::trim).filter(String::isNotEmpty).toSet()
         val disallowed = providerDisallowed.map(String::trim).filter(String::isNotEmpty).toSet()
         val selected = selectedPackages.map(String::trim).filter(String::isNotEmpty).toSet()
+        val own = ownPackage.trim().takeIf(String::isNotEmpty)?.let(::setOf).orEmpty()
         val vpnOnly = mode == UserSplitTunnelStore.MODE_VPN_ONLY
 
-        return when {
-            vpnOnly && selected.isNotEmpty() -> AndroidAppFilter((allowed - disallowed) + selected, emptySet())
-            allowed.isNotEmpty() -> AndroidAppFilter(allowed - disallowed - if (vpnOnly) emptySet() else selected, emptySet())
-            else -> AndroidAppFilter(null, disallowed + if (vpnOnly) emptySet() else selected)
+        val included = when {
+            vpnOnly && selected.isNotEmpty() -> (allowed - disallowed) + selected
+            allowed.isNotEmpty() -> allowed - disallowed - if (vpnOnly) emptySet() else selected
+            else -> null
         }
+        return if (included != null) AndroidAppFilter(included + own, emptySet())
+        else AndroidAppFilter(null, (disallowed + if (vpnOnly) emptySet() else selected) - own)
     }
 
     fun bypassSites(config: String): List<String> {
         val rules = JSONObject(apply(config)).getJSONObject("dns").getJSONArray("rules")
-        val suffixes = rules.getJSONObject(0).getJSONArray("domain_suffix")
+        val bypassRule = (0 until rules.length()).asSequence()
+            .mapNotNull(rules::optJSONObject)
+            .firstOrNull { it.optString("server") == "local-dns" }
+        val suffixes = bypassRule?.optJSONArray("domain_suffix") ?: JSONArray()
         val activeSuffixes = (0 until suffixes.length()).map { "*.${suffixes.getString(it)}" }.toSet()
         return listOf("*.ru", "*.su", "*.рф", "*.xn--p1ai").filter { it in activeSuffixes }
     }
@@ -51,6 +59,7 @@ object SplitTunnelProfile {
         mode: String = UserSplitTunnelStore.MODE_BYPASS,
         proxyOutbound: String? = null,
         geoRuleSets: LocalGeoRuleSets? = null,
+        ownPackage: String? = BuildConfig.APPLICATION_ID,
     ): String {
         val root = JSONObject(config)
         val route = root.getJSONObject("route")
@@ -62,8 +71,8 @@ object SplitTunnelProfile {
             (hasGermanyRoute(root) || proxyOutbound == null)
         if (googleViaGermany) germanyRouteOutbounds(root)
         // These are the additional explicit rules in the provider's Happ profile.
-        val suffixes = linkedSetOf("ru", "su", "рф", "xn--p1ai", "yccdn.ru", "deytt.space")
-        val exact = linkedSetOf("cp.cloudflare.com", "front.deytt.space")
+        val suffixes = linkedSetOf("ru", "su", "рф", "xn--p1ai", "yccdn.ru")
+        val exact = linkedSetOf("cp.cloudflare.com")
         for (index in 0 until rules.length()) {
             val rule = rules.getJSONObject(index)
             if (rule.optString("outbound") != "direct") continue
@@ -71,10 +80,16 @@ object SplitTunnelProfile {
             // rule constrained by an IP, port, application, or other condition.
             if (rule.keys().asSequence().any { it !in domainKeys + listOf("outbound", "action") }) continue
             rule.optJSONArray("domain_suffix")?.let { values ->
-                for (i in 0 until values.length()) suffixes += values.getString(i).removePrefix(".")
+                for (i in 0 until values.length()) {
+                    val domain = values.getString(i).removePrefix(".")
+                    if (!isDeyttDomain(domain)) suffixes += domain
+                }
             }
             rule.optJSONArray("domain")?.let { values ->
-                for (i in 0 until values.length()) exact += values.getString(i)
+                for (i in 0 until values.length()) {
+                    val domain = values.getString(i)
+                    if (!isDeyttDomain(domain)) exact += domain
+                }
             }
         }
         val customSuffixes = linkedSetOf<String>()
@@ -93,15 +108,14 @@ object SplitTunnelProfile {
             rule != null && rule.optInt("ip_version") == 6 && rule.optString("action") == "reject"
         }
         val added = JSONArray()
+        if (selectedOutbound.isNotBlank() && selectedOutbound != "direct") {
+            ownPackage?.trim()?.takeIf(String::isNotEmpty)?.let { packageName ->
+                added.put(JSONObject().put("package_name", JSONArray().put(packageName)).put("outbound", selectedOutbound))
+            }
+            added.put(JSONObject().put("domain_suffix", JSONArray().put(DEYTT_DOMAIN)).put("outbound", selectedOutbound))
+        }
         if (googleViaGermany) {
             added.put(JSONObject().put("domain_suffix", JSONArray(googleDomains)).put("outbound", GOOGLE_OUTBOUND))
-        }
-        if (!vpnOnly && selectedOutbound.isNotBlank() && selectedOutbound != "direct") {
-            added.put(
-                JSONObject()
-                    .put("domain", JSONArray().put("deytt.space"))
-                    .put("outbound", selectedOutbound),
-            )
         }
         added
             .put(JSONObject().put("domain_suffix", JSONArray(suffixes)).put("outbound", "direct"))
@@ -178,7 +192,18 @@ object SplitTunnelProfile {
             servers.put(JSONObject().put("type", "local").put("tag", "local-dns"))
         }
         dns.put("strategy", "ipv4_only")
+        val selectedDnsServer = dns.optString("final").takeIf { it.isNotBlank() && it != "local-dns" } ?: "remote-dns"
+        if (selectedOutbound.isNotBlank() && selectedOutbound != "direct") {
+            for (i in 0 until servers.length()) {
+                val server = servers.getJSONObject(i)
+                if (server.optString("tag") == selectedDnsServer) server.put("detour", selectedOutbound)
+            }
+        }
         val dnsRules = JSONArray()
+        ownPackage?.trim()?.takeIf(String::isNotEmpty)?.let { packageName ->
+            dnsRules.put(JSONObject().put("package_name", JSONArray().put(packageName)).put("action", "route").put("server", selectedDnsServer))
+        }
+        dnsRules.put(JSONObject().put("domain_suffix", JSONArray(listOf(DEYTT_DOMAIN, "github.com", "githubusercontent.com", "photon.komoot.io", "ipinfo.io", "api.ipify.org"))).put("action", "route").put("server", selectedDnsServer))
             .put(JSONObject().put("domain_suffix", JSONArray(suffixes)).put("action", "route").put("server", "local-dns"))
             .put(JSONObject().put("domain", JSONArray(exact)).put("action", "route").put("server", "local-dns"))
         if (geoRuleSets != null && !vpnOnly) {
@@ -213,8 +238,9 @@ object SplitTunnelProfile {
         customPackages: Collection<String> = emptyList(),
         mode: String = UserSplitTunnelStore.MODE_BYPASS,
         geoRuleSets: LocalGeoRuleSets? = null,
+        ownPackage: String? = BuildConfig.APPLICATION_ID,
     ): String {
-        return forLocalProxy(config, port, username, password, AWG_OUTBOUND, customDomains, customPackages, mode, geoRuleSets)
+        return forLocalProxy(config, port, username, password, AWG_OUTBOUND, customDomains, customPackages, mode, geoRuleSets, ownPackage)
     }
 
     fun forOpenFlux(
@@ -226,8 +252,9 @@ object SplitTunnelProfile {
         customPackages: Collection<String> = emptyList(),
         mode: String = UserSplitTunnelStore.MODE_BYPASS,
         geoRuleSets: LocalGeoRuleSets? = null,
+        ownPackage: String? = BuildConfig.APPLICATION_ID,
     ): String {
-        val root = JSONObject(forLocalProxy(config, port, username, password, OPENFLUX_OUTBOUND, customDomains, customPackages, mode, geoRuleSets))
+        val root = JSONObject(forLocalProxy(config, port, username, password, OPENFLUX_OUTBOUND, customDomains, customPackages, mode, geoRuleSets, ownPackage))
         val route = root.getJSONObject("route")
         val original = route.getJSONArray("rules")
         // The carrier exit supports IPv4 TCP. Capture IPv6 in the same TUN and
@@ -259,7 +286,15 @@ object SplitTunnelProfile {
         val dnsRules = dns.getJSONArray("rules")
         for (i in 0 until dnsRules.length()) {
             val rule = dnsRules.getJSONObject(i)
-            if (rule.optString("server") == "local-dns") bypassRules.put(rule)
+            val ownAppRule = ownPackage?.trim()?.takeIf(String::isNotEmpty)?.let { packageName ->
+                rule.optJSONArray("package_name")?.let { packages ->
+                    (0 until packages.length()).any { packages.optString(it) == packageName }
+                } == true
+            } == true
+            val ownDomainRule = rule.optJSONArray("domain_suffix")?.let { domains ->
+                (0 until domains.length()).any { domains.optString(it).equals(DEYTT_DOMAIN, ignoreCase = true) }
+            } == true
+            if (rule.optString("server") == "local-dns" || ownAppRule || ownDomainRule) bypassRules.put(rule)
         }
         dns.put("rules", bypassRules)
         dns.put("servers", JSONArray()
@@ -283,9 +318,10 @@ object SplitTunnelProfile {
         customPackages: Collection<String> = emptyList(),
         mode: String,
         geoRuleSets: LocalGeoRuleSets? = null,
+        ownPackage: String? = BuildConfig.APPLICATION_ID,
     ): String {
         require(port in 1..65535 && username.isNotBlank() && password.isNotBlank())
-        val root = JSONObject(apply(config, customDomains, customPackages, mode, outbound, geoRuleSets))
+        val root = JSONObject(apply(config, customDomains, customPackages, mode, outbound, geoRuleSets, ownPackage))
         val routeRules = root.getJSONObject("route").getJSONArray("rules")
         val googleOutbounds = if ((0 until routeRules.length()).any {
                 routeRules.optJSONObject(it)?.optString("outbound") == GOOGLE_OUTBOUND
@@ -331,6 +367,11 @@ object SplitTunnelProfile {
                 )
             }
         }
+    }
+
+    private fun isDeyttDomain(value: String): Boolean {
+        val domain = value.trim().lowercase(java.util.Locale.ROOT).removePrefix(".")
+        return domain == DEYTT_DOMAIN || domain.endsWith(".$DEYTT_DOMAIN")
     }
 
     private fun isRussianRoute(tag: String): Boolean =

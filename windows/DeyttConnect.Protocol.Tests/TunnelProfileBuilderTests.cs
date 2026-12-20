@@ -9,6 +9,32 @@ public sealed class TunnelProfileBuilderTests
     private const string AutoTag = "🌍 автоподбор";
 
     [Theory]
+    [InlineData("vpn_only")]
+    [InlineData("bypass")]
+    public void ClientAndDnsPrecedeUserExceptions(string mode)
+    {
+        const string tag = "route:DE:VLESS";
+        const string client = "DeyttConnect.Windows.exe";
+        var source = JsonNode.Parse(Profile(tag))!;
+        source["dns"]!["servers"] = JsonNode.Parse("""
+            [{"type":"local","tag":"local-dns"},{"type":"https","tag":"remote-dns"}]
+            """);
+        var profile = JsonNode.Parse(TunnelProfileBuilder.Build(source.ToJsonString(), tag,
+            customBypassDomains: ["deytt.space"], customBypassProcesses: [client], splitTunnelMode: mode))!;
+        var process = profile["route"]!["rules"]!.AsArray().OfType<JsonObject>()
+            .First(rule => rule.ContainsKey("process_name"));
+        Assert.Equal(tag, process["outbound"]!.GetValue<string>());
+        Assert.Contains(process["process_name"]!.AsArray(), item => item!.GetValue<string>() == client);
+        var dns = profile["dns"]!;
+        Assert.Equal(tag, dns["servers"]![1]!["detour"]!.GetValue<string>());
+        Assert.Null(dns["servers"]![0]!["detour"]);
+        Assert.Equal("remote-dns", dns["rules"]![0]!["server"]!.GetValue<string>());
+        Assert.Equal(client, dns["rules"]![0]!["process_name"]![0]!.GetValue<string>());
+        Assert.Equal("remote-dns", dns["rules"]![1]!["server"]!.GetValue<string>());
+        Assert.Contains(dns["rules"]![1]!["domain_suffix"]!.AsArray(), item => item!.GetValue<string>() == "deytt.space");
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AnyTlsCanBeSelectedManuallyOrThroughEuropeanAutoRoute(bool automatic)
@@ -405,10 +431,13 @@ public sealed class TunnelProfileBuilderTests
                   {"type":"https","tag":"unused-google-dns","server":"127.0.0.1","server_port":9},
                   {"type":"local","tag":"local-dns"}
                 ],
-                "rules":[{"domain_suffix":["ru"],"action":"route","server":"local-dns"}],
+                "rules":[{"domain_suffix":["ru"],"action":"route","server":"local-dns"},
+                         {"rule_set":["geosite-ru"],"server":"local-dns"}],
                 "final":"remote-dns"
               },
               "route": {
+                "rule_set":[{"type":"remote","tag":"geosite-ru","format":"binary",
+                             "url":"https://example.invalid/geo.srs","download_detour":"direct"}],
                 "rules":[{"domain_suffix":["example.invalid"],"outbound":"direct"}],
                 "final":"🇪🇺 автоподбор",
                 "default_domain_resolver":"local-dns"
@@ -424,7 +453,14 @@ public sealed class TunnelProfileBuilderTests
                     .Replace("192.0.2.1:51820", "127.0.0.1:9")),
         };
 
-        var runtime = JsonNode.Parse(TunnelProfileBuilder.BuildProbeProfile(profile, probes))!;
+        var runtime = JsonNode.Parse(TunnelProfileBuilder.BuildProbeProfile(profile, probes, "Ethernet"))!;
+        Assert.Equal("Ethernet", runtime["route"]!["default_interface"]!.GetValue<string>());
+        Assert.Null(runtime["route"]!["rule_set"]);
+        Assert.DoesNotContain(runtime["dns"]!["rules"]!.AsArray(), rule => rule!["rule_set"] is not null);
+        Assert.Contains(runtime["dns"]!["rules"]!.AsArray(), rule => rule!["domain_suffix"] is not null);
+        Assert.False(runtime["route"]!["auto_detect_interface"]!.GetValue<bool>());
+        Assert.All(runtime["inbounds"]!.AsArray(), inbound =>
+            Assert.NotEqual("tun", inbound!["type"]!.GetValue<string>()));
 
         var outboundTags = runtime["outbounds"]!.AsArray()
             .Select(node => node!["tag"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
@@ -532,7 +568,7 @@ public sealed class TunnelProfileBuilderTests
         Assert.True(runtime["route"]!["find_process"]!.GetValue<bool>());
         var rules = runtime["route"]!["rules"]!.AsArray();
 
-        var processRule = rules.OfType<JsonObject>().FirstOrDefault(r => r.ContainsKey("process_name"));
+        var processRule = rules.OfType<JsonObject>().FirstOrDefault(r => r["process_name"] is JsonArray names && names.Any(n => n!.GetValue<string>() == "game.exe"));
         Assert.NotNull(processRule);
         Assert.Equal("direct", processRule["outbound"]!.GetValue<string>());
         var procNames = processRule["process_name"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
@@ -596,7 +632,7 @@ public sealed class TunnelProfileBuilderTests
         var rules = runtime["route"]!["rules"]!.AsArray();
 
         // Process rule should route to VPN (route:NL:VLESS)
-        var processRule = rules.OfType<JsonObject>().FirstOrDefault(r => r.ContainsKey("process_name"));
+        var processRule = rules.OfType<JsonObject>().FirstOrDefault(r => r["process_name"] is JsonArray names && names.Any(n => n!.GetValue<string>() == "game.exe"));
         Assert.NotNull(processRule);
         Assert.Equal("route:NL:VLESS", processRule["outbound"]!.GetValue<string>());
         var procNames = processRule["process_name"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
@@ -737,7 +773,7 @@ public sealed class TunnelProfileBuilderTests
             var routeRules = bypass["route"]!["rules"]!.AsArray().OfType<JsonObject>().ToArray();
             var apexIndex = Array.FindIndex(routeRules, r =>
                 r["outbound"]?.GetValue<string>() == "route:NL:VLESS" &&
-                r["domain"] is JsonArray d &&
+                r["domain_suffix"] is JsonArray d &&
                 d.Select(n => n!.GetValue<string>()).SequenceEqual(["deytt.space"]));
             var geoRuleIndex = Array.FindIndex(routeRules, r =>
                 r["outbound"]?.GetValue<string>() == "direct" &&
