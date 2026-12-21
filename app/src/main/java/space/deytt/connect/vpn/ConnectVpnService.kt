@@ -1861,7 +1861,8 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         if (routeProbeOnly) cancelRouteProbe()
         else {
             VpnRecoveryReceiver.disable(this)
-            if (!executor.isShutdown) executor.execute { stopTunnel() }
+            SubscriptionRefreshWorker.cancel(this)
+            if (!executor.isShutdown) executor.execute { stopTunnel(); stopSelf() }
         }
         super.onRevoke()
     }

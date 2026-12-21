@@ -63,5 +63,9 @@ internal class SubscriptionRefreshWorker(
                 request,
             )
         }
+
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
+        }
     }
 }

@@ -47,6 +47,7 @@ class VpnRecoveryReceiver : BroadcastReceiver() {
         if (!enabled(context)) return
         if (VpnService.prepare(context) != null) {
             disable(context)
+            SubscriptionRefreshWorker.cancel(context)
             return
         }
         schedule(context)
