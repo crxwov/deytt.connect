@@ -24,6 +24,7 @@ class ByeDpiBackend private constructor(
     private val closed: AtomicBoolean,
 ) : Closeable {
     fun isAlive(): Boolean = alive(process)
+    fun awaitExit(): Int = process.waitFor()
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return

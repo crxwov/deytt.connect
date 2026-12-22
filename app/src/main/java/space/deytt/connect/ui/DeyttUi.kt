@@ -1032,7 +1032,7 @@ private class NetworkAtmosphereDrawable(
         override fun run() {
             if (motionEnabled) {
                 invalidateSelf()
-                scheduleSelf(this, SystemClock.uptimeMillis() + 32L)
+                scheduleSelf(this, SystemClock.uptimeMillis() + 25L)
             }
         }
     }
@@ -1042,7 +1042,7 @@ private class NetworkAtmosphereDrawable(
         val shouldRun = allowMotion && enabled && systemAllowsMotion
         if (motionEnabled == shouldRun) return
         motionEnabled = shouldRun
-        if (shouldRun) scheduleSelf(tick, SystemClock.uptimeMillis() + 32L) else unscheduleSelf(tick)
+        if (shouldRun) scheduleSelf(tick, SystemClock.uptimeMillis() + 25L) else unscheduleSelf(tick)
         invalidateSelf()
     }
 

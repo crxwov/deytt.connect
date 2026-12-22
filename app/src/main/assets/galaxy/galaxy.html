@@ -305,7 +305,7 @@
   }
 
   function render(now) {
-    if (!last || now - last >= 32) {
+    if (!last || now - last >= 25) {
       draw(last ? Math.min((now - last) / 1000, .08) : 0);
       last = now;
     }

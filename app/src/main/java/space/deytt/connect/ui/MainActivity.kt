@@ -211,7 +211,7 @@ class MainActivity : Activity() {
         homeMetricsCoordinator.scheduleHomeMeasurements()
         homeMetricsCoordinator.updateMapTraffic()
         if (::pager.isInitialized) updatePrimaryPageMotion()
-        if (::globe.isInitialized) globe.onResume()
+        if (::globe.isInitialized) { globe.resumeTimers(); globe.onResume() }
     }
 
     override fun onStop() {
@@ -221,7 +221,7 @@ class MainActivity : Activity() {
                 .apply()
         }
         if (::daytiMascot.isInitialized) daytiMascot.hide()
-        if (::globe.isInitialized) globe.onPause()
+        if (::globe.isInitialized) { globe.onPause(); globe.pauseTimers() }
         homeMetricsCoordinator.homeSpeedForeground = false; homeMetricExplanationSheet.dismiss(); mapRoutePickerSheet.dismiss()
         homeMetricsCoordinator.stopTrafficAccounting(); homeMetricsCoordinator.setMapTrafficActive(false)
         homeMetricsCoordinator.cancelHomeRouteDownload(); tunnelConnectionCoordinator.homeConnectQueued = false

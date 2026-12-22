@@ -89,37 +89,6 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
             }
         }
         background = DeyttUi.starfieldBackground(context)
-        val galaxyView = object : WebView(context) {
-            override fun onTouchEvent(event: MotionEvent): Boolean = false
-        }.apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            isVerticalScrollBarEnabled = false
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isFocusable = false
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            settings.apply {
-                javaScriptEnabled = true
-                allowFileAccess = false
-                allowContentAccess = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            }
-            webViewClient = object : WebViewClient() {
-                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                    galaxy = null
-                    removeView(view)
-                    view.destroy()
-                    return true
-                }
-
-                override fun onPageFinished(view: WebView, url: String) {
-                    applyGalaxyMotion()
-                }
-            }
-        }
-        galaxy = galaxyView
-        addView(galaxyView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        galaxyView.loadUrl("file:///android_asset/galaxy/galaxy.html")
 
         val paddingH = dp(20)
         val paddingV = dp(20)
@@ -260,10 +229,52 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
         applyGalaxyMotion()
     }
 
+    private fun ensureGalaxyView(): WebView {
+        galaxy?.let { return it }
+        val galaxyView = object : WebView(context) {
+            override fun onTouchEvent(event: MotionEvent): Boolean = false
+        }.apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            settings.apply {
+                javaScriptEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            }
+            webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    galaxy = null
+                    removeView(view)
+                    view.destroy()
+                    return true
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    applyGalaxyMotion()
+                }
+            }
+        }
+        galaxy = galaxyView
+        addView(galaxyView, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        galaxyView.loadUrl("file:///android_asset/galaxy/galaxy.html")
+        return galaxyView
+    }
+
     private fun applyGalaxyMotion() {
         val active = galaxyMotion && windowVisibility == View.VISIBLE && isAttachedToWindow
-        if (active) galaxy?.onResume() else galaxy?.onPause()
-        galaxy?.evaluateJavascript("window.deyttSetGalaxyMotion && window.deyttSetGalaxyMotion($active)", null)
+        if (active) {
+            val view = ensureGalaxyView()
+            view.onResume()
+            view.evaluateJavascript("window.deyttSetGalaxyMotion && window.deyttSetGalaxyMotion(true)", null)
+        } else {
+            galaxy?.onPause()
+            galaxy?.evaluateJavascript("window.deyttSetGalaxyMotion && window.deyttSetGalaxyMotion(false)", null)
+        }
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {

@@ -272,6 +272,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         if (enabled) {
             scheduleRoam()
         } else {
+            stopSleeping()
             stopPhysics()
             impactAnim?.cancel()
             handler.removeCallbacksAndMessages(null)
@@ -327,6 +328,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         }
         dragActive = false
         pendingMeasure = false
+        stopSleeping()
         stopPhysics()
         handler.removeCallbacksAndMessages(null)
         impactAnim?.cancel()
@@ -384,6 +386,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         val parentView = parent as? ViewGroup ?: return
         if (parentView.width <= 0 || parentView.height <= 0) return
 
+        stopSleeping()
         stopPhysics()
         collectSurfaces(parentView)
 
@@ -471,6 +474,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parentView.requestDisallowInterceptTouchEvent(true)
+                stopSleeping()
                 stopPhysics()
                 dragActive = true
                 dragMoved = false
@@ -547,6 +551,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
     }
 
     private fun onTap(parentView: ViewGroup) {
+        stopSleeping()
         stopPhysics()
         val now = System.currentTimeMillis()
         tapCount = if (now - lastTapMs < 1500L) tapCount + 1 else 1
@@ -640,6 +645,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
             spriteView.rotation = 0f
             applyPosition()
             if (hitWall) {
+                stopSleeping()
                 stopPhysics()
                 scheduleRoam()
             }
@@ -684,6 +690,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
     }
 
     private fun onLanding(surface: Surface, impactSpeed: Float) {
+        stopSleeping()
         stopPhysics()
         applyPosition()
         playLandingImpact(impactSpeed)
@@ -697,6 +704,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
     }
 
     private fun startSleep() {
+        stopSleeping()
         stopPhysics()
         impactAnim?.cancel()
         spriteView.scaleX = 1f; spriteView.scaleY = 1f

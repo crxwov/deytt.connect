@@ -96,4 +96,27 @@ class CdnLteProfileTest {
         val withLte = CdnLteProfile.attach(profile(), metadata("/assets/abc/stream/"))
         assertTrue(runCatching { CdnLteProfile.attach(withLte, metadata("/assets/abc/stream/")) }.isFailure)
     }
+
+    @Test fun reusesResolvedIpsAndBypassesFallbackDns() {
+        val base = JSONObject(CdnLteProfile.attach(profile(), metadata("/assets/abc/stream/")))
+            .put("route", JSONObject().put("rules", JSONArray()))
+            .put("dns", JSONObject().put("rules", JSONArray()))
+            .toString()
+        val resolved = listOf("203.0.113.10")
+        val xray = JSONObject(CdnLteProfile.buildXrayConfig(base, 10808, resolved))
+        val xrayAddress = xray.getJSONArray("outbounds").getJSONObject(0)
+            .getJSONObject("settings").getJSONArray("vnext").getJSONObject(0).getString("address")
+        assertTrue(xrayAddress == "203.0.113.10")
+        val singbox = JSONObject(CdnLteProfile.useSocksPort(base, 10808, resolved))
+        val rules = singbox.getJSONObject("route").getJSONArray("rules")
+        val directCidrs = (0 until rules.length())
+            .mapNotNull(rules::optJSONObject)
+            .firstOrNull { it.has("ip_cidr") }
+            ?.getJSONArray("ip_cidr")
+            ?.let { arr -> (0 until arr.length()).map(arr::getString).toSet() }
+            .orEmpty()
+        assertTrue("203.0.113.10/32" in directCidrs)
+        assertTrue("77.88.8.8/32" in directCidrs)
+        assertTrue("8.8.8.8/32" in directCidrs)
+    }
 }

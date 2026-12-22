@@ -102,7 +102,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         private const val HEALTH_INTERVAL_SECONDS = 180L
         private const val HEALTH_RECHECK_SECONDS = 10L
         private const val HEALTH_FAILURE_THRESHOLD = 3
-        private const val HEALTH_MAX_RETRY_SECONDS = 60L
+        private const val HEALTH_MAX_RETRY_SECONDS = 300L
         private const val AUTO_ROUTE_SNAPSHOT_RETRIES = 5
         private const val NETWORK_CHANGE_SETTLE_SECONDS = 2L
         const val STATE_PREFS = "vpn_state"
@@ -305,8 +305,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         }
         if (intent?.action == ACTION_RECOVER && !VpnRecoveryReceiver.enabled(this)) {
             if (!started) {
-                runCatching { startForegroundCompat("Отключение…") }
-                runCatching { stopForegroundCompat() }
+                val enteredForeground = runCatching { startForegroundCompat("Отключение…") }
+                    .onFailure { Log.w(TAG, "Unable to enter foreground while stopping recovery", it) }
+                    .isSuccess
+                if (enteredForeground) runCatching { stopForegroundCompat() }
                 stopSelf(startId)
             }
             return if (runtimeRunning) START_STICKY else START_NOT_STICKY
@@ -314,6 +316,13 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         if (!started) {
             val localMeasure = intent?.getBooleanExtra("local_measure", false) == true
             val recovering = intent?.action == ACTION_RECOVER || (intent == null && VpnRecoveryReceiver.enabled(this))
+            if (recovering && !VpnRecoveryReceiver.recordAttempt(this)) {
+                val enteredForeground = runCatching { startForegroundCompat("Восстановление остановлено") }.isSuccess
+                if (enteredForeground) runCatching { stopForegroundCompat() }
+                publishStatus(VpnPhase.ERROR, "Ошибка запуска соединения", "Автовосстановление остановлено после нескольких сбоев")
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
             started = true
             runtimeRunning = true
             acquireWakeLock()
@@ -321,7 +330,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             try {
                 startForegroundCompat("Запуск deytt./connect")
                 publishStatus(VpnPhase.STARTING, "Запускаем соединение…")
-                if (localMeasure) LocalStrategyProbe.prepare() else VpnRecoveryReceiver.enable(this)
+                if (localMeasure) LocalStrategyProbe.prepare() else if (!recovering) VpnRecoveryReceiver.enable(this)
                 executor.execute {
                     if (localMeasure) {
                         runCatching { measureLocalStrategies(operationId) }
@@ -379,10 +388,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                     val operationId = operation.get()
                     if (runtimeRunning && !executor.isShutdown) runCatching {
                         executor.execute {
-                            if (operation.get() != operationId || !runtimeRunning || healthSession == null) return@execute
+                            if (operation.get() != operationId || !runtimeRunning || (healthSession == null && monitoredRoute == null)) return@execute
                             val stale = lastHealthSuccessAt == 0L ||
                                 android.os.SystemClock.elapsedRealtime() - lastHealthSuccessAt >= HEALTH_INTERVAL_SECONDS * 1_000L
-                            if (stale || VpnStateStore(this@ConnectVpnService).read().phase == VpnPhase.CHECKING) {
+                            if (healthSession == null || stale || VpnStateStore(this@ConnectVpnService).read().phase == VpnPhase.CHECKING) {
                                 monitoredRoute?.let { scheduleHealthCheck(operationId, it, NETWORK_CHANGE_SETTLE_SECONDS) }
                             } else if (healthCheck == null) {
                                 val remainingMs = (HEALTH_INTERVAL_SECONDS * 1_000L -
@@ -873,7 +882,18 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, service: IBinder) = Unit
 
-            override fun onServiceDisconnected(name: ComponentName) = Unit
+            override fun onServiceDisconnected(name: ComponentName) {
+                val self = this
+                if (operation.get() != operationId || !runtimeRunning || executor.isShutdown) return
+                Log.w(TAG, "Xray service disconnected; scheduling recovery check")
+                runCatching {
+                    executor.execute {
+                        if (operation.get() == operationId && runtimeRunning && xrayConnection === self) {
+                            monitoredRoute?.let { scheduleHealthCheck(operationId, it, NETWORK_CHANGE_SETTLE_SECONDS) }
+                        }
+                    }
+                }
+            }
 
             override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
         }
@@ -940,13 +960,14 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 CdnLteXrayController.start(this, xrayRoutes.xray)
                 ensureCurrent(operationId)
             }
-            val cdnLteSocksPort = if (selected.configTag == CdnLteProfile.ROUTE_TAG) {
+            val cdnLteConfig = if (selected.configTag == CdnLteProfile.ROUTE_TAG) {
                 val port = CdnLteProfile.allocateSocksPort()
+                val resolvedIps = CdnLteProfile.resolveIps(config)
                 ensureCurrent(operationId)
                 bindXrayToTunnel(operationId)
-                CdnLteXrayController.start(this, CdnLteProfile.buildXrayConfig(config, port))
+                CdnLteXrayController.start(this, CdnLteProfile.buildXrayConfig(config, port, resolvedIps))
                 ensureCurrent(operationId)
-                port
+                port to resolvedIps
             } else null
             if (openFluxProfile != null) {
                 ensureCurrent(operationId)
@@ -994,8 +1015,8 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                         RouteCatalog.autoTag(source).ifBlank { selected.configTag }
                     } else selected.configTag
                     val selectedConfig = if (selectedTag.isNotBlank()) ProfileRoutes.select(source, selectedTag) else source
-                    val routedConfig = cdnLteSocksPort?.let {
-                        CdnLteProfile.useSocksPort(selectedConfig, it)
+                    val routedConfig = cdnLteConfig?.let { (port, resolvedIps) ->
+                        CdnLteProfile.useSocksPort(selectedConfig, port, resolvedIps)
                     } ?: selectedConfig
                     SplitTunnelProfile.apply(routedConfig, customDomains, customPackages, splitMode, geoRuleSets = geoRuleSets)
                 }
@@ -1026,6 +1047,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 }
                 updateNotification(formatConnectedNotificationText())
                 publishStatus(VpnPhase.CONNECTED, "Подключено")
+                VpnRecoveryReceiver.resetAttempts(this)
                 releaseWakeLock()
                 if (openFluxProfile != null) {
                     openFluxMonitor = openFluxExecutor.submit {
@@ -1108,6 +1130,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             }
             if (healthResult.isSuccess) {
                 healthFailures = 0
+                healthRetrySeconds = HEALTH_RECHECK_SECONDS
                 lastHealthSuccessAt = android.os.SystemClock.elapsedRealtime()
                 if (VpnStateStore(this).read().phase == VpnPhase.CHECKING) {
                     updateNotification(formatConnectedNotificationText())
@@ -1132,6 +1155,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             }
         }
 
+        if (!power.isInteractive || power.isDeviceIdleMode) {
+            healthFailures = 0
+            return
+        }
         reportRecovery("Восстанавливаем соединение…")
         Log.i(TAG, "Recovering VPN tunnel")
         try {
@@ -1140,11 +1167,16 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             ensureCurrent(operationId)
             startTunnel(operationId, recoveryRoute = selected)
             if (operation.get() == operationId) Log.i(TAG, "VPN tunnel recovered")
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
+            if (error is InterruptedException || error is OutOfMemoryError) throw error
             if (operation.get() != operationId) return
             Log.w(TAG, "VPN reconnect failed: ${safeNetworkFailure(error)}")
             healthSession = null
-            scheduleHealthCheck(operationId, selected, healthRetrySeconds)
+            monitoredRoute = selected
+            registerPowerStateReceiver()
+            if (power.isInteractive && !power.isDeviceIdleMode) {
+                scheduleHealthCheck(operationId, selected, healthRetrySeconds)
+            }
             healthRetrySeconds = (healthRetrySeconds * 2).coerceAtMost(HEALTH_MAX_RETRY_SECONDS)
         }
     }
@@ -1192,6 +1224,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 activeRuntimeConfig = config
                 publishStatus(VpnPhase.CONNECTED, "byedpi · без смены ip")
                 updateNotification("byedpi · локальный обход dpi · без смены ip")
+                VpnRecoveryReceiver.resetAttempts(this)
                 releaseWakeLock()
             } catch (error: Throwable) {
                 backend.close()
@@ -1200,12 +1233,13 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             }
         }
         openFluxMonitor = openFluxExecutor.submit {
-            while (operation.get() == operationId && runtimeRunning) {
-                if (!backend.isAlive()) {
-                    synchronized(this) { if (operation.get() == operationId) fail("движок byedpi остановился") }
-                    break
+            try {
+                backend.awaitExit()
+                synchronized(this) {
+                    if (operation.get() == operationId && runtimeRunning) fail("движок byedpi остановился")
                 }
-                Thread.sleep(5_000)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
             }
         }
     }

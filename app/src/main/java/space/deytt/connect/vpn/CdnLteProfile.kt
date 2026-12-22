@@ -58,14 +58,22 @@ internal object CdnLteProfile {
         it.localPort
     }
 
-    fun buildXrayConfig(profile: String, socksPort: Int): String {
-        require(socksPort in 1..65535)
+    fun resolveIps(profile: String): List<String> {
         val outbound = readOutbound(profile)
         val server = outbound.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
         val host = server.optString("address").ifBlank { HOST }
-        val resolvedIp = runCatching {
-            java.net.InetAddress.getByName(host).hostAddress
-        }.getOrNull() ?: "188.72.103.4"
+        return runCatching {
+            java.net.InetAddress.getAllByName(host)
+                .mapNotNull { it.hostAddress?.takeIf(String::isNotBlank) }
+                .distinct()
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: listOf("188.72.103.4")
+    }
+
+    fun buildXrayConfig(profile: String, socksPort: Int, resolvedIps: List<String>? = null): String {
+        require(socksPort in 1..65535)
+        val outbound = readOutbound(profile)
+        val server = outbound.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
+        val resolvedIp = (resolvedIps ?: resolveIps(profile)).firstOrNull() ?: "188.72.103.4"
         server.put("address", resolvedIp)
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
@@ -84,7 +92,7 @@ internal object CdnLteProfile {
             .toString()
     }
 
-    fun useSocksPort(profile: String, socksPort: Int): String {
+    fun useSocksPort(profile: String, socksPort: Int, resolvedIps: List<String>? = null): String {
         require(socksPort in 1..65535)
         val root = JSONObject(profile)
         val outbounds = root.getJSONArray("outbounds")
@@ -103,14 +111,16 @@ internal object CdnLteProfile {
             readOutbound(profile).getJSONObject("settings").getJSONArray("vnext").getJSONObject(0).optString("address")
         }.getOrNull()?.takeIf(String::isNotBlank) ?: HOST
         if (rules != null) {
-            val directIps = JSONArray()
-                .put("188.72.103.0/24")
-                .put("77.88.8.8/32")
-            runCatching {
-                java.net.InetAddress.getAllByName(lteHost).forEach { addr ->
-                    addr.hostAddress?.let { directIps.put("$it/32") }
-                }
+            val directCidrSet = linkedSetOf(
+                "188.72.103.0/24",
+                "77.88.8.8/32",
+                "8.8.8.8/32",
+            )
+            (resolvedIps ?: resolveIps(profile)).forEach { ip ->
+                val prefix = if (ip.contains(':')) 128 else 32
+                directCidrSet.add("$ip/$prefix")
             }
+            val directIps = JSONArray(directCidrSet.toList())
             val directDomainRule = JSONObject()
                 .put("domain", JSONArray().put(lteHost))
                 .put("domain_suffix", JSONArray().put(".yccdn.ru").put(".deytt.space"))

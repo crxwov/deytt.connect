@@ -295,6 +295,14 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         atlas?.onPause()
     }
 
+    fun pauseTimers() {
+        atlas?.pauseTimers()
+    }
+
+    fun resumeTimers() {
+        atlas?.resumeTimers()
+    }
+
     fun onResume() {
         if (destroyed) return
         if (atlas == null) createAtlas()
