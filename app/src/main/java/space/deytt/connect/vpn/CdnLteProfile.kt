@@ -9,6 +9,7 @@ internal object CdnLteProfile {
     const val ROUTE_TAG = "route:DE:LTE"
     private const val HOST = "front.deytt.space"
     private const val SOCKS_TAG = ROUTE_TAG
+    private val deyttHost = Regex("(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*deytt\\.space")
 
     fun attach(profile: String, encodedMetadata: String?): String {
         if (encodedMetadata.isNullOrBlank()) return profile
@@ -60,11 +61,12 @@ internal object CdnLteProfile {
     fun buildXrayConfig(profile: String, socksPort: Int): String {
         require(socksPort in 1..65535)
         val outbound = readOutbound(profile)
+        val server = outbound.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
+        val host = server.optString("address").ifBlank { HOST }
         val resolvedIp = runCatching {
-            java.net.InetAddress.getByName(HOST).hostAddress
+            java.net.InetAddress.getByName(host).hostAddress
         }.getOrNull() ?: "188.72.103.4"
-        outbound.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
-            .put("address", resolvedIp)
+        server.put("address", resolvedIp)
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
             .put("dns", JSONObject().put("servers", JSONArray()
@@ -97,17 +99,20 @@ internal object CdnLteProfile {
         // and its DNS queries are routed directly, avoiding circular routing inside sing-box TUN.
         val routeObj = root.optJSONObject("route")
         val rules = routeObj?.optJSONArray("rules")
+        val lteHost = runCatching {
+            readOutbound(profile).getJSONObject("settings").getJSONArray("vnext").getJSONObject(0).optString("address")
+        }.getOrNull()?.takeIf(String::isNotBlank) ?: HOST
         if (rules != null) {
             val directIps = JSONArray()
                 .put("188.72.103.0/24")
                 .put("77.88.8.8/32")
             runCatching {
-                java.net.InetAddress.getAllByName(HOST).forEach { addr ->
+                java.net.InetAddress.getAllByName(lteHost).forEach { addr ->
                     addr.hostAddress?.let { directIps.put("$it/32") }
                 }
             }
             val directDomainRule = JSONObject()
-                .put("domain", JSONArray().put("front.deytt.space"))
+                .put("domain", JSONArray().put(lteHost))
                 .put("domain_suffix", JSONArray().put(".yccdn.ru").put(".deytt.space"))
                 .put("outbound", "direct")
             val directIpRule = JSONObject()
@@ -124,7 +129,7 @@ internal object CdnLteProfile {
         val dnsRules = dnsObj?.optJSONArray("rules")
         if (dnsRules != null) {
             val localDnsRule = JSONObject()
-                .put("domain", JSONArray().put("front.deytt.space"))
+                .put("domain", JSONArray().put(lteHost))
                 .put("domain_suffix", JSONArray().put(".yccdn.ru").put(".deytt.space"))
                 .put("action", "route")
                 .put("server", "local-dns")
@@ -149,7 +154,8 @@ internal object CdnLteProfile {
     private fun validateOutbound(outbound: JSONObject) {
         require(outbound.optString("tag") == ROUTE_TAG && outbound.optString("protocol") == "vless")
         val server = outbound.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
-        require(server.optString("address") == HOST && server.optInt("port") == 443)
+        val address = server.optString("address")
+        require(deyttHost.matches(address) && server.optInt("port") in 1..65535)
         val users = server.getJSONArray("users")
         require(users.length() == 1)
         val user = users.getJSONObject(0)
@@ -160,22 +166,23 @@ internal object CdnLteProfile {
         require(stream.optString("network") == "xhttp" && stream.optString("security") == "tls")
         val tls = stream.getJSONObject("tlsSettings")
         val fp = tls.optString("fingerprint")
-        require(tls.optString("serverName") == HOST && (fp == "chrome" || fp == "firefox" || fp == "random" || fp == "ios" || fp == "safari"))
+        require(deyttHost.matches(tls.optString("serverName")) && fp.matches(Regex("[a-z0-9_]{1,32}")))
         val alpn = tls.getJSONArray("alpn")
-        require((0 until alpn.length()).map { alpn.optString(it) }.containsAll(listOf("h2", "http/1.1")))
+        require(alpn.length() in 1..3 && (0 until alpn.length()).all { alpn.optString(it) in setOf("h2", "http/1.1", "h3") })
         val xhttp = stream.getJSONObject("xhttpSettings")
-        require(xhttp.optString("mode") == "packet-up")
+        require(xhttp.optString("mode") in setOf("auto", "packet-up", "stream-up", "stream-one"))
         // The server rotates the xhttp route to keep it out of public configs, so
         // validate the path shape instead of pinning a secret constant in the client.
         requireValidXhttpPath(xhttp.optString("path"))
-        val extra = xhttp.getJSONObject("extra")
-        require(extra.optString("uplinkHTTPMethod") == "GET")
-        require(extra.optString("uplinkDataPlacement") == "header")
-        require(extra.optString("uplinkDataKey") == "data")
-        require(extra.optInt("scMaxEachPostBytes") == 4096)
-        require(extra.optInt("scMinPostsIntervalMs") == 30)
-        require(extra.optInt("serverMaxHeaderBytes") == 32768)
-        require(extra.optBoolean("noSSEHeader"))
+        val extra = xhttp.optJSONObject("extra")
+        if (extra != null) {
+            require(extra.optString("uplinkHTTPMethod").isNotBlank())
+            require(extra.optString("uplinkDataPlacement").isNotBlank())
+            require(extra.optString("uplinkDataKey").isNotBlank())
+            require(extra.optInt("scMaxEachPostBytes", 1) > 0)
+            require(extra.optInt("scMinPostsIntervalMs", 0) >= 0)
+            require(extra.optInt("serverMaxHeaderBytes", 1) > 0)
+        }
     }
 
     private fun requireValidXhttpPath(path: String) {

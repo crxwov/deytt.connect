@@ -36,7 +36,9 @@ object SubscriptionRetryPolicy {
     /** Stable diagnostic code: never includes host, URL, token, payload or exception text. */
     fun diagnosticCode(error: Throwable): String {
         val causes = errorChain(error)
-        causes.filterIsInstance<SubscriptionHttpFailure>().firstOrNull()?.let { return "http_${it.statusCode}" }
+        causes.filterIsInstance<SubscriptionHttpFailure>().firstOrNull()?.let {
+            return if (it.statusCode == 403 && it.code == "device_blocked") "device_blocked" else "http_${it.statusCode}"
+        }
         return when {
             causes.any { it is SubscriptionCancelledException || it is InterruptedException } -> "cancelled"
             causes.any { it is SubscriptionDeadlineException } -> "deadline"
@@ -55,7 +57,9 @@ object SubscriptionRetryPolicy {
     }
 
     fun safeFailureSummary(error: Throwable): String {
-        errorChain(error).filterIsInstance<SubscriptionHttpFailure>().firstOrNull()?.let { return "HTTP ${it.statusCode}" }
+        errorChain(error).filterIsInstance<SubscriptionHttpFailure>().firstOrNull()?.let {
+            return if (it.statusCode == 403 && it.code == "device_blocked") "устройство заблокировано" else "HTTP ${it.statusCode}"
+        }
         return when (diagnosticCode(error)) {
             "tls", "tls_trust" -> "ошибка защищённого соединения"
             "dns" -> "сервер не найден"

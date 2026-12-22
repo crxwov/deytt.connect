@@ -462,5 +462,70 @@ class SplitTunnelProfileTest {
 
         val vpnOnly = JSONObject(SplitTunnelProfile.apply(config, mode = UserSplitTunnelStore.MODE_VPN_ONLY, geoRuleSets = geo))
         assertFalse(vpnOnly.getJSONObject("route").has("rule_set"))
+
+        val withRemote = JSONObject(config).apply {
+            getJSONObject("route").put(
+                "rule_set",
+                org.json.JSONArray()
+                    .put(JSONObject().put("tag", "geosite-ru").put("type", "remote").put("format", "binary").put("url", "https://example.invalid/geosite-ru.srs"))
+                    .put(JSONObject().put("tag", "geoip-ru").put("type", "remote").put("format", "binary").put("url", "https://example.invalid/geoip-ru.srs")),
+            )
+        }
+        val overridden = JSONObject(SplitTunnelProfile.apply(withRemote.toString(), geoRuleSets = geo))
+        val overriddenSets = overridden.getJSONObject("route").getJSONArray("rule_set")
+        assertEquals(2, overriddenSets.length())
+        for (i in 0 until overriddenSets.length()) {
+            val item = overriddenSets.getJSONObject(i)
+            assertEquals("local", item.getString("type"))
+            assertFalse(item.has("url"))
+        }
+        assertEquals("/data/geo/geosite-ru.srs", overriddenSets.getJSONObject(0).getString("path"))
+        assertEquals("/data/geo/geoip-ru.srs", overriddenSets.getJSONObject(1).getString("path"))
+    }
+
+    @Test fun xrayBootstrapIpBypassStaysAheadOfOwnPackageRule() {
+        val withXray = JSONObject(config).apply {
+            val rules = getJSONObject("route").getJSONArray("rules")
+            val updated = JSONArray()
+                .put(JSONObject().put("ip_cidr", JSONArray().put("89.223.121.95/32")).put("action", "route").put("outbound", "direct"))
+            for (i in 0 until rules.length()) updated.put(rules.get(i))
+            getJSONObject("route").put("rules", updated)
+            getJSONObject("route").put("final", "route:DE:VLESS")
+        }
+        val rules = JSONObject(SplitTunnelProfile.apply(withXray.toString(), ownPackage = "space.deytt.connect"))
+            .getJSONObject("route").getJSONArray("rules")
+        val directIpIdx = (0 until rules.length()).first { i ->
+            rules.getJSONObject(i).optString("outbound") == "direct" && rules.getJSONObject(i).has("ip_cidr")
+        }
+        val ownPkgIdx = (0 until rules.length()).first { i ->
+            rules.getJSONObject(i).optJSONArray("package_name")?.toString() == "[\"space.deytt.connect\"]"
+        }
+        assertTrue("ip_cidr direct bypass must run before ownPackage rule to prevent :xray loop", directIpIdx < ownPkgIdx)
+    }
+
+    @Test fun clientPolicyOverridesRoutingDefaultsWithoutAppUpdate() {
+        val withPolicy = JSONObject(config).apply {
+            put("deytt", JSONObject().put("client_policy", JSONObject()
+                .put("version", 1)
+                .put("direct_suffixes", JSONArray().put("example.ru"))
+                .put("direct_domains", JSONArray().put("check.example"))
+                .put("proxy_domains", JSONArray().put("custom.example"))
+                .put("proxy_dns_suffixes", JSONArray().put("custom.example"))
+                .put("google_outbound", "")
+                .put("route_own_package", false)
+                .put("clear_on_device_blocked", false)))
+        }
+        val root = JSONObject(SplitTunnelProfile.apply(withPolicy.toString(), ownPackage = "space.deytt.connect"))
+        val rules = root.getJSONObject("route").getJSONArray("rules")
+        assertFalse((0 until rules.length()).any { i ->
+            rules.getJSONObject(i).optJSONArray("package_name")?.toString() == "[\"space.deytt.connect\"]"
+        })
+        assertFalse((0 until rules.length()).any { i ->
+            rules.getJSONObject(i).optString("outbound") == "route:DE"
+        })
+        assertTrue((0 until rules.length()).any { i ->
+            rules.getJSONObject(i).optJSONArray("domain_suffix")?.toString() == "[\"custom.example\"]"
+        })
+        assertFalse(SplitTunnelProfile.readClientPolicy(root).clearOnDeviceBlocked)
     }
 }

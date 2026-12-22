@@ -14,6 +14,13 @@ class SubscriptionStore internal constructor(private val directory: File) {
 
     fun readPrevious(): String? = readSafely(previousFile)
 
+    fun clear() = synchronized(AtomicSubscriptionFile.lock) {
+        runCatching { AtomicSubscriptionFile.recover(directory) }
+        currentFile.delete()
+        previousFile.delete()
+        File(directory, "journal.json").delete()
+    }
+
     private fun readSafely(file: File): String? = synchronized(AtomicSubscriptionFile.lock) {
         try {
             AtomicSubscriptionFile.recover(directory)

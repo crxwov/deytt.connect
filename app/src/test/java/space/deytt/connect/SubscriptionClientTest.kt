@@ -188,6 +188,22 @@ class SubscriptionClientTest {
     }
 
     @Test
+    fun stripsTrailingAddLauncherSuffixFromSubscriptionTokenUrl() {
+        assertEquals(
+            "https://getmy.deytt.space/sub/token/abc123",
+            SubscriptionClient.normalizeBaseUrlForTest(
+                "https://getmy.deytt.space/sub/token/abc123/add",
+            ),
+        )
+        assertEquals(
+            "https://getmy.deytt.space/sub/token/abc123?lang=ru",
+            SubscriptionClient.normalizeBaseUrlForTest(
+                "https://getmy.deytt.space/sub/token/abc123/add/?lang=ru",
+            ),
+        )
+    }
+
+    @Test
     fun retries502ThenReturnsResponse() {
         val transport = FakeTransport(
             SubscriptionClient.SubscriptionHttpResponse(502),

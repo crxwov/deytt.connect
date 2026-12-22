@@ -66,8 +66,33 @@ object SubscriptionClient {
         } catch (error: SubscriptionHttpFailure) {
             if (error.statusCode == 401 && error.code == "session_expired") {
                 TelegramSessionStore.clearIfMatches(context, headers["X-TG-App-Token"])
+            } else if (error.statusCode == 403 && error.code == "device_blocked") {
+                revokeBlockedDevice(context)
             }
             throw error
+        }
+    }
+
+    private fun revokeBlockedDevice(context: android.content.Context) {
+        val settings = context.getSharedPreferences("profile_settings", android.content.Context.MODE_PRIVATE)
+        if (!settings.getBoolean("clear_on_device_blocked", true)) return
+        runCatching { VpnRecoveryReceiver.disable(context) }
+        runCatching { SubscriptionRefreshWorker.cancel(context) }
+        runCatching {
+            context.startService(
+                android.content.Intent(context, ConnectVpnService::class.java)
+                    .setAction(ConnectVpnService.ACTION_STOP),
+            )
+        }
+        synchronized(AtomicSubscriptionFile.lock) {
+            runCatching { SubscriptionStore(context).clear() }
+            runCatching { AwgProfileStore(context).save(emptyList()) }
+            runCatching { OpenFluxProfileStore(context).clear() }
+            runCatching { SubscriptionMetadataStore(context).clear() }
+            settings.edit()
+                .remove("subscription_url")
+                .remove("subscription_warning")
+                .commit()
         }
     }
 
@@ -169,7 +194,11 @@ object SubscriptionClient {
             if (runCatching { SubscriptionMetadataStore(context).save(metadata) }.isFailure) {
                 warnings += "Маршруты сохранены, но сведения о тарифе не обновились. Повторите обновление позже."
             }
-            val edit = settings.edit().putString("subscription_url", LocalSecretCipher.encrypt(baseUrl))
+            val policy = runCatching { SplitTunnelProfile.readClientPolicy(JSONObject(content)) }
+                .getOrDefault(SplitTunnelProfile.ClientPolicy())
+            val edit = settings.edit()
+                .putString("subscription_url", LocalSecretCipher.encrypt(baseUrl))
+                .putBoolean("clear_on_device_blocked", policy.clearOnDeviceBlocked)
             if (warnings.isEmpty()) edit.remove("subscription_warning")
             else edit.putString("subscription_warning", warnings.joinToString("\n"))
             if (!edit.commit()) throw SubscriptionStorageException()
@@ -397,13 +426,14 @@ object SubscriptionClient {
             )
         }
         if (responseCode !in 200..299) {
-            val detail = when (responseCode) {
-                401, 403 -> "Ссылка на подписку недействительна или срок её действия истёк"
-                404 -> "Ссылка на подписку не найдена"
-                502, 503, 504 -> "Сервер подписки временно недоступен (HTTP $responseCode)"
+            val code = runCatching { JSONObject(response.body).let { it.optString("error").ifBlank { it.optString("detail") } } }.getOrDefault("")
+            val detail = when {
+                responseCode == 403 && code == "device_blocked" -> "Это устройство заблокировано в подписке"
+                responseCode == 401 || responseCode == 403 -> "Ссылка на подписку недействительна или срок её действия истёк"
+                responseCode == 404 -> "Ссылка на подписку не найдена"
+                responseCode in setOf(502, 503, 504) -> "Сервер подписки временно недоступен (HTTP $responseCode)"
                 else -> "Сервер подписки ответил HTTP $responseCode"
             }
-            val code = runCatching { JSONObject(response.body).let { it.optString("error").ifBlank { it.optString("detail") } } }.getOrDefault("")
             throw SubscriptionHttpFailure(responseCode, detail, code, response.retryAfterMillis)
         }
         if (responseCode != 200) throw SubscriptionPayloadException()
@@ -485,7 +515,9 @@ object SubscriptionClient {
             val name = decodeQueryComponent(if (separator >= 0) pair.substring(0, separator) else pair)
             if (name.lowercase() in setOf("format", "server_id", "route_engines")) null else pair
         }.joinToString("&").ifBlank { null }
-        return buildUrl(uri, query)
+        val rawPath = uri.rawPath.orEmpty()
+        val path = if (rawPath.startsWith("/sub/token/")) rawPath.replace(Regex("/add/?$"), "") else rawPath
+        return buildUrl(uri, query, path)
     }
 
     private fun withFormat(baseUrl: String, format: String): String {
@@ -501,8 +533,8 @@ object SubscriptionClient {
         return buildUrl(uri, query)
     }
 
-    private fun buildUrl(uri: URI, query: String?): String = buildString {
-        append(uri.scheme).append("://").append(uri.rawAuthority).append(uri.rawPath.orEmpty())
+    private fun buildUrl(uri: URI, query: String?, path: String = uri.rawPath.orEmpty()): String = buildString {
+        append(uri.scheme).append("://").append(uri.rawAuthority).append(path)
         if (!query.isNullOrBlank()) append('?').append(query)
     }
 

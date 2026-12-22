@@ -88,4 +88,8 @@ class SubscriptionMetadataStore(context: Context) {
             lteLimitBytes = (values["lte_limit_bytes"] as? Long)?.takeIf { it > 0 },
         )
     }
+
+    fun clear() {
+        preferences.edit { clear() }
+    }
 }

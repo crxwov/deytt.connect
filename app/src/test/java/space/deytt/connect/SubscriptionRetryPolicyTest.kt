@@ -79,6 +79,14 @@ class SubscriptionRetryPolicyTest {
     }
 
     @Test
+    fun deviceBlockedGetsExplicitCodeAndSummary() {
+        val blocked = SubscriptionHttpFailure(403, "blocked", code = "device_blocked")
+        assertTrue(SubscriptionRetryPolicy.diagnosticCode(blocked) == "device_blocked")
+        assertTrue(SubscriptionRetryPolicy.safeFailureSummary(blocked) == "устройство заблокировано")
+        assertFalse(SubscriptionRetryPolicy.shouldRetry(blocked))
+    }
+
+    @Test
     fun backoffIsBoundedAndIncreasing() {
         assertTrue(SubscriptionRetryPolicy.delayMillis(1) > SubscriptionRetryPolicy.delayMillis(0))
         assertTrue(SubscriptionRetryPolicy.delayMillis(8) <= 1_050L)
