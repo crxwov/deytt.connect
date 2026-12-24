@@ -99,7 +99,8 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         private const val CANARY_BUDGET_MILLIS = 36_000L
         private const val HEALTH_TUN_TIMEOUT_MILLIS = 4_000
         private const val HEALTH_TUN_BUDGET_MILLIS = 12_000L
-        private const val HEALTH_INTERVAL_SECONDS = 180L
+        private const val HEALTH_INTERVAL_SECONDS = 600L
+        private const val SCREEN_ON_HEALTH_DELAY_SECONDS = 30L
         private const val HEALTH_RECHECK_SECONDS = 10L
         private const val HEALTH_FAILURE_THRESHOLD = 3
         private const val HEALTH_MAX_RETRY_SECONDS = 300L
@@ -163,6 +164,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     private var routeProbeOnly = false
     @Volatile private var activeRouteProbeRequestId: String? = null
     private var notificationText = "Запуск deytt./connect"
+    private var notificationChannelCreated = false
     private var lastActiveAutoRoute: ActiveRouteSelection? = null
     private val operation = AtomicLong(0)
     private var xrayConnection: ServiceConnection? = null
@@ -340,6 +342,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                             startTunnel(operationId, recoveryRoute = selected)
                         } catch (error: Exception) {
                             if (operation.get() == operationId && runtimeRunning) {
+                                releaseWakeLock()
                                 reportRecovery("Восстанавливаем соединение…")
                                 scheduleHealthCheck(operationId, selected, HEALTH_RECHECK_SECONDS)
                             }
@@ -391,11 +394,14 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                             if (operation.get() != operationId || !runtimeRunning || (healthSession == null && monitoredRoute == null)) return@execute
                             val stale = lastHealthSuccessAt == 0L ||
                                 android.os.SystemClock.elapsedRealtime() - lastHealthSuccessAt >= HEALTH_INTERVAL_SECONDS * 1_000L
-                            if (healthSession == null || stale || VpnStateStore(this@ConnectVpnService).read().phase == VpnPhase.CHECKING) {
+                            if (healthSession == null || VpnStateStore(this@ConnectVpnService).read().phase == VpnPhase.CHECKING) {
                                 monitoredRoute?.let { scheduleHealthCheck(operationId, it, NETWORK_CHANGE_SETTLE_SECONDS) }
+                            } else if (stale) {
+                                monitoredRoute?.let { scheduleHealthCheck(operationId, it, SCREEN_ON_HEALTH_DELAY_SECONDS) }
                             } else if (healthCheck == null) {
                                 val remainingMs = (HEALTH_INTERVAL_SECONDS * 1_000L -
-                                    (android.os.SystemClock.elapsedRealtime() - lastHealthSuccessAt)).coerceAtLeast(NETWORK_CHANGE_SETTLE_SECONDS * 1_000L)
+                                    (android.os.SystemClock.elapsedRealtime() - lastHealthSuccessAt))
+                                    .coerceAtLeast(SCREEN_ON_HEALTH_DELAY_SECONDS * 1_000L)
                                 monitoredRoute?.let { scheduleHealthCheck(operationId, it, remainingMs / 1_000L) }
                             }
                         }
@@ -531,7 +537,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             if (distinctLibboxTags.isNotEmpty()) {
                 reportRouteProbeStage(requestId, "startup_profile_validation", requestStartedAt)
                 ProfileValidator.validate(config)
-                val xrayRoutes = XrayRouteProfile.prepare(config, ::resolveXrayHost)
+                val xrayRoutes = XrayRouteProfile.prepare(config, resolve = ::resolveXrayHost)
                 if (xrayRoutes != null) {
                     if (operation.get() != operationId || !routeProbeOnly) return
                     CdnLteXrayController.start(this, xrayRoutes.xray, probe = true)
@@ -933,7 +939,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             checkNotNull(config) { "Нет сохранённой подписки" }
             // Endpoint hostname resolution must not hold the lifecycle lock:
             // Android calls stop/revoke on its main thread.
-            val awgUserspace = parsedAwg?.toAwgUserspaceString()
+            val awgUserspace = parsedAwg?.toAwgUserspaceString()?.let(RuntimeProfile::clampAwgKeepalive)
             val openFluxOwner = if (selected.engine == TunnelEngine.OPENFLUX) OpenFluxProfileStore.owner(this)
                 ?: throw OpenFluxRouteException("Подключите аккаунт и обновите подписку") else null
             val openFluxProfile = if (selected.engine == TunnelEngine.OPENFLUX) {
@@ -951,9 +957,31 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             } else null
             val openFluxUsername = UUID.randomUUID().toString()
             val openFluxPassword = UUID.randomUUID().toString()
-            val xrayRoutes = if (parsedAwg == null && openFluxProfile == null &&
+            val xrayOnlyTags: Set<String>? = if (parsedAwg == null && openFluxProfile == null &&
                 selected.configTag != CdnLteProfile.ROUTE_TAG
-            ) XrayRouteProfile.prepare(config, ::resolveXrayHost) else null
+            ) {
+                val availableXrayTags = XrayRouteProfile.routeTags(config)
+                when {
+                    availableXrayTags.isEmpty() -> emptySet()
+                    selected.id == "auto" -> null
+                    selected.configTag in availableXrayTags -> setOf(selected.configTag)
+                    selected.configTag.count { it == ':' } == 1 -> runCatching {
+                        val outbounds = org.json.JSONObject(config).optJSONArray("outbounds")
+                        val selector = if (outbounds != null) {
+                            (0 until outbounds.length()).mapNotNull(outbounds::optJSONObject)
+                                .firstOrNull { it.optString("tag") == selected.configTag }
+                        } else null
+                        val members = selector?.optJSONArray("outbounds")
+                        if (members != null) {
+                            (0 until members.length()).map(members::getString).filter { it in availableXrayTags }.toSet()
+                        } else emptySet()
+                    }.getOrDefault(emptySet())
+                    else -> emptySet()
+                }
+            } else emptySet()
+            val xrayRoutes = if (xrayOnlyTags == null || xrayOnlyTags.isNotEmpty()) {
+                XrayRouteProfile.prepare(config, onlyTags = xrayOnlyTags, resolve = ::resolveXrayHost)
+            } else null
             if (xrayRoutes != null) {
                 ensureCurrent(operationId)
                 bindXrayToTunnel(operationId)
@@ -1556,7 +1584,8 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         val directory = File(noBackupFilesDir, if (this is RouteProbeVpnService) "route-probe/sing-box" else "sing-box")
         check(directory.isDirectory || directory.mkdirs()) { "Не удалось создать локальное хранилище соединения" }
         check(directory.canWrite()) { "Нет доступа к локальному хранилищу соединения" }
-        return RuntimeProfile.withPrivateCacheFile(config, File(directory, "cache.db").absolutePath)
+        val pruned = if (this is RouteProbeVpnService) config else RuntimeProfile.pruneUnused(config)
+        return RuntimeProfile.withPrivateCacheFile(pruned, File(directory, "cache.db").absolutePath)
     }
 
     /**
@@ -1802,10 +1831,11 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     private fun buildForegroundNotification(text: String): Notification {
         notificationText = text
         val manager = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !notificationChannelCreated) {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "deytt./connect", NotificationManager.IMPORTANCE_LOW),
             )
+            notificationChannelCreated = true
         }
         val openIntent = (packageManager.getLaunchIntentForPackage(packageName)
             ?: Intent(this, MainActivity::class.java))

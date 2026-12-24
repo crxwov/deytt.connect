@@ -13,6 +13,8 @@ object RuntimeProfile {
             throw IllegalArgumentException("Сохранённый профиль повреждён", error)
         }
         root.remove("deytt")
+        val log = root.optJSONObject("log") ?: JSONObject().also { root.put("log", it) }
+        log.put("level", "warn")
         val experimental = root.optJSONObject("experimental") ?: JSONObject().also {
             root.put("experimental", it)
         }
@@ -129,27 +131,40 @@ object RuntimeProfile {
         when (outbound.optString("type")) {
             "urltest" -> {
                 val intervalSec = parseDurationSeconds(outbound.optString("interval"))
-                if (intervalSec == null || intervalSec < 300L) {
-                    outbound.put("interval", "5m")
+                if (intervalSec == null || intervalSec < 600L) {
+                    outbound.put("interval", "10m")
                 }
                 val idleTimeoutSec = parseDurationSeconds(outbound.optString("idle_timeout"))
-                if (idleTimeoutSec == null || idleTimeoutSec < 300L) {
-                    outbound.put("idle_timeout", "5m")
+                if (idleTimeoutSec == null || idleTimeoutSec < 600L) {
+                    outbound.put("idle_timeout", "10m")
                 }
             }
             "tuic" -> {
-                if (outbound.has("heartbeat")) {
-                    val heartbeatSec = parseDurationSeconds(outbound.optString("heartbeat"))
-                    if (heartbeatSec != null && heartbeatSec < 30L) {
-                        outbound.put("heartbeat", "30s")
-                    }
+                val heartbeatSec = parseDurationSeconds(outbound.optString("heartbeat"))
+                if (heartbeatSec == null || heartbeatSec < 60L) {
+                    outbound.put("heartbeat", "60s")
                 }
             }
             "anytls" -> {
-                if (outbound.has("idle_session_check_interval")) {
-                    val checkSec = parseDurationSeconds(outbound.optString("idle_session_check_interval"))
-                    if (checkSec != null && checkSec < 60L) {
-                        outbound.put("idle_session_check_interval", "60s")
+                val checkSec = parseDurationSeconds(outbound.optString("idle_session_check_interval"))
+                if (checkSec == null || checkSec < 120L) {
+                    outbound.put("idle_session_check_interval", "120s")
+                }
+                outbound.put("min_idle_session", 0)
+            }
+            "wireguard" -> {
+                val keepalive = outbound.optInt("persistent_keepalive_interval", 0)
+                if (keepalive in 1..59) {
+                    outbound.put("persistent_keepalive_interval", 60)
+                }
+                val peers = outbound.optJSONArray("peers")
+                if (peers != null) {
+                    for (i in 0 until peers.length()) {
+                        val peer = peers.optJSONObject(i) ?: continue
+                        val peerKeepalive = peer.optInt("persistent_keepalive_interval", 0)
+                        if (peerKeepalive in 1..59) {
+                            peer.put("persistent_keepalive_interval", 60)
+                        }
                     }
                 }
             }
@@ -172,10 +187,99 @@ object RuntimeProfile {
             outbound.remove("hop_interval_max")
         } else if (validRanges.length() > 0) {
             outbound.put("server_ports", validRanges)
+            if (outbound.optString("type") == "hysteria2") {
+                val hopSec = parseDurationSeconds(outbound.optString("hop_interval"))
+                if (hopSec == null || hopSec < 120L) {
+                    outbound.put("hop_interval", "120s")
+                }
+            }
         } else {
             outbound.remove("server_ports")
             outbound.remove("hop_interval")
             outbound.remove("hop_interval_max")
         }
     }
+
+    /** Removes unreachable outbounds and endpoints (such as unused urltest/wireguard keepalives). */
+    fun pruneUnused(config: String): String {
+        val root = JSONObject(config)
+        val outbounds = root.optJSONArray("outbounds") ?: return config
+        val endpoints = root.optJSONArray("endpoints")
+        val byTag = HashMap<String, JSONObject>()
+        for (i in 0 until outbounds.length()) {
+            val item = outbounds.optJSONObject(i) ?: continue
+            val tag = item.optString("tag").trim()
+            if (tag.isNotEmpty()) byTag[tag] = item
+        }
+        if (endpoints != null) {
+            for (i in 0 until endpoints.length()) {
+                val item = endpoints.optJSONObject(i) ?: continue
+                val tag = item.optString("tag").trim()
+                if (tag.isNotEmpty()) byTag[tag] = item
+            }
+        }
+        val queue = ArrayDeque<String>()
+        val reachable = HashSet<String>()
+        fun enqueue(tag: String?) {
+            val clean = tag?.trim().orEmpty()
+            if (clean.isNotEmpty() && reachable.add(clean)) queue.add(clean)
+        }
+        enqueue("direct")
+        enqueue("block")
+        root.optJSONObject("route")?.let { route ->
+            enqueue(route.optString("final"))
+            val rules = route.optJSONArray("rules")
+            if (rules != null) {
+                for (i in 0 until rules.length()) {
+                    enqueue(rules.optJSONObject(i)?.optString("outbound"))
+                }
+            }
+        }
+        root.optJSONObject("dns")?.optJSONArray("servers")?.let { servers ->
+            for (i in 0 until servers.length()) {
+                enqueue(servers.optJSONObject(i)?.optString("detour"))
+            }
+        }
+        while (queue.isNotEmpty()) {
+            val current = byTag[queue.removeFirst()] ?: continue
+            enqueue(current.optString("detour"))
+            if (current.optString("type") in setOf("selector", "urltest")) {
+                val members = current.optJSONArray("outbounds")
+                if (members != null) {
+                    for (i in 0 until members.length()) {
+                        enqueue(members.optString(i))
+                    }
+                }
+            }
+        }
+        val filteredOutbounds = JSONArray()
+        for (i in 0 until outbounds.length()) {
+            val item = outbounds.optJSONObject(i) ?: continue
+            val tag = item.optString("tag").trim()
+            if (tag.isEmpty() || tag in reachable) filteredOutbounds.put(item)
+        }
+        root.put("outbounds", filteredOutbounds)
+        if (endpoints != null) {
+            val filteredEndpoints = JSONArray()
+            for (i in 0 until endpoints.length()) {
+                val item = endpoints.optJSONObject(i) ?: continue
+                val tag = item.optString("tag").trim()
+                if (tag.isEmpty() || tag in reachable) filteredEndpoints.put(item)
+            }
+            if (filteredEndpoints.length() > 0) {
+                root.put("endpoints", filteredEndpoints)
+            } else {
+                root.remove("endpoints")
+            }
+        }
+        return root.toString()
+    }
+
+    /** Raises non-zero WireGuard/AmneziaWG PersistentKeepalive intervals to protect mobile battery. */
+    fun clampAwgKeepalive(userspaceConfig: String, minSeconds: Int = 60): String =
+        Regex("^(\\s*persistent_keepalive_interval\\s*=\\s*)(\\d+)(\\s*)$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+            .replace(userspaceConfig) { match ->
+                val value = match.groupValues[2].toIntOrNull() ?: return@replace match.value
+                if (value in 1 until minSeconds) "${match.groupValues[1]}$minSeconds${match.groupValues[3]}" else match.value
+            }
 }

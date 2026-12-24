@@ -59,14 +59,14 @@ class SplitTunnelProfileTest {
         val rules = root.getJSONObject("route").getJSONArray("rules")
         assertEquals("sniff", rules.getJSONObject(0).getString("action"))
         assertEquals("hijack-dns", rules.getJSONObject(1).getString("action"))
-        assertEquals(BuildConfig.APPLICATION_ID, rules.getJSONObject(2).getJSONArray("package_name").getString(0))
-        val google = rules.getJSONObject(4)
-        assertEquals("route:DE", google.getString("outbound"))
-        assertTrue(google.getJSONArray("domain_suffix").toString().contains("google.com"))
-        val deytt = rules.getJSONObject(3)
+        assertFalse((0 until rules.length()).any { rules.getJSONObject(it).has("package_name") })
+        val deytt = rules.getJSONObject(2)
         assertEquals("selected", deytt.getString("outbound"))
         assertEquals("[\"deytt.space\"]", deytt.getJSONArray("domain_suffix").toString())
-        val suffixes = rules.getJSONObject(5).getJSONArray("domain_suffix")
+        val google = rules.getJSONObject(3)
+        assertEquals("route:DE", google.getString("outbound"))
+        assertTrue(google.getJSONArray("domain_suffix").toString().contains("google.com"))
+        val suffixes = rules.getJSONObject(4).getJSONArray("domain_suffix")
         val domains = (0 until suffixes.length()).map(suffixes::getString).toSet()
         assertEquals(setOf("ru", "su", "рф", "xn--p1ai", "yccdn.ru", "yandex.net", "vk.com", "st.ozone.ru"), domains)
         assertEquals(listOf("*.ru", "*.su", "*.рф", "*.xn--p1ai"), SplitTunnelProfile.bypassSites(config))
@@ -74,12 +74,13 @@ class SplitTunnelProfileTest {
         assertFalse(domains.contains("discord.com"))
         assertFalse(domains.contains("restricted.example"))
         val dns = root.getJSONObject("dns")
-        assertEquals("deytt.space", dns.getJSONArray("rules").getJSONObject(1).getJSONArray("domain_suffix").getString(0))
+        assertFalse((0 until dns.getJSONArray("rules").length()).any { dns.getJSONArray("rules").getJSONObject(it).has("package_name") })
+        assertEquals("deytt.space", dns.getJSONArray("rules").getJSONObject(0).getJSONArray("domain_suffix").getString(0))
         assertEquals("remote-dns", dns.getJSONArray("rules").getJSONObject(0).getString("server"))
-        assertEquals(suffixes.toString(), dns.getJSONArray("rules").getJSONObject(2).getJSONArray("domain_suffix").toString())
-        assertEquals("local-dns", dns.getJSONArray("rules").getJSONObject(2).getString("server"))
+        assertEquals(suffixes.toString(), dns.getJSONArray("rules").getJSONObject(1).getJSONArray("domain_suffix").toString())
+        assertEquals("local-dns", dns.getJSONArray("rules").getJSONObject(1).getString("server"))
         assertTrue(dns.getBoolean("reverse_mapping"))
-        assertEquals("cp.cloudflare.com", rules.getJSONObject(6).getJSONArray("domain").getString(0))
+        assertEquals("cp.cloudflare.com", rules.getJSONObject(5).getJSONArray("domain").getString(0))
     }
 
     @Test fun applyEnforcesIpv6ProtectionMixedStackAndIpv4OnlyDns() {
@@ -162,10 +163,8 @@ class SplitTunnelProfileTest {
             rules.getJSONObject(index).optString("outbound") == "route:DE" &&
                 rules.getJSONObject(index).optJSONArray("domain_suffix")?.toString()?.contains("google.com") == true
         })
-        assertTrue((0 until rules.length()).any { index ->
-            val rule = rules.getJSONObject(index)
-            rule.optString("outbound") == SplitTunnelProfile.AWG_OUTBOUND &&
-                rule.optJSONArray("package_name")?.toString() == "[\"$ownPackage\"]"
+        assertFalse((0 until rules.length()).any { index ->
+            rules.getJSONObject(index).has("package_name")
         })
         assertTrue((0 until rules.length()).any { index ->
             val rule = rules.getJSONObject(index)
@@ -194,10 +193,8 @@ class SplitTunnelProfileTest {
         assertEquals("reject", rules.getJSONObject(0).getString("action"))
         assertEquals("sniff", rules.getJSONObject(1).getString("action"))
         assertEquals("hijack-dns", rules.getJSONObject(2).getString("action"))
-        assertTrue((0 until rules.length()).any { index ->
-            val rule = rules.getJSONObject(index)
-            rule.optString("outbound") == SplitTunnelProfile.OPENFLUX_OUTBOUND &&
-                rule.optJSONArray("package_name")?.toString() == "[\"$ownPackage\"]"
+        assertFalse((0 until rules.length()).any { index ->
+            rules.getJSONObject(index).has("package_name")
         })
         assertTrue((0 until rules.length()).any { index ->
             val rule = rules.getJSONObject(index)
@@ -248,11 +245,7 @@ class SplitTunnelProfileTest {
         assertTrue(exact.contains("cp.cloudflare.com"))
         assertTrue(exact.contains("custom.example.com"))
 
-        val packageRule = (0 until routeRules.length()).map(routeRules::getJSONObject)
-            .first { it.has("package_name") && it.optString("outbound") == "direct" }.getJSONArray("package_name")
-        val packages = (0 until packageRule.length()).map(packageRule::getString).toSet()
-        assertTrue(packages.contains("org.telegram.messenger"))
-        assertTrue(packages.contains("com.google.android.youtube"))
+        assertFalse((0 until routeRules.length()).any { routeRules.getJSONObject(it).has("package_name") })
 
         val tunInbound = root.getJSONArray("inbounds").getJSONObject(0)
         val tunExcluded = tunInbound.getJSONArray("exclude_package")
@@ -277,10 +270,7 @@ class SplitTunnelProfileTest {
             ownPackage = ownPackage,
         ))
         val routeRules = root.getJSONObject("route").getJSONArray("rules")
-        val ownPackageIndex = (0 until routeRules.length()).first { index ->
-            val rule = routeRules.getJSONObject(index)
-            rule.optJSONArray("package_name")?.toString() == "[\"$ownPackage\"]" && rule.optString("outbound") == "selected"
-        }
+        assertFalse((0 until routeRules.length()).any { routeRules.getJSONObject(it).has("package_name") })
         val ownDomainIndex = (0 until routeRules.length()).first { index ->
             val rule = routeRules.getJSONObject(index)
             rule.optJSONArray("domain_suffix")?.toString() == "[\"deytt.space\"]" && rule.optString("outbound") == "selected"
@@ -289,7 +279,6 @@ class SplitTunnelProfileTest {
             val rule = routeRules.getJSONObject(index)
             rule.optJSONArray("domain_suffix")?.toString() == "[\"api.deytt.space\"]" && rule.optString("outbound") == "direct"
         }
-        assertTrue(ownPackageIndex < providerDirectIndex)
         assertTrue(ownDomainIndex < providerDirectIndex)
         assertTrue((0 until routeRules.length()).any { index ->
             val rule = routeRules.getJSONObject(index)
@@ -297,9 +286,9 @@ class SplitTunnelProfileTest {
         })
 
         val dnsRules = root.getJSONObject("dns").getJSONArray("rules")
-        assertEquals("deytt.space", dnsRules.getJSONObject(1).getJSONArray("domain_suffix").getString(0))
+        assertEquals("deytt.space", dnsRules.getJSONObject(0).getJSONArray("domain_suffix").getString(0))
         assertEquals("remote-dns", dnsRules.getJSONObject(0).getString("server"))
-        assertEquals("local-dns", dnsRules.getJSONObject(2).getString("server"))
+        assertEquals("local-dns", dnsRules.getJSONObject(1).getString("server"))
 
         val runtime = JSONObject(RuntimeProfile.withPrivateCacheFile(root.toString(), "/private/test/cache.db"))
         assertEquals("local-dns", runtime.getJSONObject("route").getString("default_domain_resolver"))
@@ -492,8 +481,11 @@ class SplitTunnelProfileTest {
             getJSONObject("route").put("rules", updated)
             getJSONObject("route").put("final", "route:DE:VLESS")
         }
-        val rules = JSONObject(SplitTunnelProfile.apply(withXray.toString(), ownPackage = "space.deytt.connect"))
-            .getJSONObject("route").getJSONArray("rules")
+        val rules = JSONObject(SplitTunnelProfile.apply(
+            withXray.toString(),
+            mode = UserSplitTunnelStore.MODE_VPN_ONLY,
+            ownPackage = "space.deytt.connect",
+        )).getJSONObject("route").getJSONArray("rules")
         val directIpIdx = (0 until rules.length()).first { i ->
             rules.getJSONObject(i).optString("outbound") == "direct" && rules.getJSONObject(i).has("ip_cidr")
         }
@@ -501,6 +493,21 @@ class SplitTunnelProfileTest {
             rules.getJSONObject(i).optJSONArray("package_name")?.toString() == "[\"space.deytt.connect\"]"
         }
         assertTrue("ip_cidr direct bypass must run before ownPackage rule to prevent :xray loop", directIpIdx < ownPkgIdx)
+    }
+
+    @Test fun bypassModeEmitsNoPackageNameRulesToAvoidBinderIpc() {
+        val root = JSONObject(SplitTunnelProfile.apply(
+            config,
+            customPackages = listOf("org.telegram.messenger"),
+            mode = UserSplitTunnelStore.MODE_BYPASS,
+            ownPackage = "space.deytt.connect",
+        ))
+        val routeRules = root.getJSONObject("route").getJSONArray("rules")
+        val dnsRules = root.getJSONObject("dns").getJSONArray("rules")
+        assertFalse((0 until routeRules.length()).any { routeRules.getJSONObject(it).has("package_name") })
+        assertFalse((0 until dnsRules.length()).any { dnsRules.getJSONObject(it).has("package_name") })
+        val excluded = root.getJSONArray("inbounds").getJSONObject(0).getJSONArray("exclude_package")
+        assertTrue((0 until excluded.length()).any { excluded.getString(it) == "org.telegram.messenger" })
     }
 
     @Test fun clientPolicyOverridesRoutingDefaultsWithoutAppUpdate() {

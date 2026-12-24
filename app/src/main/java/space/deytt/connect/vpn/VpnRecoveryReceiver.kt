@@ -16,7 +16,7 @@ class VpnRecoveryReceiver : BroadcastReceiver() {
         private const val KEY_ENABLED = "enabled"
         private const val KEY_WINDOW_START_MS = "window_start_ms"
         private const val KEY_ATTEMPTS = "attempts"
-        private const val CHECK_INTERVAL_MS = 900_000L
+        private const val CHECK_INTERVAL_MS = 3_600_000L
         internal const val MAX_RECOVERY_ATTEMPTS = 3
         internal const val RECOVERY_WINDOW_MS = 1_800_000L
 
@@ -36,7 +36,7 @@ class VpnRecoveryReceiver : BroadcastReceiver() {
                 .putBoolean(KEY_ENABLED, true)
                 .remove(KEY_WINDOW_START_MS)
                 .remove(KEY_ATTEMPTS)
-                .commit()
+                .apply()
             schedule(context)
         }
 
@@ -63,7 +63,7 @@ class VpnRecoveryReceiver : BroadcastReceiver() {
             prefs.edit()
                 .putLong(KEY_WINDOW_START_MS, next.first)
                 .putInt(KEY_ATTEMPTS, next.second)
-                .commit()
+                .apply()
             return true
         }
 
@@ -72,7 +72,7 @@ class VpnRecoveryReceiver : BroadcastReceiver() {
                 .putBoolean(KEY_ENABLED, false)
                 .remove(KEY_WINDOW_START_MS)
                 .remove(KEY_ATTEMPTS)
-                .commit()
+                .apply()
             context.getSystemService(AlarmManager::class.java).cancel(pendingIntent(context))
         }
 

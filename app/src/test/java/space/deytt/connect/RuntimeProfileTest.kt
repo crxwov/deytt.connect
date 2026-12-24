@@ -118,26 +118,75 @@ class RuntimeProfileTest {
     fun clampsAggressiveUrltestTuicAndAnyTlsIntervals() {
         val result = RuntimeProfile.withPrivateCacheFile(
             """{
+                "log":{"level":"info"},
                 "inbounds":[{"type":"tun"}],
                 "dns":{"servers":[{"type":"local","tag":"local-dns"}]},
                 "route":{"final":"auto-fast"},
                 "outbounds":[
                     {"type":"urltest","tag":"auto-fast","outbounds":["route:NL"],"interval":"30s","idle_timeout":"30s"},
-                    {"type":"urltest","tag":"auto-slow","outbounds":["route:NL"],"interval":"10m","idle_timeout":"10m"},
+                    {"type":"urltest","tag":"auto-slow","outbounds":["route:NL"],"interval":"15m","idle_timeout":"15m"},
                     {"type":"tuic","tag":"route:NL:TUIC","heartbeat":"10s"},
-                    {"type":"tuic","tag":"route:DE:TUIC","heartbeat":"45s"},
-                    {"type":"anytls","tag":"route:FI:ANYTLS","idle_session_check_interval":"15s"}
+                    {"type":"tuic","tag":"route:DE:TUIC"},
+                    {"type":"tuic","tag":"route:IT:TUIC","heartbeat":"90s"},
+                    {"type":"anytls","tag":"route:FI:ANYTLS","idle_session_check_interval":"15s","min_idle_session":2},
+                    {"type":"anytls","tag":"route:NL:ANYTLS"},
+                    {"type":"hysteria2","tag":"route:NL:HY2","server_ports":["20000:50000"],"hop_interval":"30s"}
+                ],
+                "endpoints":[
+                    {"type":"wireguard","tag":"awg-legacy","persistent_keepalive_interval":25,"peers":[{"persistent_keepalive_interval":25}]}
                 ]
             }""",
             "/data/user/0/space.deytt.connect/no_backup/sing-box/cache.db",
         )
-        val outbounds = JSONObject(result).getJSONArray("outbounds")
-        assertEquals("5m", outbounds.getJSONObject(0).getString("interval"))
-        assertEquals("5m", outbounds.getJSONObject(0).getString("idle_timeout"))
-        assertEquals("10m", outbounds.getJSONObject(1).getString("interval"))
-        assertEquals("10m", outbounds.getJSONObject(1).getString("idle_timeout"))
-        assertEquals("30s", outbounds.getJSONObject(2).getString("heartbeat"))
-        assertEquals("45s", outbounds.getJSONObject(3).getString("heartbeat"))
-        assertEquals("60s", outbounds.getJSONObject(4).getString("idle_session_check_interval"))
+        val root = JSONObject(result)
+        assertEquals("warn", root.getJSONObject("log").getString("level"))
+        val outbounds = root.getJSONArray("outbounds")
+        assertEquals("10m", outbounds.getJSONObject(0).getString("interval"))
+        assertEquals("10m", outbounds.getJSONObject(0).getString("idle_timeout"))
+        assertEquals("15m", outbounds.getJSONObject(1).getString("interval"))
+        assertEquals("15m", outbounds.getJSONObject(1).getString("idle_timeout"))
+        assertEquals("60s", outbounds.getJSONObject(2).getString("heartbeat"))
+        assertEquals("60s", outbounds.getJSONObject(3).getString("heartbeat"))
+        assertEquals("90s", outbounds.getJSONObject(4).getString("heartbeat"))
+        assertEquals("120s", outbounds.getJSONObject(5).getString("idle_session_check_interval"))
+        assertEquals(0, outbounds.getJSONObject(5).getInt("min_idle_session"))
+        assertEquals("120s", outbounds.getJSONObject(6).getString("idle_session_check_interval"))
+        assertEquals(0, outbounds.getJSONObject(6).getInt("min_idle_session"))
+        assertEquals("120s", outbounds.getJSONObject(7).getString("hop_interval"))
+        val endpoint = root.getJSONArray("endpoints").getJSONObject(0)
+        assertEquals(60, endpoint.getInt("persistent_keepalive_interval"))
+        assertEquals(60, endpoint.getJSONArray("peers").getJSONObject(0).getInt("persistent_keepalive_interval"))
+    }
+
+    @Test
+    fun prunesUnreachableOutboundsAndEndpoints() {
+        val pruned = JSONObject(RuntimeProfile.pruneUnused(
+            """{
+                "inbounds":[{"type":"tun"}],
+                "dns":{"servers":[{"type":"local","tag":"local-dns"},{"type":"https","tag":"remote-dns","detour":"route:DE:HYSTERIA2"}]},
+                "route":{"final":"route:DE:HYSTERIA2","rules":[{"domain_suffix":["google.com"],"outbound":"route:DE"}]},
+                "outbounds":[
+                    {"type":"urltest","tag":"auto","outbounds":["route:NL:TUIC"]},
+                    {"type":"selector","tag":"route:DE","outbounds":["route:DE:VLESS"]},
+                    {"type":"vless","tag":"route:DE:VLESS"},
+                    {"type":"hysteria2","tag":"route:DE:HYSTERIA2"},
+                    {"type":"tuic","tag":"route:NL:TUIC"},
+                    {"type":"direct","tag":"direct"}
+                ],
+                "endpoints":[{"type":"wireguard","tag":"awg-legacy","persistent_keepalive_interval":25}]
+            }"""
+        ))
+        val tags = (0 until pruned.getJSONArray("outbounds").length())
+            .map { pruned.getJSONArray("outbounds").getJSONObject(it).getString("tag") }
+            .toSet()
+        assertEquals(setOf("route:DE", "route:DE:VLESS", "route:DE:HYSTERIA2", "direct"), tags)
+        assertFalse(pruned.has("endpoints"))
+    }
+
+    @Test
+    fun clampsAwgUserspaceKeepaliveWithoutTouchingZero() {
+        val input = "private_key=abc\npersistent_keepalive_interval=25\npersistent_keepalive_interval=0\npersistent_keepalive_interval=120\n"
+        val output = RuntimeProfile.clampAwgKeepalive(input)
+        assertEquals("private_key=abc\npersistent_keepalive_interval=60\npersistent_keepalive_interval=0\npersistent_keepalive_interval=120\n", output)
     }
 }

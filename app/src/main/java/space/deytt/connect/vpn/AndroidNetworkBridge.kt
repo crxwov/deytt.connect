@@ -166,10 +166,12 @@ internal class AndroidNetworkBridge(
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 val signature = capabilitySignature(capabilities)
                 val previous = capabilitySignatures.put(network, signature)
-                if (previous == signature && network == _currentNetwork) return
+                if (previous == signature) return
                 refresh()
             }
-            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = refresh()
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                if (_currentNetwork == null || network == _currentNetwork) refresh()
+            }
             override fun onLost(network: Network) {
                 capabilitySignatures.remove(network)
                 refresh()

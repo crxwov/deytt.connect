@@ -62,4 +62,20 @@ class XrayRouteProfileTest {
         assertTrue(runCatching { XrayRouteProfile.validate(profile(sni = "untrusted.example")) }.isFailure)
         assertNull(XrayRouteProfile.prepare("{}") { error("legacy profile must not resolve Xray hosts") })
     }
+
+    @Test fun `routeTags and onlyTags skip xray when selected route does not need it`() {
+        assertEquals(setOf("route:DE:VLESS", "route:RU:VLESS"), XrayRouteProfile.routeTags(profile()))
+        assertTrue(XrayRouteProfile.routeTags("{}").isEmpty())
+        assertNull(XrayRouteProfile.prepare(
+            profile(),
+            onlyTags = setOf("route:DE:HYSTERIA2"),
+        ) { error("must not resolve unused xray route") })
+        val runtime = requireNotNull(XrayRouteProfile.prepare(
+            profile(),
+            onlyTags = setOf("route:DE:VLESS"),
+        ) { InetAddress.getByName("192.0.2.2") })
+        val exits = JSONObject(runtime.xray).getJSONArray("outbounds")
+        assertEquals(1, exits.length())
+        assertEquals("route:DE:VLESS", exits.getJSONObject(0).getString("tag"))
+    }
 }

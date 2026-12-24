@@ -20,9 +20,17 @@ internal object XrayRouteProfile {
     fun describeTransports(profile: JSONObject): Map<String, String> =
         routes(profile).associate { it.tag to it.stream.getString("network") }
 
-    fun prepare(profile: String, resolve: (String) -> InetAddress): Runtime? {
+    fun routeTags(profile: String): Set<String> = runCatching {
         val root = JSONObject(profile)
-        val routes = routes(root)
+        val entries = root.optJSONObject("deytt")?.optJSONObject("xray_routes")?.optJSONObject("routes")
+            ?: return emptySet()
+        entries.keys().asSequence().toSet()
+    }.getOrDefault(emptySet())
+
+    fun prepare(profile: String, onlyTags: Set<String>? = null, resolve: (String) -> InetAddress): Runtime? {
+        val root = JSONObject(profile)
+        val allRoutes = routes(root)
+        val routes = if (onlyTags != null) allRoutes.filter { it.tag in onlyTags } else allRoutes
         if (routes.isEmpty()) return null
 
         val loopback = InetAddress.getByName("127.0.0.1")

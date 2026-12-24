@@ -272,8 +272,8 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
             view.onResume()
             view.evaluateJavascript("window.deyttSetGalaxyMotion && window.deyttSetGalaxyMotion(true)", null)
         } else {
-            galaxy?.onPause()
             galaxy?.evaluateJavascript("window.deyttSetGalaxyMotion && window.deyttSetGalaxyMotion(false)", null)
+            galaxy?.onPause()
         }
     }
 
@@ -290,7 +290,13 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
 
     override fun onDetachedFromWindow() {
         setGalaxyMotion(false)
-        galaxy?.onPause()
+        val view = galaxy
+        galaxy = null
+        if (view != null) {
+            view.onPause()
+            removeView(view)
+            view.destroy()
+        }
         super.onDetachedFromWindow()
     }
 

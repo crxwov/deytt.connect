@@ -159,7 +159,7 @@ object SplitTunnelProfile {
         }
         val added = JSONArray()
         if (selectedOutbound.isNotBlank() && selectedOutbound != "direct") {
-            if (policy.routeOwnPackage) {
+            if (vpnOnly && policy.routeOwnPackage) {
                 ownPackage?.trim()?.takeIf(String::isNotEmpty)?.let { packageName ->
                     added.put(JSONObject().put("package_name", JSONArray().put(packageName)).put("outbound", selectedOutbound))
                 }
@@ -189,9 +189,11 @@ object SplitTunnelProfile {
             if (customExact.isNotEmpty()) customRules.put(JSONObject().put("domain", JSONArray(customExact)).put("outbound", customOutbound))
         }
         val normalizedPackages = customPackages.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-        if (normalizedPackages.isNotEmpty()) {
+        // In bypass mode excluded packages are enforced at the Android TUN level via exclude_package;
+        // emitting package_name rules would trigger findConnectionOwner() Binder IPC on every connection.
+        if (vpnOnly && normalizedPackages.isNotEmpty() && selectedOutbound.isNotBlank()) {
             customRules.put(JSONObject().put("package_name", JSONArray(normalizedPackages))
-                .put("outbound", if (vpnOnly && selectedOutbound.isNotBlank()) selectedOutbound else "direct"))
+                .put("outbound", selectedOutbound))
         }
         if (!hasIpv6Reject) {
             added.put(JSONObject().put("ip_version", 6).put("action", "reject"))
@@ -268,7 +270,7 @@ object SplitTunnelProfile {
                 }
             }
         }
-        if (policy.routeOwnPackage) {
+        if (vpnOnly && policy.routeOwnPackage) {
             ownPackage?.trim()?.takeIf(String::isNotEmpty)?.let { packageName ->
                 dnsRules.put(JSONObject().put("package_name", JSONArray().put(packageName)).put("action", "route").put("server", selectedDnsServer))
             }
