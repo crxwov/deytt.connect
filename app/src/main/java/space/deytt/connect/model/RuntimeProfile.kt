@@ -86,20 +86,31 @@ object RuntimeProfile {
             val rule = rules.optJSONObject(index)
             rule != null && rule.optInt("ip_version") == 6 && rule.optString("action") == "reject"
         }
-        if (!hasIpv6Reject) {
+        val hasQuicReject = (0 until rules.length()).any { index ->
+            val rule = rules.optJSONObject(index)
+            if (rule == null || rule.optString("action") != "reject") return@any false
+            val protocolArray = rule.optJSONArray("protocol")
+            rule.optString("protocol") == "quic" ||
+                (protocolArray != null && (0 until protocolArray.length()).any { protocolArray.optString(it) == "quic" })
+        }
+        if (!hasIpv6Reject || !hasQuicReject) {
             val mergedRules = JSONArray()
             var inserted = false
-            val rejectRule = JSONObject().put("ip_version", 6).put("action", "reject")
+            val missingRules = buildList {
+                if (!hasIpv6Reject) add(JSONObject().put("ip_version", 6).put("action", "reject"))
+                // Reject sniffed client QUIC entering TUN so HTTP/3 falls back to TCP HTTP/2 without gVisor/SOCKS UDP overhead.
+                if (!hasQuicReject) add(JSONObject().put("protocol", "quic").put("action", "reject"))
+            }
             for (index in 0 until rules.length()) {
                 val rule = rules.optJSONObject(index) ?: continue
                 if (!inserted && rule.optString("action") !in listOf("sniff", "hijack-dns")) {
-                    mergedRules.put(rejectRule)
+                    missingRules.forEach(mergedRules::put)
                     inserted = true
                 }
                 mergedRules.put(rule)
             }
             if (!inserted) {
-                mergedRules.put(rejectRule)
+                missingRules.forEach(mergedRules::put)
             }
             route.put("rules", mergedRules)
         }
@@ -131,12 +142,13 @@ object RuntimeProfile {
         when (outbound.optString("type")) {
             "urltest" -> {
                 val intervalSec = parseDurationSeconds(outbound.optString("interval"))
-                if (intervalSec == null || intervalSec < 600L) {
-                    outbound.put("interval", "10m")
-                }
+                val effectiveIntervalSec = if (intervalSec == null || intervalSec < 1800L) {
+                    outbound.put("interval", "30m")
+                    1800L
+                } else intervalSec
                 val idleTimeoutSec = parseDurationSeconds(outbound.optString("idle_timeout"))
-                if (idleTimeoutSec == null || idleTimeoutSec < 600L) {
-                    outbound.put("idle_timeout", "10m")
+                if (idleTimeoutSec == null || idleTimeoutSec < effectiveIntervalSec) {
+                    outbound.put("idle_timeout", "${effectiveIntervalSec / 60L}m")
                 }
             }
             "tuic" -> {

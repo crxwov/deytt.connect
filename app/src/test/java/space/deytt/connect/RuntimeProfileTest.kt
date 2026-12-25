@@ -39,6 +39,8 @@ class RuntimeProfileTest {
         val rules = route.getJSONArray("rules")
         assertEquals(6, rules.getJSONObject(0).getInt("ip_version"))
         assertEquals("reject", rules.getJSONObject(0).getString("action"))
+        assertEquals("quic", rules.getJSONObject(1).getString("protocol"))
+        assertEquals("reject", rules.getJSONObject(1).getString("action"))
         assertEquals("local", localDns.getString("type"))
         assertFalse(localDns.has("server"))
         assertFalse(localDns.has("server_port"))
@@ -125,6 +127,7 @@ class RuntimeProfileTest {
                 "outbounds":[
                     {"type":"urltest","tag":"auto-fast","outbounds":["route:NL"],"interval":"30s","idle_timeout":"30s"},
                     {"type":"urltest","tag":"auto-slow","outbounds":["route:NL"],"interval":"15m","idle_timeout":"15m"},
+                    {"type":"urltest","tag":"auto-hour","outbounds":["route:NL"],"interval":"1h","idle_timeout":"30m"},
                     {"type":"tuic","tag":"route:NL:TUIC","heartbeat":"10s"},
                     {"type":"tuic","tag":"route:DE:TUIC"},
                     {"type":"tuic","tag":"route:IT:TUIC","heartbeat":"90s"},
@@ -141,18 +144,20 @@ class RuntimeProfileTest {
         val root = JSONObject(result)
         assertEquals("warn", root.getJSONObject("log").getString("level"))
         val outbounds = root.getJSONArray("outbounds")
-        assertEquals("10m", outbounds.getJSONObject(0).getString("interval"))
-        assertEquals("10m", outbounds.getJSONObject(0).getString("idle_timeout"))
-        assertEquals("15m", outbounds.getJSONObject(1).getString("interval"))
-        assertEquals("15m", outbounds.getJSONObject(1).getString("idle_timeout"))
-        assertEquals("60s", outbounds.getJSONObject(2).getString("heartbeat"))
+        assertEquals("30m", outbounds.getJSONObject(0).getString("interval"))
+        assertEquals("30m", outbounds.getJSONObject(0).getString("idle_timeout"))
+        assertEquals("30m", outbounds.getJSONObject(1).getString("interval"))
+        assertEquals("30m", outbounds.getJSONObject(1).getString("idle_timeout"))
+        assertEquals("1h", outbounds.getJSONObject(2).getString("interval"))
+        assertEquals("60m", outbounds.getJSONObject(2).getString("idle_timeout"))
         assertEquals("60s", outbounds.getJSONObject(3).getString("heartbeat"))
-        assertEquals("90s", outbounds.getJSONObject(4).getString("heartbeat"))
-        assertEquals("120s", outbounds.getJSONObject(5).getString("idle_session_check_interval"))
-        assertEquals(0, outbounds.getJSONObject(5).getInt("min_idle_session"))
+        assertEquals("60s", outbounds.getJSONObject(4).getString("heartbeat"))
+        assertEquals("90s", outbounds.getJSONObject(5).getString("heartbeat"))
         assertEquals("120s", outbounds.getJSONObject(6).getString("idle_session_check_interval"))
         assertEquals(0, outbounds.getJSONObject(6).getInt("min_idle_session"))
-        assertEquals("120s", outbounds.getJSONObject(7).getString("hop_interval"))
+        assertEquals("120s", outbounds.getJSONObject(7).getString("idle_session_check_interval"))
+        assertEquals(0, outbounds.getJSONObject(7).getInt("min_idle_session"))
+        assertEquals("120s", outbounds.getJSONObject(8).getString("hop_interval"))
         val endpoint = root.getJSONArray("endpoints").getJSONObject(0)
         assertEquals(60, endpoint.getInt("persistent_keepalive_interval"))
         assertEquals(60, endpoint.getJSONArray("peers").getJSONObject(0).getInt("persistent_keepalive_interval"))
