@@ -12,6 +12,7 @@ Before changing brand copy or visual assets, consult the [brand guide](brand-gui
 | Split tunneling & DPI bypass | Domain routing, AWG bridge, ByeDPI (Android), Zapret2 (Windows) | [split-tunneling.md](split-tunneling.md) |
 | Protocol marks | Vector symbol provenance for VLESS, Hysteria, AWG, Trojan, AnyTLS | [protocol-marks.md](protocol-marks.md) |
 | OpenFlux module | Managed OpenFlux Cups carrier proxy & Linux exit helper | [../openflux-tunnel/README.md](../openflux-tunnel/README.md) |
+| Shared Rust core | Pure-logic `deytt-core` crate, C ABI contract & Windows FFI build | [rust-core.md](rust-core.md) |
 
 ## Build, Packaging & Security
 
