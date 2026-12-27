@@ -22,6 +22,7 @@ import space.deytt.connect.DeyttUi.note
 import space.deytt.connect.DeyttUi.prefersReducedMotion
 import space.deytt.connect.DeyttUi.pressFeedback
 import space.deytt.connect.DeyttUi.ripple
+import space.deytt.connect.DeyttUi.cardSurface
 import space.deytt.connect.DeyttUi.rounded
 import space.deytt.connect.DeyttUi.routePairMark
 import space.deytt.connect.DeyttUi.row
@@ -49,6 +50,7 @@ internal class RoutePageView(
         val storedSamples = RouteQualityStore.readAll(host, routeConfigurationKeys)
         val selectedId = host.getCachedSelectedRoute().id
         val countryGroups = RouteCatalog.countryGroups(routes)
+        val material = DeyttUi.style == InterfaceStyle.MATERIAL
         expandedCountryCodes.retainAll(countryGroups.mapTo(mutableSetOf()) { it.first })
         val root = host.screen(withBackdrop = true)
         root.addView(host.header("", "Маршруты"))
@@ -182,7 +184,7 @@ internal class RoutePageView(
         root.addView(spacer(24, host))
         root.addView(host.sectionLabel(copy("Страны", "Countries")))
         val countryCards = ArrayList<View>(countryGroups.size)
-        countryGroups.forEach { (code, countryRoutes) ->
+        countryGroups.forEachIndexed { countryIndex, (code, countryRoutes) ->
             val networkRoutes = countryRoutes.filter { it.engine == TunnelEngine.LIBBOX }
                 .sortedBy { presenter.routeProtocolOrder(it.protocol) }
             val awgRoutes = countryRoutes.filter { it.engine == TunnelEngine.AMNEZIAWG }
@@ -218,8 +220,14 @@ internal class RoutePageView(
             val detail = LinearLayout(host).apply {
                 orientation = LinearLayout.VERTICAL
                 visibility = if (code in expandedCountryCodes) View.VISIBLE else View.GONE
-                setBackgroundColor(Color.TRANSPARENT)
-                setPadding(0, 0, 0, 0)
+                if (material) {
+                    background = host.rounded(if (DeyttUi.materialDark) DeyttUi.SURFACE_2 else DeyttUi.BG, 18f)
+                    clipToOutline = true
+                    setPadding(host.dp(4), host.dp(4), host.dp(4), host.dp(4))
+                } else {
+                    setBackgroundColor(Color.TRANSPARENT)
+                    setPadding(0, 0, 0, 0)
+                }
             }
             val summary = host.text(
                 presenter.styling.cachedLatencySummary(cachedSamples) ?: copy("Отклик: —", "Response: —"),
@@ -234,7 +242,7 @@ internal class RoutePageView(
             val countryState = lazy(LazyThreadSafetyMode.NONE) {
                 val rowById = linkedMapOf<String, ProbeRouteRow>()
                 countryRoutes.forEachIndexed { index, route ->
-                    if (index > 0) detail.addView(View(host).apply { setBackgroundColor(LINE) },
+                    if (index > 0 && !material) detail.addView(View(host).apply { setBackgroundColor(LINE) },
                         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, host.dp(1)).apply {
                             leftMargin = host.dp(58)
                             rightMargin = host.dp(16)
@@ -299,6 +307,9 @@ internal class RoutePageView(
                     val item = host.row(rowTitle, rowSubtitle, leading, "",
                         emphasis = route.id == selectedId)
                     presenter.styling.applyRankBackground(item, grade, route.id == selectedId)
+                    if (material) {
+                        item.setPadding(host.dp(10), host.dp(8), host.dp(10), host.dp(8))
+                    }
                     val protocolDrawable = when (route.protocol) {
                         RouteProtocol.AWG15, RouteProtocol.AWG31 -> R.drawable.ic_amneziawg
                         RouteProtocol.VLESS -> R.drawable.ic_xray
@@ -320,7 +331,18 @@ internal class RoutePageView(
                         }, 0, params)
                     }
                     val metricsColumn = item.getChildAt(1) as LinearLayout
-                    metric.setPadding(0, host.dp(4), 0, host.dp(2))
+                    if (material) {
+                        (metricsColumn.getChildAt(0) as? TextView)?.apply {
+                            textSize = 14f
+                            setTextColor(TEXT)
+                        }
+                        (metricsColumn.getChildAt(1) as? TextView)?.apply {
+                            textSize = 11f
+                            maxLines = Int.MAX_VALUE
+                            ellipsize = null
+                        }
+                    }
+                    if (material) metric.setPadding(0, host.dp(4), 0, host.dp(2))
                     metricsColumn.addView(metric)
                     item.setOnClickListener { host.selectRoute(route) }
                     val probeRow = ProbeRouteRow(route, metric, progress, item)
@@ -332,21 +354,66 @@ internal class RoutePageView(
                         metric.setOnClickListener { presenter.startAwgProbe(probeRow) }
                     }
                     rowById[route.id] = probeRow
-                    detail.addView(item)
+                    if (material) {
+                        detail.addView(item, LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply {
+                            topMargin = host.dp(2)
+                            bottomMargin = host.dp(2)
+                        })
+                    } else detail.addView(item)
                 }
                 CountryProbeState(code, networkRoutes + awgRoutes, rowById, summary, summaryProgress)
             }
             if (code in expandedCountryCodes) countryState.value
             val countryTitle = if (RouteCatalog.isCountryCode(code)) AppLanguage.countryName(host, code) else first.country
+            val countrySelected = countryRoutes.any { it.id == selectedId }
+            fun flagSurface(expanded: Boolean) = when {
+                countrySelected -> PetalBadge(DeyttUi.SURFACE)
+                expanded -> PetalBadge()
+                else -> host.rounded(DeyttUi.SURFACE_2, 20f)
+            }
+            fun countrySurface(expanded: Boolean) = GradientDrawable().apply {
+                val top = host.dp(if (countryIndex == 0 || expanded) 26 else 7).toFloat()
+                val bottom = host.dp(if (countryIndex == countryGroups.lastIndex || expanded) 26 else 7).toFloat()
+                cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
+                setColor(when {
+                    countrySelected -> DeyttUi.SELECTED
+                    expanded -> DeyttUi.SURFACE_2
+                    else -> DeyttUi.SURFACE
+                })
+            }
+            val countryGroup = routeGroup()
             val countryHeader = host.row(
                 countryTitle,
                 if (protocolSummary.isBlank()) "Маршруты не найдены" else protocolSummary,
                 first.flag,
                 "⌄",
-                emphasis = countryRoutes.any { it.id == selectedId },
+                emphasis = countrySelected,
             ).apply {
                 contentDescription = host.uiCopy("Раскрыть выходы $countryTitle; откроется проверка HTTP маршрутов")
                 background = ColorDrawable(Color.TRANSPARENT)
+                if (material) {
+                    minimumHeight = host.dp(68)
+                    setPadding(host.dp(14), host.dp(10), host.dp(14), host.dp(10))
+                    (getChildAt(0) as? TextView)?.apply {
+                        background = flagSurface(code in expandedCountryCodes)
+                        letterSpacing = 0f
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 21f)
+                    }
+                    val labels = getChildAt(1) as? LinearLayout
+                    (labels?.getChildAt(0) as? TextView)?.apply {
+                        textSize = 16f
+                        setTextColor(TEXT)
+                    }
+                    (labels?.getChildAt(1) as? TextView)?.apply {
+                        textSize = 11f
+                        maxLines = Int.MAX_VALUE
+                        ellipsize = null
+                        setTextColor(MUTED)
+                    }
+                }
                 findViewWithTag<android.widget.ImageView>("country-chevron")?.rotation = if (code in expandedCountryCodes) 270f else 90f
                 setOnClickListener {
                     val expanded = detail.visibility != View.VISIBLE
@@ -357,6 +424,10 @@ internal class RoutePageView(
                     detail.visibility = if (expanded) View.VISIBLE else View.GONE
                     headerDivider.visibility = if (expanded) View.VISIBLE else View.GONE
                     if (expanded) expandedCountryCodes.add(code) else expandedCountryCodes.remove(code)
+                    if (material) {
+                        countryGroup.background = countrySurface(expanded)
+                        getChildAt(0).background = flagSurface(expanded)
+                    }
                     val chevron = findViewWithTag<android.widget.ImageView>("country-chevron")
                     val targetRotation = if (expanded) 270f else 90f
                     val canAnimate = with(DeyttUi) { host.motionAllowed() }
@@ -404,16 +475,27 @@ internal class RoutePageView(
                     else presenter.cancelCountryProbe(countryState.value)
                 }
             }
-            val countryGroup = routeGroup()
             countryCards.add(countryGroup)
-            val countrySelected = countryRoutes.any { it.id == selectedId }
-            countryGroup.background = host.rowSurface(countrySelected, 22f)
+            countryGroup.background = if (material) countrySurface(code in expandedCountryCodes)
+                else host.rowSurface(countrySelected, 22f)
             countryGroup.clipToOutline = true
-            countryGroup.addView(countryHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            countryGroup.addView(headerDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, host.dp(1)))
-            countryGroup.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            if (material) countryGroup.setPadding(0, 0, 0, 0)
+            countryGroup.addView(countryHeader)
+            countryGroup.addView(headerDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, host.dp(1)).apply {
+                if (material) {
+                    leftMargin = host.dp(16)
+                    rightMargin = host.dp(16)
+                }
+            })
+            countryGroup.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (material) {
+                    leftMargin = host.dp(4)
+                    rightMargin = host.dp(4)
+                    bottomMargin = host.dp(4)
+                }
+            })
             root.addView(countryGroup)
-            root.addView(spacer(8, host))
+            root.addView(spacer(if (material) 3 else 8, host))
         }
         if (routes.isEmpty()) {
             root.addView(host.note("Пока нет маршрутов. Обновите подписку по ссылке, с которой открывали приложение.", AMBER))
@@ -453,12 +535,13 @@ internal class RoutePageView(
     }
 
     internal fun buildLteWhitelistRow(route: DeyttRoute, selected: Boolean): View {
+        val material = DeyttUi.style == InterfaceStyle.MATERIAL
         val root = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = host.dp(64)
             setPadding(host.dp(8), host.dp(8), host.dp(8), host.dp(8))
-            background = host.rowSurface(selected, 22f)
+            background = if (material) ColorDrawable(Color.TRANSPARENT) else host.rowSurface(selected, 22f)
             isClickable = true
             isFocusable = true
             foreground = host.ripple(22f)
@@ -484,12 +567,17 @@ internal class RoutePageView(
             val barTrack = LinearLayout(host).apply {
                 orientation = LinearLayout.HORIZONTAL
                 weightSum = 1f
-                background = host.rounded(0x28FFFFFF, 3f, Color.TRANSPARENT)
+                background = host.rounded(
+                    if (material) DeyttUi.SURFACE_2 else 0x28FFFFFF,
+                    3f,
+                    Color.TRANSPARENT,
+                )
                 if (fraction > 0f) {
                     val fill = View(host).apply {
                         val gd = GradientDrawable(
                             GradientDrawable.Orientation.LEFT_RIGHT,
-                            intArrayOf(0xFF38BDF8.toInt(), 0xFF10B981.toInt())
+                            if (material) intArrayOf(DeyttUi.SKY, DeyttUi.MINT)
+                            else intArrayOf(0xFF38BDF8.toInt(), 0xFF10B981.toInt()),
                         )
                         gd.cornerRadius = host.dp(3).toFloat()
                         background = gd
@@ -581,12 +669,31 @@ internal class RoutePageView(
         orientation = LinearLayout.VERTICAL
         clipChildren = false
         clipToPadding = false
+        if (DeyttUi.style == InterfaceStyle.MATERIAL) {
+            background = host.cardSurface(radius = 20f)
+            clipToOutline = true
+            setPadding(host.dp(4), host.dp(4), host.dp(4), host.dp(4))
+        }
     }
 
     internal fun appendToGroup(group: LinearLayout, item: View) {
-        group.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            if (group.childCount > 0) topMargin = host.dp(7)
-        })
+        if (DeyttUi.style == InterfaceStyle.MATERIAL) {
+            if (group.childCount > 0) {
+                group.addView(View(host).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    host.dp(1),
+                ).apply {
+                    leftMargin = host.dp(54)
+                    rightMargin = host.dp(12)
+                })
+            }
+            item.background = ColorDrawable(Color.TRANSPARENT)
+            group.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        } else {
+            group.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (group.childCount > 0) topMargin = host.dp(7)
+            })
+        }
     }
 
 }

@@ -64,10 +64,14 @@ internal class HomeMetricExplanationSheet(
         }
         val note = if (english) "The moving points illustrate traffic direction; packet contents are not captured."
             else "Движущиеся точки показывают направление потока. Содержимое пакетов не считывается."
-        val accent = when (flow) {
+        val accent = if (DeyttUi.materialLight) when (flow) {
+            "upload" -> 0xFFB8165D.toInt()
+            "download" -> 0xFF7C3AED.toInt()
+            else -> 0xFF1D58D8.toInt()
+        } else when (flow) {
             "upload" -> DeyttUi.MINT
             "download" -> DeyttUi.AMBER
-            else -> 0xFFAEB1CD.toInt()
+            else -> if (DeyttUi.style == InterfaceStyle.MATERIAL) DeyttUi.ACTIVE else 0xFFAEB1CD.toInt()
         }
         currentTrafficExplanation?.dismiss()
         val dialog = Dialog(host)

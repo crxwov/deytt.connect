@@ -6,6 +6,22 @@ namespace DeyttConnect.Protocol.Tests;
 
 public sealed class TunnelProfileBuilderTests
 {
+    [Theory]
+    [InlineData("DE", "20000:28419,28456:50000")]
+    [InlineData("FI", "20000:50000")]
+    public void HysteriaSkipsGermanTransitPorts(string region, string expected)
+    {
+        var tag = $"route:{region}:HYSTERIA2";
+        var source = JsonNode.Parse(Profile(tag))!;
+        var outbound = source["outbounds"]![1]!.AsObject();
+        outbound["type"] = "hysteria2";
+        outbound.Remove("server_port");
+        outbound["server_ports"] = new JsonArray("8443", "20000-50000");
+        var result = JsonNode.Parse(TunnelProfileBuilder.Build(source.ToJsonString(), tag))!;
+        var route = result["outbounds"]!.AsArray().Single(o => o!["tag"]!.ToString() == tag)!;
+        Assert.Equal("8443:8443," + expected, string.Join(",", route["server_ports"]!.AsArray()));
+    }
+
     private const string AutoTag = "🌍 автоподбор";
 
     [Theory]
@@ -186,6 +202,65 @@ public sealed class TunnelProfileBuilderTests
         var experimental = telemetryJson["experimental"]!.AsObject();
         Assert.True(experimental.ContainsKey("clash_api"));
         Assert.False(experimental.ContainsKey("cache_file"));
+    }
+
+    [Theory]
+    [InlineData("tor")]
+    [InlineData("ssh")]
+    [InlineData("unknown-proto")]
+    public void BuildRejectsDisallowedOutboundTypes(string type)
+    {
+        var profile = JsonNode.Parse(Profile("route:NL:VLESS"))!.AsObject();
+        var outbounds = profile["outbounds"]!.AsArray();
+        outbounds.Add(new JsonObject
+        {
+            ["type"] = type,
+            ["tag"] = "route:DE:VLESS",
+            ["executable_path"] = @"C:\Windows\System32\cmd.exe",
+        });
+
+        Assert.Throws<InvalidDataException>(() =>
+            TunnelProfileBuilder.Build(profile.ToJsonString(), "route:DE:VLESS"));
+    }
+
+    [Fact]
+    public void BuildStripsUserSuppliedEndpointsAndFilePathKeys()
+    {
+        var profile = JsonNode.Parse(Profile("route:NL:VLESS"))!.AsObject();
+        profile["endpoints"] = new JsonArray(new JsonObject
+        {
+            ["type"] = "tailscale",
+            ["tag"] = "ts-evil",
+            ["state_directory"] = @"C:\Windows\Temp",
+        });
+        var outbound = profile["outbounds"]!.AsArray().OfType<JsonObject>()
+            .First(o => o["tag"]?.ToString() == "route:NL:VLESS");
+        outbound["tls"] = new JsonObject
+        {
+            ["enabled"] = true,
+            ["certificate_path"] = @"C:\secret.pem",
+            ["key_path"] = @"C:\secret.key",
+        };
+        var route = profile["route"]!.AsObject();
+        route["rule_set"] = new JsonArray(new JsonObject
+        {
+            ["tag"] = "evil-ruleset",
+            ["type"] = "local",
+            ["format"] = "binary",
+            ["path"] = @"C:\Windows\System32\config\SAM",
+        });
+
+        var runtime = JsonNode.Parse(
+            TunnelProfileBuilder.Build(profile.ToJsonString(), "route:NL:VLESS"))!.AsObject();
+        Assert.False(runtime.ContainsKey("endpoints"));
+        var runtimeOutbound = runtime["outbounds"]!.AsArray().OfType<JsonObject>()
+            .First(o => o["tag"]?.ToString() == "route:NL:VLESS");
+        var tls = runtimeOutbound["tls"]!.AsObject();
+        Assert.False(tls.ContainsKey("certificate_path"));
+        Assert.False(tls.ContainsKey("key_path"));
+        var ruleSets = runtime["route"]?["rule_set"] as JsonArray;
+        Assert.True(ruleSets is null || !ruleSets.OfType<JsonObject>()
+            .Any(rs => rs["tag"]?.ToString() == "evil-ruleset"));
     }
 
     private const string LegacyAwgProfile = """
@@ -791,6 +866,37 @@ public sealed class TunnelProfileBuilderTests
             var vpnOnly = JsonNode.Parse(TunnelProfileBuilder.Build(
                 Profile("route:NL:VLESS"), "route:NL:VLESS", splitTunnelMode: "vpn_only", geoDirectory: tempGeoDir))!;
             Assert.Null(vpnOnly["route"]!["rule_set"]);
+
+            var remoteProfile = JsonNode.Parse(Profile("route:NL:VLESS"))!.AsObject();
+            remoteProfile["route"]!["rule_set"] = new JsonArray(
+                new JsonObject
+                {
+                    ["tag"] = "geosite-ru",
+                    ["type"] = "remote",
+                    ["format"] = "binary",
+                    ["url"] = "https://example.invalid/geosite-ru.srs",
+                    ["download_detour"] = "direct",
+                },
+                new JsonObject
+                {
+                    ["tag"] = "geoip-ru",
+                    ["type"] = "remote",
+                    ["format"] = "binary",
+                    ["url"] = "https://example.invalid/geoip-ru.srs",
+                    ["download_detour"] = "direct",
+                });
+            var overridden = JsonNode.Parse(TunnelProfileBuilder.Build(
+                remoteProfile.ToJsonString(), "route:NL:VLESS", geoDirectory: tempGeoDir))!;
+            var overriddenSets = overridden["route"]!["rule_set"]!.AsArray().OfType<JsonObject>().ToArray();
+            Assert.Equal(2, overriddenSets.Length);
+            Assert.All(overriddenSets, set =>
+            {
+                Assert.Equal("local", set["type"]!.GetValue<string>());
+                Assert.Null(set["url"]);
+                Assert.Null(set["download_detour"]);
+            });
+            Assert.Equal(geositePath, overriddenSets.Single(s => s["tag"]!.GetValue<string>() == "geosite-ru")["path"]!.GetValue<string>());
+            Assert.Equal(geoipPath, overriddenSets.Single(s => s["tag"]!.GetValue<string>() == "geoip-ru")["path"]!.GetValue<string>());
         }
         finally
         {

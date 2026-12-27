@@ -411,6 +411,63 @@ class SubscriptionClientTest {
     }
 
     @Test
+    fun slowAwgManifestAndParallelServerFetchesFitIndependentGenerationBudgets() {
+        val elapsedNanos = mapOf(
+            "amneziawg" to java.util.concurrent.atomic.AtomicLong(),
+            "amneziawg31" to java.util.concurrent.atomic.AtomicLong(),
+        )
+        val budgets = elapsedNanos.mapValues { (_, clock) ->
+            SubscriptionClient.newAwgRequestBudget { clock.get() }
+        }
+        val serverList = """
+            [{"id":"nl","label":"Нидерланды","short_label":"NL"},
+             {"id":"de","label":"Германия","short_label":"DE"},
+             {"id":"fi","label":"Финляндия","short_label":"FI"},
+             {"id":"it","label":"Италия","short_label":"IT"},
+             {"id":"se","label":"Швеция","short_label":"SE"},
+             {"id":"fr","label":"Франция","short_label":"FR"},
+             {"id":"pl","label":"Польша","short_label":"PL"}]
+        """.trimIndent()
+        val transport = object : SubscriptionClient.SubscriptionHttpTransport {
+            override fun get(url: String, accept: String): SubscriptionClient.SubscriptionHttpResponse {
+                val format = if (url.contains("format=amneziawg31")) "amneziawg31" else "amneziawg"
+                val clock = elapsedNanos.getValue(format)
+                if (url.contains("server_id=")) {
+                    // Six child downloads need two parallel waves after the slow manifest.
+                    val serverId = url.substringAfter("server_id=")
+                    val finishedAt = if (serverId in setOf("de", "fi", "it", "se")) {
+                        7_500_000_000L
+                    } else {
+                        11_000_000_000L
+                    }
+                    clock.updateAndGet { current -> maxOf(current, finishedAt) }
+                } else {
+                    clock.set(4_000_000_000L)
+                }
+                budgets.getValue(format).check()
+                val is31 = format == "amneziawg31"
+                return SubscriptionClient.SubscriptionHttpResponse(
+                    200,
+                    body = if (is31) VALID_AWG31_CONFIG else VALID_AWG_CONFIG,
+                    awgServers = if (url.contains("server_id=")) null else serverList,
+                )
+            }
+        }
+
+        val results = SubscriptionClient.fetchAwgGenerationsForTest(
+            "https://deytt.space/sub/token",
+            transport,
+        )
+
+        assertEquals(
+            listOf(SubscriptionClient.AwgFetchState.AVAILABLE, SubscriptionClient.AwgFetchState.AVAILABLE),
+            results.map(SubscriptionClient.AwgFetchResult::state),
+        )
+        assertEquals(listOf("15", "31"), results.map(SubscriptionClient.AwgFetchResult::version))
+        assertEquals(listOf(7, 7), results.map { it.profiles.size })
+    }
+
+    @Test
     fun allAdvertisedAwgServersRemainAVisiblePartialFailure() {
         val result = SubscriptionClient.fetchAwgProfilesForTest(
             "https://deytt.space/sub/token",
@@ -490,6 +547,53 @@ class SubscriptionClientTest {
                 FakeTransport(SubscriptionClient.SubscriptionHttpResponse(403, body = """{"error":"device_blocked"}""")))
         }.exceptionOrNull() as SubscriptionHttpFailure
         assertTrue(SubscriptionErrorText.userMessage(error).contains("заблокирован"))
+    }
+
+    @Test
+    fun awgGenerationsAndServersFetchSequentially() {
+        val active = java.util.concurrent.atomic.AtomicInteger()
+        val maxActive = java.util.concurrent.atomic.AtomicInteger()
+        val servers = """[{"id":"de","label":"Германия","short_label":"DE"},{"id":"fi","label":"Финляндия","short_label":"FI"}]"""
+        val transport = object : SubscriptionClient.SubscriptionHttpTransport {
+            override fun get(url: String, accept: String): SubscriptionClient.SubscriptionHttpResponse {
+                val now = active.incrementAndGet()
+                maxActive.accumulateAndGet(now, ::maxOf)
+                try {
+                    Thread.sleep(10)
+                    val is31 = url.contains("format=amneziawg31")
+                    return SubscriptionClient.SubscriptionHttpResponse(
+                        200,
+                        body = if (is31) VALID_AWG31_CONFIG else VALID_AWG_CONFIG,
+                        awgServers = if (url.contains("server_id=")) null else servers,
+                    )
+                } finally {
+                    active.decrementAndGet()
+                }
+            }
+        }
+        val results = SubscriptionClient.fetchAwgGenerationsForTest("https://deytt.space/sub/token", transport)
+        assertEquals(1, maxActive.get())
+        assertEquals(listOf(2, 2), results.map { it.profiles.size })
+        assertTrue(results.all { it.state == SubscriptionClient.AwgFetchState.AVAILABLE })
+    }
+
+    @Test
+    fun deadlineExceptionOnSingleAwgServerUsesTransientWarning() {
+        val servers = """[{"id":"de","label":"Германия","short_label":"DE"},{"id":"fi","label":"Финляндия","short_label":"FI"}]"""
+        val transport = object : SubscriptionClient.SubscriptionHttpTransport {
+            override fun get(url: String, accept: String): SubscriptionClient.SubscriptionHttpResponse {
+                if (url.contains("server_id=fi")) throw SubscriptionDeadlineException()
+                return SubscriptionClient.SubscriptionHttpResponse(
+                    200,
+                    body = VALID_AWG31_CONFIG,
+                    awgServers = if (url.contains("server_id=")) null else servers,
+                )
+            }
+        }
+        val result = SubscriptionClient.fetchAwgProfilesForTest("https://deytt.space/sub/token", "amneziawg31", "31", transport)
+        assertEquals(SubscriptionClient.AwgFetchState.PARTIAL_FAILURE, result.state)
+        assertEquals(listOf("awg31:de"), result.profiles.map(AwgProfile::id))
+        assertTrue(result.warning.orEmpty().contains("временно не ответила"))
     }
 
     @Test

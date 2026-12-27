@@ -34,11 +34,11 @@ internal class SubscriptionRequestBudget(
             check()
             return result
         } catch (error: Exception) {
+            connection.disconnect()
             check()
             throw error
         } finally {
             watcher.cancel(false)
-            connection.disconnect()
         }
     }
 

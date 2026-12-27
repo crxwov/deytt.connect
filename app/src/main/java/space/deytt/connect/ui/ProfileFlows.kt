@@ -406,7 +406,7 @@ internal class ProfileFlows(
         devicesGroup.addView(happDevices)
         appSessions = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
         devicesGroup.addView(appSessions)
-        devicesGroup.addView(host.row(
+        appendProfileRow(devicesGroup, host.row(
             copy("сбросить ключи", "reset keys"),
             copy("отозвать действующие ключи выбранного типа", "revoke active keys for the selected type"),
             "↻",
@@ -434,13 +434,13 @@ internal class ProfileFlows(
             orientation = LinearLayout.VERTICAL
             setPadding(host.dp(10), 0, host.dp(10), host.dp(10))
         }
-        helpGroup.addView(host.row(
+        appendProfileRow(helpGroup, host.row(
             copy("поддержка в telegram", "telegram support"),
             copy("открыть запасной канал", "open the external channel"),
             "TELEGRAM_ICON",
             "↗",
         ).apply { setOnClickListener { openHttps(supportUrl) } })
-        helpGroup.addView(host.row(
+        appendProfileRow(helpGroup, host.row(
             copy("условия использования", "terms of service"),
             copy("читать в приложении", "read in the app"),
             "DOC_ICON",
@@ -449,7 +449,7 @@ internal class ProfileFlows(
             (layoutParams as? LinearLayout.LayoutParams)?.topMargin = host.dp(6)
             setOnClickListener { openDocument("terms") }
         })
-        helpGroup.addView(host.row(
+        appendProfileRow(helpGroup, host.row(
             copy("политика конфиденциальности", "privacy policy"),
             copy("читать в приложении", "read in the app"),
             "SHIELD_ICON",
@@ -574,7 +574,8 @@ internal class ProfileFlows(
             }
             val fill = View(host).apply {
                 background = host.rounded(
-                    if (bytes == peak.second && peak.second > 0L) 0xFF38BDF8.toInt() else 0x9938BDF8.toInt(),
+                    if (DeyttUi.style == InterfaceStyle.MATERIAL) DeyttUi.SKY
+                    else if (bytes == peak.second && peak.second > 0L) 0xFF38BDF8.toInt() else 0x9938BDF8.toInt(),
                     3f,
                 )
             }
@@ -611,7 +612,11 @@ internal class ProfileFlows(
                 if (isPeak) background = host.rowSurface(true, 12f)
                 contentDescription = "${displayDate("${date}T00:00:00", false)} · ${formatBytes(bytes)}"
             }
-            row.addView(host.text(displayDate("${date}T00:00:00", false), 12f, if (isPeak) Color.WHITE else TEXT))
+            row.addView(host.text(
+                displayDate("${date}T00:00:00", false),
+                12f,
+                if (isPeak && DeyttUi.style != InterfaceStyle.MATERIAL) Color.WHITE else TEXT,
+            ))
             row.addView(host.text(formatBytes(bytes), 12f, if (isPeak) DeyttUi.SKY else MUTED).apply {
                 gravity = Gravity.END
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -912,7 +917,7 @@ internal class ProfileFlows(
             val deviceIcon = if (platform.contains("windows", true) || platform.contains("desktop", true) ||
                 platform.contains("mac", true) || platform.contains("linux", true)
             ) "DEVICE_DESKTOP" else "DEVICE_PHONE"
-            container.addView(host.row(model, detail, deviceIcon, "›").apply {
+            appendProfileRow(container, host.row(model, detail, deviceIcon, "›").apply {
                 setOnClickListener {
                     val information = buildList {
                         add("Happ · $os")
@@ -927,9 +932,7 @@ internal class ProfileFlows(
                     ) { _, _ -> confirmHappDeviceChange(id, model, !blocked) }
                     dialog.show()
                 }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = host.dp(7)
-            })
+            }, spaced = true)
         }
         if (container.childCount == 0) {
             container.addView(host.note("пока нет зарегистрированных устройств happ.", MUTED))
@@ -980,6 +983,30 @@ internal class ProfileFlows(
     }
 
     private fun copy(ru: String, en: String): String = if (AppLanguage.current(host) == AppLanguage.EN) en else ru
+
+    private fun appendProfileRow(group: LinearLayout, row: View, spaced: Boolean = false) {
+        if (DeyttUi.style == InterfaceStyle.MATERIAL) {
+            if (group.getChildAt(group.childCount - 1)?.tag == "material-connected-row") {
+                group.addView(View(host).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    host.dp(1),
+                ).apply {
+                    leftMargin = host.dp(54)
+                    rightMargin = host.dp(12)
+                })
+            }
+            row.background = ColorDrawable(Color.TRANSPARENT)
+            row.tag = "material-connected-row"
+            group.addView(row)
+        } else if (!spaced) {
+            group.addView(row)
+        } else {
+            group.addView(row, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = host.dp(7) })
+        }
+    }
 
     private fun setActionStatus(message: String, error: Boolean = false, retry: (() -> Unit)? = null) {
         actionStatus?.apply {
@@ -1042,7 +1069,7 @@ internal class ProfileFlows(
                             os?.contains("linux", ignoreCase = true) == true
                         ) "DEVICE_DESKTOP" else "DEVICE_PHONE"
                         val id = session.optString("id")
-                        container.addView(host.row(label, deviceDescription, deviceIcon, "›").apply {
+                        appendProfileRow(container, host.row(label, deviceDescription, deviceIcon, "›").apply {
                             setOnClickListener {
                                 val builder = AppDialog.Builder(host).setTitle(label)
                                     .setMessage(listOfNotNull(os, copy("вход", "signed in") + ": " + displayDate(session.optString("created_at"))).joinToString("\n") + "\n" +
@@ -1056,15 +1083,13 @@ internal class ProfileFlows(
                                 }
                                 builder.show()
                             }
-                        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = host.dp(7)
-                        })
+                        }, spaced = true)
                     }
                 } }.onFailure { host.runOnUiThread {
                     if (generation != refreshGeneration || !isCurrent(token)) return@runOnUiThread
         appSessions?.apply {
                         removeAllViews()
-                        addView(host.row(copy("сессии не загружены", "sessions unavailable"), copy("нажмите, чтобы повторить", "tap to retry"), "↻", "").apply {
+                        appendProfileRow(this, host.row(copy("сессии не загружены", "sessions unavailable"), copy("нажмите, чтобы повторить", "tap to retry"), "↻", "").apply {
                             setOnClickListener { refreshSessions(generation, token) }
                         })
                     }
@@ -1308,8 +1333,9 @@ internal class ProfileFlows(
             setPadding(host.dp(20), host.dp(18), host.dp(20), host.dp(16))
             background = host.rounded(DeyttUi.SHEET_SURFACE, 26f)
         }
+        val messageColor = if (DeyttUi.style == InterfaceStyle.MATERIAL) DeyttUi.TEXT else Color.WHITE
         root.addView(host.mono("deytt · support", 10f, DeyttUi.MUTED, 650))
-        root.addView(host.text("поддержка", 22f, Color.WHITE, Typeface.BOLD).apply { setPadding(0, host.dp(6), 0, host.dp(2)) })
+        root.addView(host.text("поддержка", 22f, messageColor, Typeface.BOLD).apply { setPadding(0, host.dp(6), 0, host.dp(2)) })
         val status = host.text("загружаем переписку…", 12f, DeyttUi.MUTED).apply { setPadding(0, 0, 0, host.dp(10)) }
         root.addView(status)
         val messageList = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
@@ -1325,12 +1351,16 @@ internal class ProfileFlows(
         val composerCard = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = host.rounded(DeyttUi.SURFACE, 22f, 0x33FFFFFF.toInt())
+            background = host.rounded(
+                DeyttUi.SURFACE,
+                22f,
+                if (DeyttUi.style == InterfaceStyle.MATERIAL) DeyttUi.LINE else 0x33FFFFFF.toInt(),
+            )
             setPadding(host.dp(14), host.dp(4), host.dp(6), host.dp(4))
         }
         val input = EditText(host).apply {
             hint = host.uiCopy("сообщение команде…")
-            setTextColor(Color.WHITE)
+            setTextColor(messageColor)
             setHintTextColor(DeyttUi.MUTED)
             textSize = 14f
             minLines = 1
@@ -1399,7 +1429,7 @@ internal class ProfileFlows(
                     background = host.rounded(
                         if (fromSupport) DeyttUi.SURFACE else DeyttUi.SELECTED,
                         16f,
-                        if (fromSupport) 0x24FFFFFF.toInt() else DeyttUi.LINE
+                        if (fromSupport && DeyttUi.style != InterfaceStyle.MATERIAL) 0x24FFFFFF.toInt() else DeyttUi.LINE
                     )
                 }
                 bubble.addView(host.mono(
@@ -1408,7 +1438,7 @@ internal class ProfileFlows(
                     DeyttUi.MUTED,
                     650
                 ))
-                bubble.addView(host.text("", 13.5f, Color.WHITE).apply {
+                bubble.addView(host.text("", 13.5f, messageColor).apply {
                     text = message.optString("text")
                     setPadding(0, host.dp(4), 0, 0)
                     setTextIsSelectable(true)

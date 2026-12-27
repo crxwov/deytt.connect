@@ -63,7 +63,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
     }
 
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = DeyttUi.LINE
+        color = 0x28FFFFFF
         style = Paint.Style.STROKE
         strokeWidth = dp(1f)
     }
@@ -88,7 +88,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
                 outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
             }
         }
-        background = DeyttUi.starfieldBackground(context)
+        background = NetworkAtmosphereDrawable(context, null, true, 0xFF000000.toInt())
 
         val paddingH = dp(20)
         val paddingV = dp(20)
@@ -114,7 +114,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
         val labelTariff = TextView(context).apply {
             text = if (isEnInitial) "current plan" else "текущий тариф"
             textSize = 11f
-            setTextColor(DeyttUi.MUTED)
+            setTextColor(0xFFB8B8C6.toInt())
             typeface = interTightRegular
             letterSpacing = 0.02f
             setPadding(0, 0, 0, dp(3))
@@ -179,7 +179,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
             val lbl = TextView(context).apply {
                 text = if (isEnInitial) "devices included" else "устройств в тарифе"
                 textSize = 11f
-                setTextColor(DeyttUi.MUTED)
+                setTextColor(0xFFB8B8C6.toInt())
                 typeface = interTightRegular
             }
             labelDevicesView = lbl
@@ -202,7 +202,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
             val lbl = TextView(context).apply {
                 text = if (isEnInitial) "traffic" else "трафик"
                 textSize = 11f
-                setTextColor(DeyttUi.MUTED)
+                setTextColor(0xFFB8B8C6.toInt())
                 typeface = interTightRegular
             }
             labelTrafficView = lbl
@@ -337,6 +337,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
             val fallback = if (isEn) "active" else "активна"
             heroTextView.text = expiryText?.takeIf { it.isNotBlank() } ?: fallback
         }
+        heroTextView.setTextColor(if (isActive) Color.WHITE else 0xFFB8B8C6.toInt())
 
         deviceLimitView.text = if (deviceLimit > 0) deviceLimit.toString() else "∞"
         trafficView.text = formatBytes(trafficTotalBytes, isEn)

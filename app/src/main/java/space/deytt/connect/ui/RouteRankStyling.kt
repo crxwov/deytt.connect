@@ -85,6 +85,8 @@ internal class RouteRankStyling(
     }
 
     fun routeRankBackground(grade: RouteGrade, selected: Boolean): Drawable {
+        if (DeyttUi.style == InterfaceStyle.MATERIAL) return materialRankBackground(grade, selected)
+
         val cornerRadius = host.dp(14).toFloat()
         val insetH = host.dp(6)
         val insetV = host.dp(2)
@@ -123,6 +125,34 @@ internal class RouteRankStyling(
             else -> return ColorDrawable(Color.TRANSPARENT)
         }
     }
+
+    private fun materialRankBackground(grade: RouteGrade, selected: Boolean): Drawable {
+        val fill = when {
+            selected && grade == RouteGrade.GOOD -> withAlpha(DeyttUi.MINT, if (DeyttUi.materialDark) 58 else 35)
+            selected && grade == RouteGrade.POOR -> withAlpha(DeyttUi.CORAL, if (DeyttUi.materialDark) 58 else 35)
+            selected -> DeyttUi.SELECTED
+            grade == RouteGrade.GOOD -> withAlpha(DeyttUi.MINT, if (DeyttUi.materialDark) 38 else 22)
+            grade == RouteGrade.POOR -> withAlpha(DeyttUi.CORAL, if (DeyttUi.materialDark) 38 else 22)
+            else -> return ColorDrawable(Color.TRANSPARENT)
+        }
+        val strokeColor = when (grade) {
+            RouteGrade.GOOD -> DeyttUi.MINT
+            RouteGrade.POOR -> DeyttUi.CORAL
+            else -> DeyttUi.ACTIVE
+        }
+        val background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = host.dp(12).toFloat()
+            setColor(fill)
+            setStroke(host.dp(1), withAlpha(strokeColor, if (selected) 190 else 105))
+        }
+        val insetHorizontal = host.dp(2)
+        val insetVertical = host.dp(1)
+        return InsetDrawable(background, insetHorizontal, insetVertical, insetHorizontal, insetVertical)
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
 
     fun cachedLatencySummary(samples: List<RouteProbeSample>): String? =
         RouteProbeStatistics.latencySummary(samples.mapNotNull { it.latencyMillis })?.let(::latencySummaryLabel)

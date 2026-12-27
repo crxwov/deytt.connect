@@ -21,6 +21,8 @@ class RouteProbePresentationTest {
     fun confirmsAnIsolatedSlowPairOnlyOnceAfterTheTransferSettles() {
         assertFalse(HomeMetricPresentation.shouldConfirmSlowPair(1580L, 137_500L, 1_000L, false))
         assertTrue(HomeMetricPresentation.shouldConfirmSlowPair(1580L, 137_500L, 5_000L, false))
+        assertTrue(HomeMetricPresentation.shouldConfirmSlowPair(474L, 48_375L, 5_000L, false))
+        assertFalse(HomeMetricPresentation.shouldConfirmSlowPair(106L, 48_375L, 5_000L, false))
         assertFalse(HomeMetricPresentation.shouldConfirmSlowPair(1580L, 137_500L, 60_000L, true))
         assertFalse(HomeMetricPresentation.shouldConfirmSlowPair(120L, 7_287_500L, 60_000L, false))
         assertFalse(HomeMetricPresentation.shouldConfirmSlowPair(1580L, null, 60_000L, false))

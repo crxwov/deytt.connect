@@ -581,7 +581,7 @@
       new MutationObserver(() => {
         this.staticDirty = true;
         this.start();
-      }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-atlas-material-palette"] });
       this.reducedMotion.addEventListener("change", () => {
         this.staticDirty = true;
         this.resetIdleMotion();
@@ -676,19 +676,46 @@
     clampZoom(value) { return clamp(value, .82, MAX_ZOOM); }
 
     colors() {
-      if (document.documentElement.dataset.atlasPalette === "android") return {
-        matte: true,
-        sphereLight: "#232323", sphereMid: "#101010", sphereShade: "#000000",
-        sphereEdge: "rgba(120,145,175,.34)", atmosphere: "transparent", atmosphereSoft: "transparent", rimLight: "rgba(180,205,235,.28)",
-        grid: null, land: "#5C5C5C", landDim: "#323232", landHot: "#848484",
-        landHighlight: "#707070", landRelief: "#101010", landLow: "#0D0D0D",
-        border: "#ABABAB", borderAlpha: .28, borderWidth: .7, borderHot: "#A8D0C0",
-        borderGlow: "transparent", route: "#A89570", routeHot: "#DEBD83",
-        download: "#DEBD83", downloadHot: "#F1DAB1", upload: "#91D4BC", uploadHot: "#C2E9DB",
-        control: "#AEB1CD", controlHot: "#D9DAE9",
-        node: "#F5F5F5", nodeCore: "#91D4BC", label: "#F5F5F5", labelMuted: "#A9A9A9",
-        labelBg: "rgba(13,13,13,.86)", labelLeader: "#A0A0A0", labelBorder: "#525252"
-      };
+      if (document.documentElement.dataset.atlasPalette === "android") {
+        if (document.documentElement.dataset.atlasMaterialPalette === "true") {
+          const darkMaterial = document.documentElement.dataset.theme === "dark";
+          const mint = darkMaterial ? "#8BF2CC" : "#007364";
+          const returnLine = darkMaterial ? "#E6D9FC" : "#B8165D";
+          const ocean = darkMaterial ? "#191923" : "#E4E5FC";
+          const halo = darkMaterial ? "rgba(139,242,204,.18)" : "rgba(0,115,100,.18)";
+          return {
+            matte: true, routeFocus: true, grid: null,
+            sphereLight: darkMaterial ? "#242433" : "#FAF9FF",
+            sphereMid: ocean, sphereShade: ocean, sphereEdge: "transparent",
+            atmosphere: "transparent", atmosphereSoft: "transparent",
+            land: darkMaterial ? "#514961" : "#CCC5EE",
+            landDim: darkMaterial ? "#393448" : "#C1B8E7",
+            border: darkMaterial ? ocean : "#624F89", borderAlpha: darkMaterial ? .56 : .35, borderWidth: 1.15,
+            borderHot: mint, borderGlow: "transparent", route: darkMaterial ? returnLine : "#7C3AED", routeHot: mint,
+            download: darkMaterial ? mint : "#7C3AED", downloadHot: darkMaterial ? "#E1FFF5" : "#5B21B6",
+            upload: returnLine, uploadHot: darkMaterial ? "#FFFFFF" : "#9D174D",
+            control: darkMaterial ? "#BCACD6" : "#1D58D8", controlHot: darkMaterial ? returnLine : "#1E40AF",
+            particles: darkMaterial ? null : { download: "#EDE9FE", upload: "#FCE7F3", control: "#DBEAFE" },
+            node: darkMaterial ? "#F4EEFC" : "#FFFFFF", nodeCore: mint,
+            label: darkMaterial ? "#F4EEFC" : "#292139", labelMuted: darkMaterial ? "#CFC5DE" : "#5F5570",
+            labelBg: darkMaterial ? "#272330" : "#FFFFFF", labelLeader: mint, labelBorder: mint,
+            nodeHalo: halo, nodeHoverHalo: halo, nodeUserHalo: halo
+          };
+        }
+        return {
+          matte: true,
+          sphereLight: "#232323", sphereMid: "#101010", sphereShade: "#000000",
+          sphereEdge: "rgba(120,145,175,.34)", atmosphere: "transparent", atmosphereSoft: "transparent", rimLight: "rgba(180,205,235,.28)",
+          grid: null, land: "#5C5C5C", landDim: "#323232", landHot: "#848484",
+          landHighlight: "#707070", landRelief: "#101010", landLow: "#0D0D0D",
+          border: "#ABABAB", borderAlpha: .28, borderWidth: .7, borderHot: "#A8D0C0",
+          borderGlow: "transparent", route: "#A89570", routeHot: "#DEBD83",
+          download: "#DEBD83", downloadHot: "#F1DAB1", upload: "#91D4BC", uploadHot: "#C2E9DB",
+          control: "#AEB1CD", controlHot: "#D9DAE9",
+          node: "#F5F5F5", nodeCore: "#91D4BC", label: "#F5F5F5", labelMuted: "#A9A9A9",
+          labelBg: "rgba(13,13,13,.86)", labelLeader: "#A0A0A0", labelBorder: "#525252"
+        };
+      }
       const windowsPalette = document.documentElement.dataset.atlasPalette === "windows";
       const windowsDark = document.documentElement.dataset.theme !== "light";
       if (windowsPalette) return windowsDark ? {
@@ -773,7 +800,9 @@
       if (colors.matte) {
         context.restore();
         context.save();
-        context.strokeStyle = "rgba(110, 128, 150, 0.24)";
+        context.strokeStyle = document.documentElement.dataset.atlasMaterialPalette === "true"
+          ? colors.sphereEdge || "rgba(110, 128, 150, 0.24)"
+          : "rgba(110, 128, 150, 0.24)";
         context.lineWidth = 0.9;
         context.beginPath();
         context.arc(x, y, radius, 0, TAU);
@@ -901,8 +930,12 @@
         const first = segment[0];
         const last = segment[segment.length - 1];
         landPath.moveTo(first.x, first.y);
-        for (let index = 1; index < segment.length; index += 1)
-          landPath.lineTo(segment[index].x, segment[index].y);
+        for (let index = 1; index < segment.length; index += 1) {
+          const point = segment[index], next = segment[index + 1];
+          if (colors.routeFocus && next) {
+            landPath.quadraticCurveTo(point.x, point.y, (point.x + next.x) / 2, (point.y + next.y) / 2);
+          } else landPath.lineTo(point.x, point.y);
+        }
 
         if (first.z > horizon + .05 || last.z > horizon + .05) {
           landPath.closePath();
@@ -943,16 +976,16 @@
       const effectiveLon = this.centerLon + (this.idleMotionOffset || 0);
       const effectiveLat = this.centerLat + (this.idleMotionLatOffset || 0);
       const cached = this.landPathCache;
-      if (cached && cached.lon === effectiveLon && cached.lat === effectiveLat && cached.polygons === this.landPolygons) {
+      if (cached && cached.smooth === colors.routeFocus && cached.lon === effectiveLon && cached.lat === effectiveLat && cached.polygons === this.landPolygons) {
         landPath.addPath(cached.path, new DOMMatrix().translate(cx, cy).scale(scale / cached.scale).translate(-cached.cx, -cached.cy));
       } else {
         traceLand();
-        this.landPathCache = { path: landPath, lon: effectiveLon, lat: effectiveLat, polygons: this.landPolygons, scale, cx, cy };
+        this.landPathCache = { path: landPath, smooth: colors.routeFocus, lon: effectiveLon, lat: effectiveLat, polygons: this.landPolygons, scale, cx, cy };
       }
       context.save();
       const isLight = document.documentElement.dataset.theme === "light";
       const relief = this.options.landDepth === false && !isLight ? 0 : (isLight ? 1.5 : clamp(globeRadius * .014, 2, 5));
-      if (relief) {
+      if (relief && !colors.routeFocus) {
         context.save();
         const shadowOffsetX = isLight ? 0.6 : (relief * .24);
         const shadowOffsetY = isLight ? 1.4 : (relief * .56);
@@ -975,8 +1008,25 @@
       context.globalAlpha = isLight ? .45 : (relief ? .48 : .20);
       context.lineWidth = isLight ? 0.8 : clamp(globeRadius * .0032, .8, 1.3);
       context.strokeStyle = landEdge;
-      context.stroke(landPath);
+      if (!colors.routeFocus) context.stroke(landPath);
       context.restore();
+    }
+
+    routeBorderGradient(colors) {
+      const keys = new Set(this.routeLinks().flat());
+      const points = Array.from(keys, key => this.projectLocation(key === "user" ? this.userLocation : LOCATIONS[key], 1))
+        .filter(point => point.z > .012);
+      if (!points.length) return null;
+      const xs = points.map(point => point.x), ys = points.map(point => point.y);
+      const x = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const y = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const radius = this.radius * this.zoom;
+      const reach = Math.max(radius * 105 / 184, ...points.map(point => Math.hypot(point.x - x, point.y - y) + radius * .3));
+      const gradient = this.context.createRadialGradient(x, y, 0, x, y, reach);
+      gradient.addColorStop(0, colors.border);
+      gradient.addColorStop(.36, colors.border);
+      gradient.addColorStop(1, "transparent");
+      return gradient;
     }
 
     drawBorders(colors) {
@@ -1015,7 +1065,22 @@
         context.restore();
       };
       const borderAlpha = colors.borderAlpha || (this.variant === "observatory" ? .38 : .28);
-      strokeLines(this.boundaryLines, colors.border, this.width < 520 ? .48 : .62, borderAlpha);
+      const borderWidth = document.documentElement.dataset.atlasMaterialPalette === "true"
+        ? (colors.borderWidth || .7)
+        : this.width < 520 ? .48 : .62;
+      if (colors.routeFocus) {
+        const focus = this.routeBorderGradient(colors);
+        if (focus) strokeLines(this.boundaryLines, focus, borderWidth, borderAlpha);
+        const r = this.radius * this.zoom;
+        const rim = context.createRadialGradient(this.centerX, this.centerY, r * .73, this.centerX, this.centerY, r);
+        rim.addColorStop(0, colors.sphereShade + "00");
+        rim.addColorStop(.81, colors.sphereShade + "3D");
+        rim.addColorStop(1, colors.sphereShade + "94");
+        context.fillStyle = rim;
+        context.fillRect(this.centerX - r, this.centerY - r, r * 2, r * 2);
+        return;
+      }
+      strokeLines(this.boundaryLines, colors.border, borderWidth, borderAlpha);
       if (this.variant !== "observatory") return;
       const route = ROUTES[this.route] || ROUTES.auto;
       const activeKeys = this.annotationFilter ? Array.from(this.annotationFilter) : route.nodes;
@@ -1063,7 +1128,7 @@
           }
           const emphasized = this.selectedTrafficFlow === stream.id;
 
-          // Elevated Glowing 3D Traffic Beam
+          // A narrow light edge separates crossing lanes on lavender land.
           context.save();
           context.beginPath();
           points.forEach((point, i) => {
@@ -1072,9 +1137,9 @@
             else context.lineTo(point.x, point.y);
           });
           context.lineCap = context.lineJoin = "round";
-          context.strokeStyle = stream.color;
-          context.globalAlpha = emphasized ? .32 : dark ? .20 : .14;
-          context.lineWidth = emphasized ? 3.8 : 2.4;
+          context.strokeStyle = stream.particle ? "#FFFFFF" : stream.color;
+          context.globalAlpha = stream.particle ? .65 : emphasized ? .32 : dark ? .20 : .14;
+          context.lineWidth = emphasized ? 3.8 : stream.particle ? 2.9 : 2.4;
           context.shadowBlur = 0;
           context.stroke();
 
@@ -1154,9 +1219,9 @@
       if (document.documentElement.dataset.atlasPalette === "android") {
         const colors = this.colors();
         return [
-          { id: "upload", color: colors.upload, bright: colors.uploadHot, lane: -1, duration: 3400, phase: 0 },
-          { id: "download", color: colors.download, bright: colors.downloadHot, lane: 0, duration: 3000, phase: .34, reverse: true },
-          { id: "control", color: colors.control, bright: colors.controlHot, lane: 1, duration: 3800, phase: .68 },
+          { id: "upload", color: colors.upload, bright: colors.uploadHot, particle: colors.particles?.upload, lane: -1, duration: 3400, phase: 0 },
+          { id: "download", color: colors.download, bright: colors.downloadHot, particle: colors.particles?.download, lane: 0, duration: 3000, phase: .34, reverse: true },
+          { id: "control", color: colors.control, bright: colors.controlHot, particle: colors.particles?.control, lane: 1, duration: 3800, phase: .68 },
         ];
       }
       return document.documentElement.dataset.theme === "dark" ? [
@@ -1223,15 +1288,33 @@
 
     drawTrafficDot(x, y, stream, head, alpha = 1, size = 1) {
       this.trafficSprites ||= new Map();
-      const key = stream.color + "|" + stream.bright + "|" + head;
+      const key = stream.color + "|" + stream.bright + "|" + stream.particle + "|" + head;
       let sprite = this.trafficSprites.get(key);
       if (!sprite) {
         sprite = document.createElement("canvas"); sprite.width = sprite.height = 48;
         const paint = sprite.getContext("2d"); paint.scale(2, 2); const radius = head ? 2.05 : 1.55;
+        if (stream.particle) {
+          const halo = paint.createRadialGradient(12, 12, .5, 12, 12, 4.6);
+          halo.addColorStop(0, stream.color + "44");
+          halo.addColorStop(1, stream.color + "00");
+          paint.fillStyle = halo;
+          paint.fillRect(4, 4, 16, 16);
+          const orb = paint.createRadialGradient(12, 12, .1, 12, 12, radius + .25);
+          orb.addColorStop(0, "#FFFFFF");
+          orb.addColorStop(1, stream.particle);
+          paint.beginPath();
+          paint.arc(12, 12, radius + .25, 0, TAU);
+          paint.fillStyle = orb;
+          paint.fill();
+          paint.strokeStyle = stream.color;
+          paint.lineWidth = .75;
+          paint.stroke();
+        } else {
         const halo = paint.createRadialGradient(12, 12, .5, 12, 12, 4.8); halo.addColorStop(0, stream.color + "58"); halo.addColorStop(1, stream.color + "00"); paint.fillStyle = halo; paint.fillRect(4, 4, 16, 16);
         const sphere = paint.createRadialGradient(11.2, 11.0, .1, 12, 12, radius); sphere.addColorStop(0, "#FFFFFF"); sphere.addColorStop(.32, stream.bright); sphere.addColorStop(1, stream.color);
         paint.beginPath(); paint.arc(12, 12, radius, 0, TAU); paint.fillStyle = sphere; paint.shadowColor = stream.color; paint.shadowBlur = head ? 2.8 : 1.6; paint.fill();
         if (head) { paint.beginPath(); paint.arc(11.4, 11.0, .4, 0, TAU); paint.fillStyle = "#FFFFFF"; paint.fill(); }
+        }
         this.trafficSprites.set(key, sprite);
       }
       this.context.globalAlpha = alpha; this.context.drawImage(sprite, x - 12 * size, y - 12 * size, 24 * size, 24 * size); this.context.globalAlpha = 1;
@@ -1281,24 +1364,25 @@
       if (projected.z <= 0.015) return;
       const hovered = this.hovered === key;
       if (window.DeyttAtlasBridge) {
+        const materialPalette = document.documentElement.dataset.atlasMaterialPalette === "true";
         const isUser = kind === "user";
-        let fill = "#60A5FA";
-        let stroke = null;
+        let fill = materialPalette ? colors.node : "#60A5FA";
+        let stroke = materialPalette ? colors.border : null;
         let radius = 2.6;
         let blur = 3;
         if (hovered) {
-          fill = "#FFFFFF";
-          stroke = "#FFFFFF";
+          fill = materialPalette ? colors.node : "#FFFFFF";
+          stroke = materialPalette ? colors.borderHot : "#FFFFFF";
           radius = 4.2;
           blur = 6;
         } else if (isUser) {
-          fill = "#38BDF8";
-          stroke = "#BAE6FD";
+          fill = materialPalette ? colors.routeHot : "#38BDF8";
+          stroke = materialPalette ? colors.node : "#BAE6FD";
           radius = 3.4;
           blur = 4;
         } else if (active) {
-          fill = "#10B981";
-          stroke = "#6EE7B7";
+          fill = materialPalette ? colors.nodeCore : "#10B981";
+          stroke = materialPalette ? colors.routeHot : "#6EE7B7";
           radius = 3.6;
           blur = 5;
         }
@@ -1306,7 +1390,9 @@
         if (active || hovered) {
           context.beginPath();
           context.arc(projected.x, projected.y, 7, 0, TAU);
-          context.fillStyle = hovered ? "rgba(255,255,255,0.22)" : isUser ? "rgba(56,189,248,0.24)" : "rgba(16,185,129,0.26)";
+          context.fillStyle = materialPalette
+            ? hovered ? colors.nodeHoverHalo : isUser ? colors.nodeUserHalo : colors.nodeHalo
+            : hovered ? "rgba(255,255,255,0.22)" : isUser ? "rgba(56,189,248,0.24)" : "rgba(16,185,129,0.26)";
           context.fill();
         }
         context.beginPath();
@@ -1469,7 +1555,8 @@
       occupied.push({ left: left, top: top, width: width, height: height });
       context.beginPath();
       context.roundRect(left, top, width, height, Math.round(7 * labelScale));
-      const accent = COUNTRY_ACCENTS[key] || colors.routeHot || "#7AC6FF";
+      const androidPalette = document.documentElement.dataset.atlasMaterialPalette === "true";
+      const accent = colors.routeFocus ? colors.routeHot : COUNTRY_ACCENTS[key] || colors.routeHot || "#7AC6FF";
       if (glass && this.staticCanvas && this.staticCanvas.width) {
         const sourceX = this.staticCanvas.width / this.width;
         const sourceY = this.staticCanvas.height / this.height;
@@ -1492,10 +1579,10 @@
         context.strokeStyle = rim;
         context.globalAlpha = 1;
       } else {
-        context.fillStyle = "rgba(18, 18, 22, 0.84)";
+        context.fillStyle = androidPalette ? colors.labelBg : "rgba(18, 18, 22, 0.84)";
         context.globalAlpha = 1;
         context.fill();
-        context.strokeStyle = this.hovered === key ? (colors.borderHot || "#38BDF8") : active ? accent : "rgba(255,255,255,0.16)";
+        context.strokeStyle = this.hovered === key ? (colors.borderHot || "#38BDF8") : active ? accent : androidPalette ? colors.labelBorder : "rgba(255,255,255,0.16)";
         context.globalAlpha = this.hovered === key ? .9 : active ? .55 : .8;
       }
       context.lineWidth = 0.75;
@@ -1562,7 +1649,7 @@
       return JSON.stringify([
         this.staticRenderCount, this.width, this.height, this.pixelRatio,
         this.centerLon, this.centerLat, this.zoom, this.centerX, this.centerY, this.radius,
-        root.dataset.theme, root.dataset.atlasPalette, root.dataset.atlasBackdrop,
+        root.dataset.theme, root.dataset.atlasPalette, root.dataset.atlasBackdrop, root.dataset.atlasMaterialPalette,
         this.root.classList.contains("is-backdrop-stage"), colors,
         this.variant, this.showcaseFocused, this.overviewMode, this.connected, this.hovered,
         this.route, this.autoExitCountry, this.autoExitRouteKey,
@@ -1927,6 +2014,7 @@
       const next = Boolean(active);
       if (this.connected === next) return;
       this.connected = next;
+      if (document.documentElement.dataset.atlasMaterialPalette === "true") this.staticDirty = true;
       if (!next) {
         this.autoExitCountry = null;
         this.autoExitRouteKey = null;
@@ -1967,6 +2055,9 @@
 
     drawConnectionAnimation(time) {
       const context = this.context;
+      const androidPalette = document.documentElement.dataset.atlasMaterialPalette === "true";
+      const colors = androidPalette ? this.colors() : null;
+      const countryAccents = androidPalette && colors.countryAccents ? colors.countryAccents : COUNTRY_ACCENTS;
       const phase = this.connectionPhase;
       const isAuto = this.connectionIsAuto;
       const elapsed = time - (this.connectionPhaseStartedAt || time);
@@ -1988,7 +2079,8 @@
             const ringAlpha = (1 - burstT) * 0.6;
             context.beginPath();
             context.arc(pt.x, pt.y, ringR, 0, TAU);
-            context.strokeStyle = "rgba(0, 245, 180, " + ringAlpha.toFixed(2) + ")";
+            context.strokeStyle = androidPalette ? colors.routeHot : "rgba(0, 245, 180, " + ringAlpha.toFixed(2) + ")";
+            if (androidPalette) context.globalAlpha = ringAlpha;
             context.lineWidth = Math.max(1, (1 - burstT) * 1.8);
             context.stroke();
             context.restore();
@@ -2047,7 +2139,7 @@
           if (pt.z > -0.02) {
             context.beginPath();
             context.arc(pt.x, pt.y, 2.6, 0, TAU);
-            context.fillStyle = "#FFFFFF";
+            context.fillStyle = androidPalette ? colors.node : "#FFFFFF";
             context.globalAlpha = 0.95;
             context.shadowColor = color;
             context.shadowBlur = 4;
@@ -2065,7 +2157,7 @@
           const phaseOffset = index * .19;
           const progress = reduce ? .35 : ((elapsed / 1050 + phaseOffset) % 1);
           const opacity = reduce ? .48 : Math.sin(Math.PI * progress) * .48;
-          const accent = confirmedKey ? "#7CEAC0" : COUNTRY_ACCENTS[key];
+          const accent = confirmedKey ? (androidPalette ? colors.routeHot : "#7CEAC0") : countryAccents[key];
           if (userLoc) {
             drawPreviewArc("user", key, accent, confirmedKey ? 0.34 : 0.16);
           }
@@ -2090,7 +2182,7 @@
       } else {
         const targetKey = confirmedKey || this.activeRouteNodeKeys()[0] || this.route;
         const targetLoc = LOCATIONS[targetKey];
-        const accent = phase === "CHECKING" ? "#00F5A0" : "#00D4FF";
+        const accent = androidPalette ? (phase === "CHECKING" ? colors.upload : colors.routeHot) : phase === "CHECKING" ? "#00F5A0" : "#00D4FF";
 
         // Soft, calm breathing glow at the target node
         if (targetLoc) {

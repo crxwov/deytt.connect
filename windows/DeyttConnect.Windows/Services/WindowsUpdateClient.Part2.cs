@@ -116,10 +116,13 @@ public static partial class WindowsUpdateClient
             if (!CryptographicOperations.FixedTimeEquals(
                     Convert.FromHexString(actualDigest), Convert.FromHexString(expectedDigest)))
                 throw new InvalidDataException("The Windows package SHA-256 does not match GitHub metadata.");
+            if (release.PackageKind == WindowsUpdatePackageKind.Msi &&
+                !VerifyMsiSignature(actualDigest, release.AssetSignature))
+                throw new InvalidDataException("The Windows MSI Ed25519 signature is invalid.");
 
             timeout.Token.ThrowIfCancellationRequested();
             File.Move(partialPath, outputPath, overwrite: true);
-            return new VerifiedWindowsUpdatePackage(outputPath, actualDigest, received);
+            return new VerifiedWindowsUpdatePackage(outputPath, actualDigest, received, release.AssetSignature);
         }
         catch
         {
@@ -167,11 +170,12 @@ public static partial class WindowsUpdateClient
             throw new InvalidDataException("The verified update package is not an MSI.");
 
         // Hold a shared-read handle across msiexec launch to prevent swapping the verified file pre-elevation.
-        // shortcut: add Authenticode/WinVerifyTrust or detached Ed25519 signature check once release MSIs are signed.
         await using var lockedPackage = new FileStream(
             package.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
             64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         await VerifySavedPackageAsync(package, cancellationToken);
+        if (!VerifyMsiSignature(package.Sha256, package.Signature))
+            throw new InvalidDataException("The Windows MSI Ed25519 signature is invalid.");
         cancellationToken.ThrowIfCancellationRequested();
         var msiexecPath = Path.Combine(Environment.SystemDirectory, "msiexec.exe");
         var start = new ProcessStartInfo(msiexecPath)
@@ -213,6 +217,65 @@ public static partial class WindowsUpdateClient
 
         normalizedDigest = hex.ToLowerInvariant();
         return true;
+    }
+
+    internal static bool TryParseEd25519Signature(string? rawSignature, out byte[] signatureBytes)
+    {
+        signatureBytes = [];
+        if (string.IsNullOrWhiteSpace(rawSignature))
+            return false;
+        try
+        {
+            var decoded = Convert.FromBase64String(rawSignature.Trim());
+            if (decoded.Length != 64)
+                return false;
+            signatureBytes = decoded;
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    internal static byte[] BuildMsiSignaturePayload(string sha256Hex)
+    {
+        var normalized = sha256Hex.Trim().ToLowerInvariant();
+        if (normalized.Length != 64 || normalized.Any(character => !Uri.IsHexDigit(character)))
+            throw new ArgumentException("SHA-256 must be a 64-character hex string.", nameof(sha256Hex));
+        return System.Text.Encoding.ASCII.GetBytes($"deytt-connect-windows-msi-v1:{normalized}");
+    }
+
+    internal static bool VerifyMsiSignature(
+        string sha256Hex,
+        string? rawSignature,
+        byte[]? publicKeyOverride = null)
+    {
+        if (!TryParseEd25519Signature(rawSignature, out var signatureBytes))
+            return false;
+        byte[] payload;
+        try
+        {
+            payload = BuildMsiSignaturePayload(sha256Hex);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        var publicKey = publicKeyOverride ?? Convert.FromBase64String(OfficialWindowsMsiEd25519PublicKeyBase64);
+        return Ed25519Verifier.Verify(payload, signatureBytes, publicKey);
+    }
+
+    private static string? TryExtractInlineMsiSignature(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+            return null;
+        var match = System.Text.RegularExpressions.Regex.Match(
+            body, @"\bmsi-sig:([A-Za-z0-9+/=]{86,92})(?![A-Za-z0-9+/=])",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        return match.Success && TryParseEd25519Signature(match.Groups[1].Value, out _)
+            ? match.Groups[1].Value
+            : null;
     }
 
     private static bool IsOfficialReleaseUrl(

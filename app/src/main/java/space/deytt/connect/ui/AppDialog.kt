@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import space.deytt.connect.DeyttUi.dp
 import space.deytt.connect.DeyttUi.buttonSurface
+import space.deytt.connect.DeyttUi.cardSurface
 import space.deytt.connect.DeyttUi.rowSurface
 import space.deytt.connect.DeyttUi.mono
 import space.deytt.connect.DeyttUi.pressFeedback
@@ -139,6 +140,7 @@ object AppDialog {
 
         override fun create(): AlertDialog {
             var createdDialog: AlertDialog? = null
+            val material = DeyttUi.style == InterfaceStyle.MATERIAL
 
             val root = LinearLayout(host).apply {
                 orientation = LinearLayout.VERTICAL
@@ -194,9 +196,19 @@ object AppDialog {
             if (items != null && items.isNotEmpty()) {
                 val itemsContainer = LinearLayout(host).apply {
                     orientation = LinearLayout.VERTICAL
+                    if (material) {
+                        background = host.cardSurface(radius = 18f)
+                        clipToOutline = true
+                        setPadding(host.dp(4), host.dp(4), host.dp(4), host.dp(4))
+                    }
                 }
                 var selectedIndex = dialogCheckedItem
                 val itemViews = mutableListOf<LinearLayout>()
+                fun itemSurface(selected: Boolean) = if (material && !selected) {
+                    ColorDrawable(Color.TRANSPARENT)
+                } else {
+                    host.rowSurface(selected, 16f)
+                }
 
                 items.forEachIndexed { index, itemText ->
                     val isSelected = isSingleChoice && index == selectedIndex
@@ -205,7 +217,7 @@ object AppDialog {
                         gravity = Gravity.CENTER_VERTICAL
                         minimumHeight = host.dp(48)
                         setPadding(host.dp(16), host.dp(10), host.dp(16), host.dp(10))
-                        background = host.rowSurface(isSelected, 16f)
+                        background = itemSurface(isSelected)
                         isClickable = true
                         isFocusable = true
                         foreground = host.ripple(16f)
@@ -244,7 +256,7 @@ object AppDialog {
                                 selectedIndex = index
                                 itemViews.forEachIndexed { i, itemView ->
                                     val sel = i == selectedIndex
-                                    itemView.background = host.rowSurface(sel, 16f)
+                                    itemView.background = itemSurface(sel)
                                     val rowLabel = itemView.getChildAt(0) as? TextView
                                     rowLabel?.setTextColor(if (sel) DeyttUi.ACTIVE else DeyttUi.TEXT)
                                     rowLabel?.typeface = host.typeface(DeyttUi.FontFamily.INTER_TIGHT, if (sel) 600 else 450)
@@ -261,8 +273,16 @@ object AppDialog {
 
                     itemViews.add(row)
                     itemsContainer.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        if (index > 0) topMargin = host.dp(7)
+                        if (!material && index > 0) topMargin = host.dp(7)
                     })
+                    if (material && index < items.lastIndex) {
+                        itemsContainer.addView(View(host).apply {
+                            setBackgroundColor(DeyttUi.LINE)
+                        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, host.dp(1)).apply {
+                            leftMargin = host.dp(16)
+                            rightMargin = host.dp(16)
+                        })
+                    }
                 }
 
                 val scroll = ScrollView(host).apply {

@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -39,20 +40,27 @@ import space.deytt.connect.DeyttUi.rounded
 import space.deytt.connect.DeyttUi.screen
 import space.deytt.connect.DeyttUi.spacer
 import space.deytt.connect.DeyttUi.text
+import space.deytt.connect.DeyttUi.typeface
 
 class MainActivity : Activity() {
     private lateinit var globe: RouteGlobeView
+    private var routeWave: RouteWave? = null
+    private var subscriptionNotice: TextView? = null
+    private val warningListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "subscription_warning" || key == null) updateSubscriptionNotice()
+    }
     internal lateinit var globeBackdrop: FrameLayout
     internal lateinit var globeStage: FrameLayout
     internal lateinit var daytiMascot: DaytiMascotView
     private lateinit var shellRoot: LinearLayout
     internal lateinit var pager: ViewPager2
-    private lateinit var navigationBar: LiquidGlassDock
+    private var navigationBar: LiquidGlassDock? = null
     internal lateinit var pageAdapter: TopLevelViewPagerAdapter
     internal lateinit var primaryPages: PrimaryPages
     private lateinit var statusInset: View
     internal lateinit var homeDestinationTitle: TextView
     internal lateinit var homeDestinationFlag: TextView
+    internal lateinit var homeDestinationIcon: ImageView
     internal lateinit var action: TextView
     internal lateinit var routeTitleText: TextView
 
@@ -72,7 +80,14 @@ class MainActivity : Activity() {
         TelegramIdentityBridge(this, { if (::primaryPages.isInitialized) primaryPages.updateTelegramAvatar(it) }, { refreshAccountViews() })
     }
     internal val networkLocationCoordinator: NetworkLocationCoordinator by lazy {
-        NetworkLocationCoordinator(this, ::isHomeApplicationRoutedByTunnel, { if (::pager.isInitialized) updatePrimaryPageMotion() }, { ::globe.isInitialized }, { if (::globe.isInitialized) globe else null }, { tunnelConnectionCoordinator.currentAutoRouteKey })
+        NetworkLocationCoordinator(this, ::isHomeApplicationRoutedByTunnel, { if (::pager.isInitialized) updatePrimaryPageMotion() }, { ::globe.isInitialized }, { if (::globe.isInitialized) globe else null }, { tunnelConnectionCoordinator.currentAutoRouteKey },
+            onEgressLocationChanged = {
+                val sel = SelectedRouteStore(this).read()
+                if (sel.id == "auto") {
+                    tunnelConnectionCoordinator.updateRouteFlow(sel)
+                    homeMetricsCoordinator.updateQualityStrip()
+                }
+            })
     }
     private val mapRoutePickerSheet: MapRoutePickerSheet by lazy {
         MapRoutePickerSheet(this, ::selectRoute, ::selectTab, { networkLocationCoordinator.currentNetworkLocation })
@@ -90,7 +105,8 @@ class MainActivity : Activity() {
             { homeMetricExplanationSheet.isTrafficExplanationShowing() }, { ::pager.isInitialized && pager.currentItem == 0 },
             { tunnelConnectionCoordinator.homeConnectQueued }, { awgMeasurementCoordinator.temporaryAwgMeasurement },
             { if (::globe.isInitialized) globe.setTrafficActive(it) }, { tunnelConnectionCoordinator.currentAutoRouteKey },
-            { tunnelConnectionCoordinator.currentAutoOutboundTag }, { if (::routeTitleText.isInitialized) routeTitleText else null })
+            { tunnelConnectionCoordinator.currentAutoOutboundTag }, { if (::routeTitleText.isInitialized) routeTitleText else null },
+            getEgressCountryCode = { networkLocationCoordinator.currentEgressLocation?.countryCode })
     }
     internal val tunnelConnectionCoordinator: TunnelConnectionCoordinator by lazy {
         TunnelConnectionCoordinator(this,
@@ -106,7 +122,9 @@ class MainActivity : Activity() {
             updateNetworkLocationViews = { networkLocationCoordinator.updateNetworkLocationViews() }, setSelectedDestination = ::setSelectedDestination,
             onConnectionGenerationIncremented = { homeMetricsCoordinator.homeConnectionGeneration++ },
             onRouteSelected = { cachedSelectedRoute = null; homeMetricsCoordinator.clearHomeMetricSamples() },
-            migrateRemovedSelectedRouteDelegate = ::migrateRemovedSelectedRoute)
+            migrateRemovedSelectedRouteDelegate = ::migrateRemovedSelectedRoute,
+            getEgressCountryCode = { networkLocationCoordinator.currentEgressLocation?.countryCode },
+            isEgressLookupInFlight = { networkLocationCoordinator.egressRequestInFlight })
     }
     internal val awgMeasurementCoordinator: AwgMeasurementCoordinator by lazy {
         AwgMeasurementCoordinator(this, { homeMetricsCoordinator.clearHomeMetricSamples() },
@@ -116,7 +134,10 @@ class MainActivity : Activity() {
     }
     internal val subscriptionRefreshCoordinator: SubscriptionRefreshCoordinator by lazy {
         SubscriptionRefreshCoordinator(this, invalidateCache = ::invalidateRouteCatalogCache, rebuildRouteRow = ::rebuildRouteRow,
-            onSetupRequested = ::openSetup, refreshPages = { if (::pageAdapter.isInitialized) { pageAdapter.refresh(1); pageAdapter.refresh(2) } })
+            onSetupRequested = ::openSetup, refreshPages = {
+                if (::globe.isInitialized) globe.setAvailableLocations(availableMapLocations().map { it.key }.toSet())
+                if (::pageAdapter.isInitialized) { pageAdapter.refresh(1); pageAdapter.refresh(2) }
+            })
     }
 
     private val globalSubscriptionRefreshListener = {
@@ -127,7 +148,11 @@ class MainActivity : Activity() {
                     val count = SubscriptionRefreshState.lastSuccessRoutesCount
                     val text = if (isEn) (if (count > 0) "Subscription updated · $count " + (if (count == 1) "route" else "routes") else "Subscription updated successfully")
                     else (if (count > 0) "Подписка обновлена · $count маршрутов" else "Подписка успешно обновлена")
-                    showFloatingBanner(text, if (isEn) "Routes and keys synchronized" else "Маршруты и ключи синхронизированы", isSuccess = true)
+                    val warning = SubscriptionClient.activeSubscriptionWarning(
+                        getSharedPreferences("profile_settings", MODE_PRIVATE).getString("subscription_warning", null)
+                    )
+                    val detail = if (isEn) "Routes and keys synchronized" else "Маршруты и ключи синхронизированы"
+                    showFloatingBanner(text, warning?.let { uiCopy(it.lineSequence().first()) } ?: detail, isSuccess = warning == null)
                 } else if (SubscriptionRefreshState.currentPhase == SubscriptionRefreshState.Phase.FAILURE) {
                     val msg = SubscriptionRefreshState.lastMessage.ifBlank { if (isEn) "Update failed" else "Ошибка обновления" }
                     showFloatingBanner(if (isEn) "Subscription update failed" else "Ошибка обновления подписки", uiCopy(msg), isSuccess = false)
@@ -141,7 +166,9 @@ class MainActivity : Activity() {
             if (intent?.action == ConnectVpnService.ACTION_ACTIVE_ROUTE) {
                 val prevKey = tunnelConnectionCoordinator.currentAutoRouteKey
                 val prevTag = tunnelConnectionCoordinator.currentAutoOutboundTag
-                tunnelConnectionCoordinator.currentAutoRouteKey = intent.getStringExtra(ConnectVpnService.EXTRA_ACTIVE_ROUTE_KEY)?.takeIf { it in setOf("nl", "de", "fi", "ru", "it", "ru-de") }
+                tunnelConnectionCoordinator.currentAutoRouteKey = RouteGlobeView.autoRouteKey(
+                    intent.getStringExtra(ConnectVpnService.EXTRA_ACTIVE_ROUTE_KEY)
+                )
                 tunnelConnectionCoordinator.currentAutoOutboundTag = intent.getStringExtra(ConnectVpnService.EXTRA_ACTIVE_OUTBOUND_TAG)
                 if (::globe.isInitialized) {
                     globe.setActiveAutoRoute(tunnelConnectionCoordinator.currentAutoRouteKey)
@@ -194,13 +221,16 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        getSharedPreferences("profile_settings", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(warningListener)
+        updateSubscriptionNotice()
         homeMetricsCoordinator.homeSpeedForeground = true; homeMetricsCoordinator.startTrafficAccounting()
         val filter = IntentFilter().apply { addAction(ConnectVpnService.ACTION_STATUS); addAction(ConnectVpnService.ACTION_ACTIVE_ROUTE) }
         ContextCompat.registerReceiver(this, statusReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         ContextCompat.registerReceiver(this, routeProbeReceiver, IntentFilter(RouteProbeClient.ACTION_RESULT), ContextCompat.RECEIVER_NOT_EXPORTED)
-        tunnelConnectionCoordinator.currentAutoRouteKey = getSharedPreferences(ConnectVpnService.STATE_PREFS, MODE_PRIVATE)
-            .getString(ConnectVpnService.EXTRA_ACTIVE_ROUTE_KEY, null)
-            ?.takeIf { it == "ru-de" || RouteCatalog.isCountryCode(it.uppercase()) }
+        tunnelConnectionCoordinator.currentAutoRouteKey = RouteGlobeView.autoRouteKey(
+            getSharedPreferences(ConnectVpnService.STATE_PREFS, MODE_PRIVATE)
+                .getString(ConnectVpnService.EXTRA_ACTIVE_ROUTE_KEY, null)
+        )
         tunnelConnectionCoordinator.currentAutoOutboundTag = ConnectVpnService.activeAutoOutboundTag(this)
         if (::action.isInitialized) { tunnelConnectionCoordinator.renderStoredState(); rebuildRouteRow() }
         refreshNetworkLocation(); refreshTelegramAccount(); refreshSubscriptionIfNeeded()
@@ -212,6 +242,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        getSharedPreferences("profile_settings", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(warningListener)
         if (::pager.isInitialized) {
             getSharedPreferences(UI_STATE_PREFS, MODE_PRIVATE).edit()
                 .putInt(STATE_SELECTED_TAB, pager.currentItem)
@@ -246,9 +277,105 @@ class MainActivity : Activity() {
         intent.getIntExtra(EXTRA_START_TAB, -1).takeIf { it in 0..3 }?.let { selectTab(it) }
     }
 
+    private var styleOverlay: InterfaceStyleOverlay? = null
+
     @Deprecated("Back navigation is delegated to the selected primary tab")
     override fun onBackPressed() {
+        val overlay = styleOverlay
+        if (overlay != null) { overlay.dismiss(); return }
         if (::pager.isInitialized && pager.currentItem != 0) selectTab(0) else super.onBackPressed()
+    }
+
+    internal fun showInterfaceStylePage() {
+        if (isFinishing || isDestroyed || styleOverlay != null || !::globeStage.isInitialized || !::globe.isInitialized) return
+        val data = InterfaceStyleOverlay.HomePreviewData(
+            flag = if (::homeDestinationFlag.isInitialized) homeDestinationFlag.text.toString() else "",
+            title = if (::homeDestinationTitle.isInitialized) homeDestinationTitle.text.toString() else "",
+            subtitle = if (::routeTitleText.isInitialized) routeTitleText.text.toString() else "",
+            phase = tunnelConnectionCoordinator.renderedPhase,
+            actionText = if (::action.isInitialized) action.text.toString() else "",
+            pingText = if (homeMetricsCoordinator.isQualityStripInitialized()) homeMetricsCoordinator.latencyText.text.toString() else "—",
+            speedText = if (homeMetricsCoordinator.isQualityStripInitialized()) homeMetricsCoordinator.downloadText.text.toString() else "—",
+            avatar = TelegramIdentityCache.avatar,
+        )
+        val overlay = InterfaceStyleOverlay(
+            this,
+            globe = globe,
+            previewData = data,
+            onApply = { style, dark ->
+                getSharedPreferences("profile_settings", MODE_PRIVATE).edit()
+                    .putBoolean("material_dark", dark)
+                    .apply()
+                DeyttUi.materialDark = dark
+                style.save(this)
+                applyInterfaceChangeInPlace()
+            },
+            onRestoreGlobe = { restoreGlobeAfterStyleOverlay() },
+            onDismiss = { styleOverlay = null },
+        )
+        styleOverlay = overlay
+        globeStage.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        if (with(DeyttUi) { motionAllowed() }) {
+            overlay.alpha = 0f
+            overlay.translationY = dp(28).toFloat()
+            overlay.animate().alpha(1f).translationY(0f).setDuration(220L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
+    }
+
+    private fun restoreGlobeAfterStyleOverlay() {
+        if (!::globe.isInitialized || !::globeBackdrop.isInitialized) return
+        (globe.parent as? ViewGroup)?.removeView(globe)
+        globeBackdrop.addView(globe, FrameLayout.LayoutParams(-1, -1))
+        globe.applyPalette(DeyttUi.style == InterfaceStyle.MATERIAL, DeyttUi.materialDark)
+        if (::pager.isInitialized) syncGlobeHost(pager.currentItem)
+        updateHomeMapAnchor()
+    }
+
+    internal fun applyInterfaceChangeInPlace() {
+        if (isFinishing || isDestroyed) return
+        styleOverlay?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            styleOverlay = null
+        }
+        val currentTab = if (::pager.isInitialized) pager.currentItem else initialPage
+        val snapshot = if (::globeStage.isInitialized && globeStage.width > 0 && globeStage.height > 0 &&
+            with(DeyttUi) { motionAllowed() }
+        ) {
+            runCatching {
+                android.graphics.Bitmap.createBitmap(
+                    globeStage.width,
+                    globeStage.height,
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                ).also { globeStage.draw(android.graphics.Canvas(it)) }
+            }.getOrNull()
+        } else null
+        if (::daytiMascot.isInitialized) daytiMascot.hide()
+        if (::primaryPages.isInitialized) primaryPages.close()
+        floatingBannerPresenter.close()
+        initialPage = currentTab
+        buildScreen(reuseGlobe = true)
+        tunnelConnectionCoordinator.renderStoredState()
+        rebuildRouteRow()
+        homeMetricsCoordinator.updateQualityStrip()
+        if (::primaryPages.isInitialized) primaryPages.startForegroundUpdates()
+        updateSubscriptionNotice()
+        homeMetricsCoordinator.updateMapTraffic()
+        if (snapshot != null) {
+            val cover = android.widget.ImageView(this).apply {
+                setImageBitmap(snapshot)
+                scaleType = android.widget.ImageView.ScaleType.FIT_XY
+                isClickable = false
+                isFocusable = false
+            }
+            globeStage.addView(cover, FrameLayout.LayoutParams(-1, -1))
+            cover.animate().alpha(0f).setDuration(180L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .withEndAction {
+                    globeStage.removeView(cover)
+                    snapshot.recycle()
+                }.start()
+        }
     }
 
     override fun onDestroy() {
@@ -279,29 +406,39 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun buildScreen() {
+    private fun buildScreen(reuseGlobe: Boolean = false) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(DeyttUi.BG))
         window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { window.isStatusBarContrastEnforced = false; window.isNavigationBarContrastEnforced = false }
-        WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
+        WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = DeyttUi.materialLight; isAppearanceLightNavigationBars = isAppearanceLightStatusBars }
 
-        globe = RouteGlobeView(this).apply {
-            setOverviewMode(true); setConnected(ConnectVpnService.isRunning() || AwgTunnelController.isRunning())
-            onMapNodeTapped = { mapRoutePickerSheet.show(it) }; onTrafficTapped = { homeMetricExplanationSheet.showTrafficExplanation(it) }
-            val sel = SelectedRouteStore(this@MainActivity).read(); val auto = sel.id == "auto"
-            focus(sel.id, animate = false)
-            setRouteHops(RouteGlobeView.routeHopsFor(SubscriptionStore(this@MainActivity).readCurrent(), sel.id))
-            setAvailableLocations(availableMapLocations().map { it.key }.toSet())
-            setUserLocation(networkLocationCoordinator.mapOrigin)
-            setConnectionPhase(VpnStateStore(this@MainActivity).read().phase.name, auto, if (auto) tunnelConnectionCoordinator.currentAutoRouteKey else sel.id)
+        if (reuseGlobe && ::globe.isInitialized) {
+            (globe.parent as? ViewGroup)?.removeView(globe)
+            globe.applyPalette(DeyttUi.style == InterfaceStyle.MATERIAL, DeyttUi.materialDark)
+        } else {
+            globe = RouteGlobeView(this).apply {
+                setOverviewMode(true); setConnected(ConnectVpnService.isRunning() || AwgTunnelController.isRunning())
+                onMapNodeTapped = { mapRoutePickerSheet.show(it) }; onTrafficTapped = { homeMetricExplanationSheet.showTrafficExplanation(it) }
+                val sel = SelectedRouteStore(this@MainActivity).read(); val auto = sel.id == "auto"
+                focus(sel.id, animate = false)
+                setRouteHops(RouteGlobeView.routeHopsFor(SubscriptionStore(this@MainActivity).readCurrent(), sel.id))
+                setAvailableLocations(availableMapLocations().map { it.key }.toSet())
+                setUserLocation(networkLocationCoordinator.mapOrigin)
+                setConnectionPhase(VpnStateStore(this@MainActivity).read().phase.name, auto, if (auto) tunnelConnectionCoordinator.currentAutoRouteKey else sel.id)
+            }
         }
         tunnelConnectionCoordinator.globe = globe
         globeBackdrop = FrameLayout(this).apply { tag = "globe-underlay"; clipChildren = false; clipToPadding = false; addView(globe, FrameLayout.LayoutParams(-1, -1)) }
         primaryPages = PrimaryPages(this) { if (::pageAdapter.isInitialized) pageAdapter.flushDeferredRouteRefresh() }
         tunnelConnectionCoordinator.primaryPages = primaryPages
 
-        val dockBottomGap = dp(8)
-        val dockHeight = dp(LiquidGlassDock.HEIGHT_DP) + dockBottomGap
+        val classic = DeyttUi.style == InterfaceStyle.CLASSIC
+        val material = DeyttUi.style == InterfaceStyle.MATERIAL
+        val dockSide = if (classic || material) dp(16) else 0
+        val dockBottomGap = if (classic || material) dp(8) else 0
+        val barHeight = dp(if (material) 68 else LiquidGlassDock.HEIGHT_DP)
+        val dockHeight = barHeight + dockBottomGap
         var currentBottomInset = 0
         val pageBaseBottomPadding = java.util.WeakHashMap<View, Int>()
         fun applyPageBottomClearance(page: View) {
@@ -330,10 +467,13 @@ class MainActivity : Activity() {
                 page.scaleY = scale
             }
         }
-        navigationBar = LiquidGlassDock(this, initialPage, { globeStage }, ::selectTab)
+        val bar = if (classic) LiquidGlassDock(this, initialPage, { globeStage }, ::selectTab)
+            .also { navigationBar = it }
+        else StyledNavigation(this, initialPage, ::selectTab).also { navigationBar = null }
         val dock = FrameLayout(this).apply {
-            setPadding(dp(16), 0, dp(16), dockBottomGap)
-            addView(navigationBar, FrameLayout.LayoutParams(dp(256), dp(LiquidGlassDock.HEIGHT_DP), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
+            setPadding(dockSide, 0, dockSide, dockBottomGap)
+            if (!classic && !material) setBackgroundColor(DeyttUi.SURFACE)
+            addView(bar, FrameLayout.LayoutParams(if (classic) dp(256) else if (material) minOf(dp(300), resources.displayMetrics.widthPixels - 2 * dockSide) else -1, barHeight, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
         }
         val accountHeader = brandHeader().apply { tag = "shell-header"; setPadding(dp(20), dp(6), dp(20), dp(6)) }
         telegramIdentityBridge.bindViews(accountHeader.findViewWithTag("telegram-account-name"), accountHeader.findViewWithTag("telegram-avatar-fallback"), accountHeader.findViewWithTag("telegram-avatar-image"))
@@ -363,7 +503,7 @@ class MainActivity : Activity() {
             if (statusParams.height != status) { statusParams.height = status; statusInset.layoutParams = statusParams }
             val targetDockHeight = dockHeight + bottom
             val dockParams = dock.layoutParams as FrameLayout.LayoutParams
-            if (dockParams.height != targetDockHeight) { dock.setPadding(dp(16), 0, dp(16), dockBottomGap + bottom); dockParams.height = targetDockHeight; dock.layoutParams = dockParams }
+            if (dockParams.height != targetDockHeight) { dock.setPadding(dockSide, 0, dockSide, dockBottomGap + bottom); dockParams.height = targetDockHeight; dock.layoutParams = dockParams }
             if (currentBottomInset != bottom) {
                 currentBottomInset = bottom
                 pageAdapter.cachedPages().forEach { (_, page) -> applyPageBottomClearance(page) }
@@ -388,10 +528,21 @@ class MainActivity : Activity() {
                 pager.post(refreshHome)
             }
 
-            private fun confirmSelection() { navigationBar.setPageOffset(pager.currentItem, 0f); if (pager.currentItem != lastHapticPage) { pager.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); lastHapticPage = pager.currentItem } }
+            private fun updateDock(position: Int, offset: Float) {
+                navigationBar?.setPageOffset(position, offset)
+                (bar as? StyledNavigation)?.setPageOffset(position, offset)
+            }
+
+            private fun confirmSelection() {
+                updateDock(pager.currentItem, 0f)
+                if (pager.currentItem != lastHapticPage) {
+                    pager.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    lastHapticPage = pager.currentItem
+                }
+            }
             override fun onPageScrolled(pos: Int, off: Float, px: Int) {
                 // Gesture feedback tracks the pager even when autonomous animations are disabled.
-                navigationBar.setPageOffset(pos, off)
+                updateDock(pos, off)
                 val progress = if (pager.scrollState == ViewPager2.SCROLL_STATE_IDLE) {
                     if (pager.currentItem == 0) 0f else 1f
                 } else {
@@ -400,7 +551,9 @@ class MainActivity : Activity() {
                 setGlobeProgress(progress)
             }
             override fun onPageSelected(pos: Int) {
-                navigationBar.onPagerSelected(pos)
+                navigationBar?.onPagerSelected(pos)
+                (bar as? StyledNavigation)?.onPagerSelected(pos)
+                if (pos == 0) routeWave?.showPhase(tunnelConnectionCoordinator.renderedPhase)
                 homeMetricsCoordinator.homeSpeedOnHome = pos == 0
                 if (pos == 1) primaryPages.ensureMeasurementModeChosen()
                 if (pos != 0) {
@@ -415,8 +568,8 @@ class MainActivity : Activity() {
                 }
             }
             override fun onPageScrollStateChanged(state: Int) {
-                if (state == ViewPager2.SCROLL_STATE_DRAGGING) navigationBar.beginPagerGesture()
-                if (state == ViewPager2.SCROLL_STATE_IDLE) navigationBar.endPagerGesture()
+                if (state == ViewPager2.SCROLL_STATE_DRAGGING) navigationBar?.beginPagerGesture()
+                if (state == ViewPager2.SCROLL_STATE_IDLE) navigationBar?.endPagerGesture()
                 if (state == ViewPager2.SCROLL_STATE_DRAGGING || state == ViewPager2.SCROLL_STATE_SETTLING) {
                     if (::globeStage.isInitialized) DeyttUi.setStarfieldMotion(globeStage, active = false)
                 }
@@ -429,6 +582,7 @@ class MainActivity : Activity() {
         daytiMascot = DaytiMascotView(this)
         daytiMascot.setDock(dock)
         tunnelConnectionCoordinator.onPhaseChanged = { phase, _ ->
+            routeWave?.showPhase(phase)
             val en = AppLanguage.current(this) == AppLanguage.EN
             val (label, tone) = when (phase) {
                 VpnPhase.CONNECTED -> (if (en) "connected" else "подключено") to "good"
@@ -468,6 +622,7 @@ class MainActivity : Activity() {
 
     internal fun buildHomePage(): View {
         val root = screen(withBackdrop = true)
+        val material = DeyttUi.style == InterfaceStyle.MATERIAL
         val mapSlot = FrameLayout(this).apply {
             tag = "home-map-gesture"; clipChildren = false; clipToPadding = false; minimumHeight = dp(128)
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateHomeMapAnchor() }
@@ -483,21 +638,81 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.START; minimumHeight = dp(62); foreground = ripple(DeyttUi.PANEL_RADIUS); isClickable = true; isFocusable = true
             setOnClickListener { selectTab(1) }; pressFeedback(this)
         }
-        homeDestinationFlag = text("◎", 22f).apply { background = rounded(DeyttUi.ROW_FILL, 14f); gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        routeHeading.addView(homeDestinationFlag, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
+        val destinationBadge = FrameLayout(this).apply {
+            background = if (material) PetalBadge() else rounded(DeyttUi.ROW_FILL, 14f)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        homeDestinationFlag = text("", 22f).apply { gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        homeDestinationIcon = ImageView(this).apply {
+            setImageResource(if (material) R.drawable.ms_public else R.drawable.ic_route)
+            imageTintList = android.content.res.ColorStateList.valueOf(DeyttUi.TEXT)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        destinationBadge.addView(homeDestinationFlag, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        destinationBadge.addView(homeDestinationIcon, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+        routeHeading.addView(destinationBadge, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
         routeHeading.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.START
             homeDestinationTitle = displayText("", 23f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
             addView(homeDestinationTitle); routeTitleText = mono("", 11f, DeyttUi.MUTED).apply { setPadding(0, dp(4), 0, 0) }; addView(routeTitleText)
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (DeyttUi.style != InterfaceStyle.CLASSIC) {
+            routeHeading.setPadding(dp(12), dp(10), dp(14), dp(10))
+            routeHeading.background = rounded(DeyttUi.ROW_FILL, if (material) 32f else DeyttUi.PANEL_RADIUS)
+            if (material) routeHeading.addView(RouteWave(this).also { routeWave = it; it.showPhase(tunnelConnectionCoordinator.renderedPhase) }, LinearLayout.LayoutParams(dp(54), dp(32)).apply { marginEnd = dp(12) })
+            routeHeading.addView(text("›", 26f, DeyttUi.ACTIVE))
+            if (material) {
+                destinationBadge.isDuplicateParentStateEnabled = true
+                destinationBadge.stateListAnimator = android.animation.StateListAnimator().apply {
+                    fun turn(angle: Float) = android.animation.ObjectAnimator.ofFloat(destinationBadge, View.ROTATION, angle).apply {
+                        duration = if (angle == 0f) 380L else 120L
+                        interpolator = DeyttUi.appleSpring
+                    }
+                    addState(intArrayOf(android.R.attr.state_pressed), turn(-18f))
+                    addState(intArrayOf(), turn(0f))
+                }.takeIf { DeyttUi.run { motionAllowed() } }
+            }
+            if (DeyttUi.style == InterfaceStyle.SIGNAL) {
+                homeDestinationTitle.textSize = 32f
+                routeTitleText.setTextColor(DeyttUi.ACTIVE)
+            }
+        }
         root.addView(routeHeading); root.addView(spacer(12, this))
-        action = button("Подключить").apply {
+        action = if (DeyttUi.style == InterfaceStyle.MATERIAL) {
+            ExpressiveConnectButton(this).apply {
+                text = uiCopy("Подключить")
+                isAllCaps = false
+                insetTop = 0
+                insetBottom = 0
+                setIconResource(R.drawable.ms_power_settings_new)
+                iconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_TEXT_START
+            }
+        } else button("Подключить")
+        action.apply {
             tag = "connection-action"; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; textSize = 15f; setPadding(dp(14), dp(4), dp(14), dp(4))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE; background = connectionSurface(VpnPhase.IDLE)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            if (DeyttUi.style != InterfaceStyle.MATERIAL) background = connectionSurface(VpnPhase.IDLE)
             setOnClickListener { tunnelConnectionCoordinator.toggleTunnel() }
         }
-        tunnelConnectionCoordinator.actionButton = action; root.addView(action, LinearLayout.LayoutParams(-1, dp(56)))
-        root.addView(spacer(12, this)); root.addView(homeMetricsCoordinator.buildQualityStrip())
+        tunnelConnectionCoordinator.actionButton = action
+        val signal = DeyttUi.style == InterfaceStyle.SIGNAL
+        val metrics = homeMetricsCoordinator.buildQualityStrip().apply {
+            if (signal) background = rounded(DeyttUi.ROW_FILL, DeyttUi.PANEL_RADIUS)
+        }
+        if (signal) {
+            action.typeface = typeface(DeyttUi.FontFamily.JETBRAINS_MONO, 700)
+            root.addView(metrics)
+            root.addView(spacer(12, this))
+        }
+        val controls = if (material) LinearLayout(this).also {
+            root.addView(it, LinearLayout.LayoutParams(-1, dp(68)))
+        } else root
+        controls.addView(action, if (material) LinearLayout.LayoutParams(0, -1, 1f)
+            else LinearLayout.LayoutParams(-1, dp(if (signal) 64 else 56)))
+        if (!signal) {
+            root.addView(spacer(12, this))
+            root.addView(metrics)
+        }
         val refreshBtn = button("Обновить замер", secondary = true).apply {
             background = null
             setTextColor(DeyttUi.MUTED)
@@ -520,6 +735,18 @@ class MainActivity : Activity() {
             daytiMascot.registerPlatform("measure", refreshBtn)
         }
         val refreshLabel = refreshBtn.text
+        if (material) {
+            refreshBtn.text = ""
+            refreshBtn.setPadding(0, 0, 0, 0)
+            refreshBtn.compoundDrawablePadding = 0
+            refreshBtn.setCompoundDrawablesRelative(null, null, null, null)
+            refreshBtn.background = rounded(if (DeyttUi.materialDark) 0xFF64365C.toInt() else 0xFFF9CFF3.toInt(), 23f)
+            refreshBtn.foreground = android.graphics.drawable.LayerDrawable(arrayOf(
+                getDrawable(R.drawable.ic_sync)!!.mutate().apply { setTint(if (DeyttUi.materialDark) 0xFFFFD6F6.toInt() else 0xFF62265C.toInt()) },
+                ripple(23f)
+            )).apply { setLayerInset(0, dp(21), dp(21), dp(21), dp(21)) }
+            controls.addView(refreshBtn, LinearLayout.LayoutParams(dp(68), -1).apply { marginStart = dp(8) })
+        }
         val en = AppLanguage.current(this) == AppLanguage.EN
         homeMetricsCoordinator.onQualityStripUpdated = {
             val label = when {
@@ -527,9 +754,16 @@ class MainActivity : Activity() {
                 homeMetricsCoordinator.homeSpeedInFlight -> if (en) "measuring speed…" else "измеряем скорость…"
                 else -> refreshLabel
             }
-            if (refreshBtn.text != label) refreshBtn.text = label
+            if (material) refreshBtn.contentDescription = label
+            else if (refreshBtn.text != label) refreshBtn.text = label
             val idle = !homeMetricsCoordinator.homeSpeedInFlight && !homeMetricsCoordinator.selectedRouteLatencyInFlight
             refreshBtn.isEnabled = idle && tunnelConnectionCoordinator.renderedPhase == VpnPhase.CONNECTED
+            if (material) {
+                refreshBtn.alpha = if (idle && !refreshBtn.isEnabled) .55f else 1f
+                if (!idle && refreshBtn.rotation == 0f && DeyttUi.run { this@MainActivity.motionAllowed() }) {
+                    refreshBtn.animate().rotationBy(360f).setDuration(680).withEndAction { refreshBtn.rotation = 0f }.start()
+                }
+            }
             if (idle && ::daytiMascot.isInitialized) {
                 daytiMascot.onMeasureCompleted(
                     homeMetricsCoordinator.downloadText.text?.toString(),
@@ -537,17 +771,17 @@ class MainActivity : Activity() {
                 )
             }
         }
-        root.addView(refreshBtn, LinearLayout.LayoutParams(-2, dp(DeyttUi.CONTROL_HEIGHT)).apply {
+        if (!material) root.addView(refreshBtn, LinearLayout.LayoutParams(-2, dp(DeyttUi.CONTROL_HEIGHT)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = dp(8)
         })
         tunnelConnectionCoordinator.updateRouteFlow(SelectedRouteStore(this).read()); networkLocationCoordinator.updateNetworkLocationViews()
         root.addView(spacer(12, this))
-        val subscriptionWarning = getSharedPreferences("profile_settings", MODE_PRIVATE).getString("subscription_warning", null)
-        SubscriptionClient.activeSubscriptionWarning(subscriptionWarning)?.let { warning ->
-            val compactWarning = if (warning.startsWith("профили amneziawg ") && warning.contains(" не загружены.")) "профиль amneziawg 3.1 не загружен. обновите подписку." else warning
-            root.addView(note(compactWarning, DeyttUi.AMBER).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; contentDescription = uiCopy(warning); setPadding(dp(12), dp(7), dp(12), dp(7)) })
+        subscriptionNotice = note("", DeyttUi.AMBER).apply {
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            root.addView(this)
         }
+        updateSubscriptionNotice()
         rebuildRouteRow(); tunnelConnectionCoordinator.renderStoredState()
         root.post { if (::pager.isInitialized) syncGlobeHost(pager.currentItem) }
         val scroll = ScrollView(this).apply {
@@ -629,12 +863,19 @@ class MainActivity : Activity() {
     }
 
     internal fun setSelectedDestination(label: String) {
-        val hasFlag = label.codePointAt(0) in 0x1F1E6..0x1F1FF
-        val flag = if (hasFlag) label.substringBefore(' ') else "◎"; val title = if (hasFlag) label.substringAfter(' ') else label
+        val hasFlag = label.isNotEmpty() && label.codePointAt(0) in 0x1F1E6..0x1F1FF
+        val flag = if (hasFlag) label.substringBefore(' ') else ""; val title = if (hasFlag) label.substringAfter(' ') else label
         if (::homeDestinationTitle.isInitialized) {
             val nextTitle = title.lowercase(java.util.Locale.ROOT)
             val changed = homeDestinationTitle.text?.toString() != nextTitle
-            homeDestinationFlag.text = flag
+            if (hasFlag) {
+                homeDestinationFlag.text = flag
+                homeDestinationFlag.visibility = View.VISIBLE
+                if (::homeDestinationIcon.isInitialized) homeDestinationIcon.visibility = View.GONE
+            } else {
+                homeDestinationFlag.visibility = View.GONE
+                if (::homeDestinationIcon.isInitialized) homeDestinationIcon.visibility = View.VISIBLE
+            }
             homeDestinationTitle.text = nextTitle
             homeDestinationTitle.contentDescription = uiCopy("Выбранный выход: $title")
             if (changed && with(DeyttUi) { motionAllowed() }) {
@@ -702,6 +943,14 @@ class MainActivity : Activity() {
 
     internal fun refreshSubscriptionManually(onComplete: ((Boolean, String) -> Unit)? = null): Unit =
         subscriptionRefreshCoordinator.refreshSubscriptionManually(onComplete)
+
+    private fun updateSubscriptionNotice() {
+        val view = subscriptionNotice ?: return
+        val stored = getSharedPreferences("profile_settings", MODE_PRIVATE).getString("subscription_warning", null)
+        val warning = SubscriptionClient.activeSubscriptionWarning(stored)
+        view.text = warning?.lineSequence()?.joinToString("\n") { uiCopy(it) }
+        view.visibility = if (warning == null) View.GONE else View.VISIBLE
+    }
 
     internal fun refreshSubscriptionIfNeeded(): Unit = subscriptionRefreshCoordinator.refreshSubscriptionIfNeeded()
 

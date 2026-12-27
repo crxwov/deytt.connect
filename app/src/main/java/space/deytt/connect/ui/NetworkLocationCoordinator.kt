@@ -25,6 +25,7 @@ internal class NetworkLocationCoordinator(
     private val isGlobeInitialized: () -> Boolean = { false },
     private val getGlobe: () -> RouteGlobeView? = { null },
     private val getCurrentAutoRouteKey: () -> String? = { null },
+    private val onEgressLocationChanged: () -> Unit = {},
 ) {
     companion object {
         private const val PROFILE_SETTINGS = "profile_settings"
@@ -80,6 +81,7 @@ internal class NetworkLocationCoordinator(
             egressLookupFailed = false
             currentNetworkLocation = null
             currentEgressLocation = null
+            onEgressLocationChanged()
             IpNetworkLocationStore(host).clear()
             OriginLocationMemory.location = null
             if (isGlobeInitialized()) getGlobe()?.setUserLocation(mapOrigin)
@@ -225,6 +227,7 @@ internal class NetworkLocationCoordinator(
                             currentEgressLocation = location
                             egressLookupFailed = false
                             android.util.Log.i("DeyttIpLocation", "Approximate tunnel egress region is available in memory")
+                            onEgressLocationChanged()
                         }
                         result.onFailure { failure ->
                             egressLookupFailed = true
@@ -242,6 +245,7 @@ internal class NetworkLocationCoordinator(
             egressRequestInFlight = false
             egressLookupFailed = false
             currentEgressLocation = null
+            onEgressLocationChanged()
         }
         if (currentNetworkLocation != null && !force) {
             updateNetworkLocationViews()

@@ -83,7 +83,7 @@ internal class FloatingBannerPresenter(
             val titleTv = TextView(host).apply {
                 text = uiCopy(title)
                 textSize = 13.5f
-                setTextColor(Color.WHITE)
+                setTextColor(if (DeyttUi.style == InterfaceStyle.MATERIAL) DeyttUi.TEXT else Color.WHITE)
                 typeface = with(host) { typeface(DeyttUi.FontFamily.INTER_TIGHT, 650) }
             }
             addView(titleTv)

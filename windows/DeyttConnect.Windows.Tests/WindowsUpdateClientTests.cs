@@ -5,6 +5,7 @@ namespace DeyttConnect.Windows.Tests;
 
 public sealed class WindowsUpdateClientTests
 {
+    private static readonly string TestMsiSignature = Convert.ToBase64String(Enumerable.Repeat((byte)0x42, 64).ToArray());
     [Fact]
     public void ParseLatestWindowsReleaseResponse_SkipsPrereleaseAndSelectsNextStable()
     {
@@ -247,11 +248,12 @@ public sealed class WindowsUpdateClientTests
     [Fact]
     public void ParseLatestWindowsReleaseResponse_SelectsTheRequestedInstallerKind()
     {
-        const string json = """
+        var json = $$"""
             [{
               "draft": false,
               "prerelease": false,
               "tag_name": "v0.8.51",
+              "body": "msi-sig:{{TestMsiSignature}}",
               "html_url": "https://github.com/crxwov/deytt.connect/releases/tag/v0.8.51",
               "assets": [
                 {
@@ -287,14 +289,14 @@ public sealed class WindowsUpdateClientTests
     [Fact]
     public void ParseLatestWindowsReleaseResponse_SelectsHighestVersionRegardlessOfPublicationOrder()
     {
-        const string json = """
+        var json = $$"""
             [
-              {"draft":false,"prerelease":false,"tag_name":"v0.8.51","html_url":"https://github.com/crxwov/deytt.connect/releases/tag/v0.8.51","assets":[
+              {"draft":false,"prerelease":false,"tag_name":"v0.8.51","body":"msi-sig:{{TestMsiSignature}}","html_url":"https://github.com/crxwov/deytt.connect/releases/tag/v0.8.51","assets":[
                 {"name":"deytt-connect-0.8.51-portable.zip","browser_download_url":"https://github.com/crxwov/deytt.connect/releases/download/v0.8.51/deytt-connect-0.8.51-portable.zip","size":1000,"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"},
                 {"name":"deytt-connect-0.8.51.msi","browser_download_url":"https://github.com/crxwov/deytt.connect/releases/download/v0.8.51/deytt-connect-0.8.51.msi","size":2000,"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}]},
-              {"draft":false,"prerelease":false,"tag_name":"v0.8.52","html_url":"https://github.com/crxwov/deytt.connect/releases/tag/v0.8.52","assets":[
+              {"draft":false,"prerelease":false,"tag_name":"v0.8.52","body":"msi-sig:{{TestMsiSignature}}","html_url":"https://github.com/crxwov/deytt.connect/releases/tag/v0.8.52","assets":[
                 {"name":"deytt-connect-0.8.52.msi","browser_download_url":"https://github.com/crxwov/deytt.connect/releases/download/v0.8.52/deytt-connect-0.8.52.msi","size":2000,"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}]},
-              {"draft":false,"prerelease":false,"tag_name":"v0.8.50","html_url":"https://github.com/crxwov/deytt.connect/releases/tag/v0.8.50","assets":[
+              {"draft":false,"prerelease":false,"tag_name":"v0.8.50","body":"msi-sig:{{TestMsiSignature}}","html_url":"https://github.com/crxwov/deytt.connect/releases/tag/v0.8.50","assets":[
                 {"name":"deytt-connect-0.8.50-portable.zip","browser_download_url":"https://github.com/crxwov/deytt.connect/releases/download/v0.8.50/deytt-connect-0.8.50-portable.zip","size":1000,"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"},
                 {"name":"deytt-connect-0.8.50.msi","browser_download_url":"https://github.com/crxwov/deytt.connect/releases/download/v0.8.50/deytt-connect-0.8.50.msi","size":2000,"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}]}
             ]
@@ -362,13 +364,13 @@ public sealed class WindowsUpdateClientTests
     [Fact]
     public void ParseLatestWindowsReleaseResponse_SupportsConnectSlashTagsAndCanonicalMsiAssets()
     {
-        const string json = """
+        var json = $$"""
             [{
               "draft": false,
               "prerelease": false,
               "tag_name": "connect./0.11.128",
               "name": "connect./0.11.128",
-              "body": "### что изменилось:\n- улучшен интерфейс\n\n### файлы:\n- `DEYTTConnect-Windows-0.11.143.msi` — для windows",
+              "body": "### что изменилось:\n- улучшен интерфейс\n\n### файлы:\n- `DEYTTConnect-Windows-0.11.143.msi` — для windows\nmsi-sig:{{TestMsiSignature}}",
               "html_url": "https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.128",
               "assets": [{
                 "name": "DEYTTConnect-Windows-0.11.143.msi",
@@ -401,7 +403,8 @@ public sealed class WindowsUpdateClientTests
               "page_url": "https://deytt.space/download/",
               "windows_msi_url": "https://deytt.space/connect/releases/DEYTTConnect-Windows-0.11.162.msi",
               "windows_msi_size": 98765432,
-              "windows_msi_sha256": "{{sha}}"
+              "windows_msi_sha256": "{{sha}}",
+              "windows_msi_signature": "{{TestMsiSignature}}"
             }
             """;
 
@@ -437,6 +440,7 @@ public sealed class WindowsUpdateClientTests
               "draft": false,
               "prerelease": false,
               "tag_name": "connect./0.11.212",
+              "body": "msi-sig:{{TestMsiSignature}}",
               "html_url": "https://github.com/crxwov/deytt.connect/releases/tag/connect./0.11.212",
               "assets": [
                 {
@@ -461,13 +465,99 @@ public sealed class WindowsUpdateClientTests
               "page_url": "https://deytt.space/download/",
               "windows_msi_url": "https://deytt.space/connect/releases/connect-windows-0.11.212.msi",
               "windows_msi_size": 91477366,
-              "windows_msi_sha256": "{{sha}}"
+              "windows_msi_sha256": "{{sha}}",
+              "windows_msi_signature": "{{TestMsiSignature}}"
             }
             """;
         var serverRelease = WindowsUpdateClient.ParseServerManifestResponse(serverJson, WindowsUpdatePackageKind.Msi);
         Assert.NotNull(serverRelease);
         Assert.Equal("connect-windows-0.11.212.msi", serverRelease.AssetName);
         Assert.True(serverRelease.CanDownloadVerifiedPackage);
+    }
+
+    [Theory]
+    [InlineData(
+        "",
+        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b")]
+    [InlineData(
+        "72",
+        "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+        "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")]
+    [InlineData(
+        "af82",
+        "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+        "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a")]
+    public void Ed25519Verifier_MatchesRfc8032VectorsAndRejectsBitFlip(string msgHex, string pubHex, string sigHex)
+    {
+        var msg = Convert.FromHexString(msgHex);
+        var pub = Convert.FromHexString(pubHex);
+        var sig = Convert.FromHexString(sigHex);
+
+        Assert.True(Ed25519Verifier.Verify(msg, sig, pub));
+
+        var tampered = (byte[])sig.Clone();
+        tampered[0] ^= 0x01;
+        Assert.False(Ed25519Verifier.Verify(msg, tampered, pub));
+    }
+
+    [Fact]
+    public void VerifyMsiSignature_AcceptsOfflineKeySignatureAndRejectsTamperedOrCorrupt()
+    {
+        const string sha256 = "ef697de2b2594e9bcec927d3b7e10a448a4f52af4efb16731fc2a3e61ccbc938";
+        const string validSig = "qgA+SwQdwfvTBXmM5w/J4Ip7akDcVnOO4YBrMYmtiZa60Lj6AD2IrmXP9rA/ThrPBllm4CTxfnMpJdlSHhWrBw==";
+
+        Assert.True(WindowsUpdateClient.VerifyMsiSignature(sha256, validSig));
+
+        var tamperedBytes = Convert.FromBase64String(validSig);
+        tamperedBytes[^1] ^= 0x80;
+        Assert.False(WindowsUpdateClient.VerifyMsiSignature(sha256, Convert.ToBase64String(tamperedBytes)));
+
+        // Valid signature for digest A must fail for digest B.
+        Assert.False(WindowsUpdateClient.VerifyMsiSignature(new string('c', 64), validSig));
+
+        // Valid signature verified under a different Ed25519 public key must fail.
+        var otherKey = Convert.FromHexString("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+        Assert.False(WindowsUpdateClient.VerifyMsiSignature(sha256, validSig, otherKey));
+
+        // Corrupt / missing / wrong-length signatures must fail closed.
+        Assert.False(WindowsUpdateClient.VerifyMsiSignature(sha256, null));
+        Assert.False(WindowsUpdateClient.VerifyMsiSignature(sha256, ""));
+        Assert.False(WindowsUpdateClient.VerifyMsiSignature(sha256, "not-valid-base64!!!"));
+        Assert.False(WindowsUpdateClient.VerifyMsiSignature(sha256, Convert.ToBase64String(new byte[63])));
+        Assert.False(WindowsUpdateClient.VerifyMsiSignature(sha256, Convert.ToBase64String(new byte[65])));
+        Assert.False(WindowsUpdateClient.TryParseEd25519Signature(Convert.ToBase64String(new byte[63]), out _));
+        Assert.False(WindowsUpdateClient.TryParseEd25519Signature(Convert.ToBase64String(new byte[65]), out _));
+    }
+
+    [Fact]
+    public void ParseServerManifestResponse_RequiresValidMsiSignature()
+    {
+        var sha = new string('b', 64);
+        var missingSigManifest = $$"""
+            {
+              "version": "0.11.212",
+              "tag": "connect./0.11.212",
+              "page_url": "https://deytt.space/download/",
+              "windows_msi_url": "https://deytt.space/connect/releases/connect-windows-0.11.212.msi",
+              "windows_msi_size": 91477366,
+              "windows_msi_sha256": "{{sha}}"
+            }
+            """;
+        var badSigManifest = $$"""
+            {
+              "version": "0.11.212",
+              "tag": "connect./0.11.212",
+              "page_url": "https://deytt.space/download/",
+              "windows_msi_url": "https://deytt.space/connect/releases/connect-windows-0.11.212.msi",
+              "windows_msi_size": 91477366,
+              "windows_msi_sha256": "{{sha}}",
+              "windows_msi_signature": "bad-sig"
+            }
+            """;
+
+        Assert.Null(WindowsUpdateClient.ParseServerManifestResponse(missingSigManifest, WindowsUpdatePackageKind.Msi));
+        Assert.Null(WindowsUpdateClient.ParseServerManifestResponse(badSigManifest, WindowsUpdatePackageKind.Msi));
     }
 }
 

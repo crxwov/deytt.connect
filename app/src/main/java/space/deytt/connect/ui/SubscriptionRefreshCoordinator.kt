@@ -13,7 +13,8 @@ internal class SubscriptionRefreshCoordinator(
     private val refreshPages: () -> Unit = {},
 ) {
     var subscriptionRefreshInFlight = false
-    var subscriptionRefreshLastStartedAt = 0L
+        private set
+    private var subscriptionRefreshLastStartedAt = 0L
     private val manualRefreshCallbacks = mutableListOf<(Boolean, String) -> Unit>()
     private val subscriptionExecutor = Executors.newSingleThreadExecutor()
 
@@ -25,7 +26,8 @@ internal class SubscriptionRefreshCoordinator(
             return
         }
         val now = SystemClock.elapsedRealtime()
-        if (subscriptionRefreshLastStartedAt > 0 && now - subscriptionRefreshLastStartedAt < 30_000) return
+        val lastRefresh = maxOf(subscriptionRefreshLastStartedAt, SubscriptionRefreshState.lastSuccessTimestamp)
+        if (lastRefresh > 0 && now - lastRefresh < 30_000) return
 
         subscriptionRefreshInFlight = true
         subscriptionRefreshLastStartedAt = now
@@ -93,14 +95,9 @@ internal class SubscriptionRefreshCoordinator(
         }
 
         val now = SystemClock.elapsedRealtime()
-        if (subscriptionRefreshInFlight) {
-            // If already in flight and not stalled (< 8s), let it complete and notify all callbacks
-            if (subscriptionRefreshLastStartedAt > 0 && now - subscriptionRefreshLastStartedAt < 8_000) {
-                return
-            }
-            // Stalled background job: clear flag and force fresh start
-            subscriptionRefreshInFlight = false
-        }
+        // Join the bounded import already running. A second queued import would
+        // consume the first one's callbacks and race its UI completion.
+        if (subscriptionRefreshInFlight) return
         val isEnManual = AppLanguage.current(host) == AppLanguage.EN
         val url = SubscriptionClient.getSavedSubscriptionUrl(host)?.trim()?.takeIf(String::isNotEmpty)
         val token = TelegramSessionStore.read(host)

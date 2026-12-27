@@ -44,6 +44,23 @@ python3 scripts/release.py verify output/release/app-universal-release.apk
 - **Linux x86_64 packages (`windows/scripts/Build-LinuxPackages.ps1`)**:
   - Publishes self-contained `linux-x64` UI + systemd daemon (`deytt-connect.service` + `deytt-connect.socket`), bundles the verified Amnezia Box `DeyttVpnEngine` and `xray`, and packages `.deb`, `.rpm`, and `.pkg.tar.zst` via `nfpm` (`windows/linux/nfpm.yaml`) with `.sha256` sidecars (omitting Windows-only `local-bypass` / `winws2` files).
 
+### Windows MSI Detached Ed25519 Signing
+
+Every Windows MSI distributed via in-app updates is signed offline with Ed25519 over the domain-separated payload `deytt-connect-windows-msi-v1:<sha256_hex_lower>`. Private keys stay strictly outside git and servers:
+
+```sh
+python3 scripts/release.py sign-msi path/to/connect-windows-<version>.msi \
+  --key /secure/signing/windows-msi-ed25519.key
+
+python3 scripts/release.py verify-msi path/to/connect-windows-<version>.msi \
+  --signature path/to/connect-windows-<version>.msi.sig \
+  --public-key /secure/signing/windows-msi-ed25519.pub
+```
+
+`update.json` carries `windows_msi_signature` (synced by `sync_connect_releases.py` from a `.sig` asset, an inline `msi-sig:<base64>` marker in the GitHub release body, or `--msi-sig-file`). `WindowsUpdateClient` embeds the 32-byte Ed25519 public key and verifies the signature both after download and immediately before launching `msiexec.exe`.
+
+Detached Ed25519 signing protects the in-app update channel against mirror or metadata tampering; it is independent of Windows Authenticode / SmartScreen code signing.
+
 ---
 
 ## Device Checks & Vendor Review

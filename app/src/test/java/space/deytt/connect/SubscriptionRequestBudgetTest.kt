@@ -54,6 +54,26 @@ class SubscriptionRequestBudgetTest {
         assertTrue(failure is SubscriptionCancelledException)
     }
 
+    @Test
+    fun successfulResponsePreservesKeepAliveConnection() {
+        val connection = FakeConnection()
+        val result = SubscriptionRequestBudget(1_000).withConnection(connection) { "ok" }
+        assertEquals("ok", result)
+        assertEquals(1L, connection.disconnected.count)
+    }
+
+    @Test
+    fun failedResponseDisconnectsConnection() {
+        val connection = FakeConnection()
+        val error = runCatching {
+            SubscriptionRequestBudget(1_000).withConnection(connection) {
+                throw java.io.IOException("read failed")
+            }
+        }.exceptionOrNull()
+        assertTrue(error is java.io.IOException)
+        assertEquals(0L, connection.disconnected.count)
+    }
+
     private class FakeConnection : HttpURLConnection(URL("https://example.invalid")) {
         val disconnected = CountDownLatch(1)
         override fun connect() = Unit

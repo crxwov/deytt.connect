@@ -104,6 +104,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (view == null || view !== atlas) return
                     pageLoaded = true
+                    applyPendingPalette()
                     applyViewportAnchor()
                     applyReducedMotion()
                     applyOverviewMode()
@@ -140,7 +141,11 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         view.alpha = 1f - backdropProgress
         view.visibility = if (backdropProgress < 1f) View.VISIBLE else View.INVISIBLE
         addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        view.loadUrl("https://appassets.androidplatform.net/map/index.html")
+        val paletteQuery = if (DeyttUi.style == InterfaceStyle.MATERIAL) {
+            val theme = if (DeyttUi.materialDark) "dark" else "light"
+            "?palette=material&theme=$theme"
+        } else ""
+        view.loadUrl("https://appassets.androidplatform.net/map/index.html$paletteQuery")
     }
 
     @Suppress("UNUSED_PARAMETER")
@@ -195,7 +200,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     }
 
     internal fun setActiveAutoRoute(routeKey: String?) {
-        val normalized = routeKey?.lowercase()?.takeIf { connected && RouteCatalog.isCountryCode(it.uppercase()) }
+        val normalized = autoRouteKey(routeKey).takeIf { connected }
         if (activeAutoRouteKey == normalized) return
         activeAutoRouteKey = normalized
         applyActiveAutoRoute()
@@ -284,6 +289,21 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         onResume()
+    }
+
+    private var pendingMaterialPalette: Boolean? = null
+    private var pendingDarkTheme: Boolean = false
+
+    fun applyPalette(material: Boolean, dark: Boolean) {
+        pendingMaterialPalette = material
+        pendingDarkTheme = dark
+        if (!pageLoaded) return
+        atlas?.evaluateJavascript("window.deyttSetMapTheme && window.deyttSetMapTheme($material, $dark)", null)
+    }
+
+    private fun applyPendingPalette() {
+        val material = pendingMaterialPalette ?: return
+        atlas?.evaluateJavascript("window.deyttSetMapTheme && window.deyttSetMapTheme($material, $pendingDarkTheme)", null)
     }
 
     override fun onDetachedFromWindow() {
@@ -532,6 +552,9 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     )
 
     companion object {
+        internal fun autoRouteKey(key: String?): String? =
+            key?.lowercase()?.takeIf { it == "ru-de" || RouteCatalog.isCountryCode(it.uppercase()) }
+
         private const val ASSET_HOST = "appassets.androidplatform.net"
 
         internal fun parentInterceptPolicy(actionMasked: Int, gestureStartedInsideGlobe: Boolean): Boolean? = when {

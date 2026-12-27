@@ -8,22 +8,33 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.Space
 import android.widget.TextView
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 import space.deytt.connect.AppLanguage.uiCopy
+import space.deytt.connect.DeyttUi.ACTIVE
 import space.deytt.connect.DeyttUi.CORAL
 import space.deytt.connect.DeyttUi.LINE
 import space.deytt.connect.DeyttUi.MINT
+import space.deytt.connect.DeyttUi.MUTED
+import space.deytt.connect.DeyttUi.SELECTED
 import space.deytt.connect.DeyttUi.SKY
 import space.deytt.connect.DeyttUi.SURFACE
+import space.deytt.connect.DeyttUi.SURFACE_2
 import space.deytt.connect.DeyttUi.TEXT
+import space.deytt.connect.DeyttUi.displayText
 import space.deytt.connect.DeyttUi.dp
+import space.deytt.connect.DeyttUi.mono
+import space.deytt.connect.DeyttUi.rounded
 import space.deytt.connect.DeyttUi.text
 
 internal class InAppUpdateFlow(
@@ -66,22 +77,114 @@ internal class InAppUpdateFlow(
     }
 
     fun createUpdateBanner(): View {
-        val label = host.text("", 12f, TEXT).apply { setPadding(host.dp(18), host.dp(10), host.dp(18), host.dp(8)) }
+        val material = DeyttUi.style == InterfaceStyle.MATERIAL
+        val icon = ImageView(host).apply {
+            setImageResource(R.drawable.ic_sync)
+            imageTintList = ColorStateList.valueOf(ACTIVE)
+        }
+        val label = host.text("", 12.5f, TEXT, android.graphics.Typeface.BOLD)
+        val headerRow = LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(icon, LinearLayout.LayoutParams(host.dp(18), host.dp(18)))
+            addView(Space(host), LinearLayout.LayoutParams(host.dp(8), 0))
+            addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
         val progress = ProgressBar(host, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progressTintList = ColorStateList.valueOf(SKY)
+            progressTintList = ColorStateList.valueOf(ACTIVE)
             progressBackgroundTintList = ColorStateList.valueOf(LINE)
+        }
+        val card = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(host.dp(14), host.dp(10), host.dp(14), host.dp(10))
+            background = with(DeyttUi) {
+                if (material) host.rounded(SURFACE_2, 20f) else host.rounded(SURFACE, 14f, LINE)
+            }
+            addView(headerRow)
+            addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, host.dp(4)).apply {
+                topMargin = host.dp(8)
+            })
         }
         updateBannerText = label
         updateBannerProgress = progress
         return LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(SURFACE)
+            setPadding(host.dp(16), host.dp(4), host.dp(16), host.dp(4))
             visibility = View.GONE
-            addView(label)
-            addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, host.dp(3)))
+            addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             setOnClickListener { if (!updateDownloadInFlight) updateAction() }
             updateBanner = this
+        }
+    }
+
+    private fun buildUpdateDialogView(
+        badgeIcon: Int,
+        badgeTint: Int,
+        tagLabel: String?,
+        sizeLabel: String?,
+        title: String,
+        message: String,
+        verifiedHint: String? = null,
+    ): View = with(DeyttUi) {
+        val material = DeyttUi.style == InterfaceStyle.MATERIAL
+        LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(host.dp(4), host.dp(2), host.dp(4), host.dp(2))
+
+            val topRow = LinearLayout(host).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val badge = FrameLayout(host).apply {
+                    background = if (material) PetalBadge() else host.rounded(SURFACE_2, 14f, LINE)
+                    addView(ImageView(host).apply {
+                        setImageResource(badgeIcon)
+                        imageTintList = ColorStateList.valueOf(badgeTint)
+                    }, FrameLayout.LayoutParams(host.dp(22), host.dp(22), Gravity.CENTER))
+                }
+                addView(badge, LinearLayout.LayoutParams(host.dp(44), host.dp(44)))
+
+                if (!tagLabel.isNullOrBlank()) {
+                    addView(Space(host), LinearLayout.LayoutParams(host.dp(10), 0))
+                    addView(host.mono(tagLabel, 11f, TEXT, 700).apply {
+                        background = host.rounded(SELECTED, 12f)
+                        setPadding(host.dp(10), host.dp(5), host.dp(10), host.dp(5))
+                    })
+                }
+                if (!sizeLabel.isNullOrBlank()) {
+                    addView(Space(host), LinearLayout.LayoutParams(host.dp(6), 0))
+                    addView(host.mono(sizeLabel, 11f, MUTED, 500).apply {
+                        background = host.rounded(SURFACE_2, 12f)
+                        setPadding(host.dp(9), host.dp(5), host.dp(9), host.dp(5))
+                    })
+                }
+            }
+            addView(topRow)
+
+            addView(host.displayText(title, 18f).apply {
+                setPadding(0, host.dp(14), 0, 0)
+            })
+            addView(host.text(message, 13.5f, MUTED).apply {
+                setLineSpacing(0f, 1.25f)
+                setPadding(0, host.dp(8), 0, 0)
+            })
+
+            if (!verifiedHint.isNullOrBlank()) {
+                addView(LinearLayout(host).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = host.rounded(SURFACE_2, 14f)
+                    setPadding(host.dp(12), host.dp(9), host.dp(12), host.dp(9))
+                    addView(ImageView(host).apply {
+                        setImageResource(R.drawable.ms_shield)
+                        imageTintList = ColorStateList.valueOf(MINT)
+                    }, LinearLayout.LayoutParams(host.dp(16), host.dp(16)))
+                    addView(Space(host), LinearLayout.LayoutParams(host.dp(8), 0))
+                    addView(host.text(verifiedHint, 12f, MINT))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = host.dp(12)
+                })
+            }
         }
     }
 
@@ -161,8 +264,17 @@ internal class InAppUpdateFlow(
         if (preferences.getString(KEY_LAST_OFFERED_UPDATE, null) == release.tag || release.apkUrl == null) return
         preferences.edit().putString(KEY_LAST_OFFERED_UPDATE, release.tag).apply()
         AppDialog.Builder(host)
-            .setTitle(host.uiCopy("Доступно обновление ${release.tag}"))
-            .setMessage(host.uiCopy("Скачать официальный APK сейчас? Позже его можно будет открыть в настройках."))
+            .setView(
+                buildUpdateDialogView(
+                    badgeIcon = R.drawable.ic_sync,
+                    badgeTint = ACTIVE,
+                    tagLabel = release.tag,
+                    sizeLabel = release.apkSize?.let(::formatUpdateSize),
+                    title = host.uiCopy(copy("доступно обновление", "update available")),
+                    message = host.uiCopy("Скачать официальный APK сейчас? Позже его можно будет открыть в настройках."),
+                    verifiedHint = host.uiCopy(copy("подпись apk проверится перед установкой", "apk signature verified before install")),
+                )
+            )
             .setNegativeButton(host.uiCopy("Позже"), null)
             .setNeutralButton(host.uiCopy("Страница релиза")) { _, _ -> openLatest() }
             .setPositiveButton(host.uiCopy("Обновить сейчас")) { _, _ -> downloadUpdate(release) }
@@ -174,10 +286,18 @@ internal class InAppUpdateFlow(
             openLatest()
             return
         }
-        val size = release.apkSize?.let { " · ${formatUpdateSize(it)}" }.orEmpty()
         AppDialog.Builder(host)
-            .setTitle(host.uiCopy("Скачать версию ${release.tag}?"))
-            .setMessage(host.uiCopy("Файл с GitHub будет проверен по имени пакета и подписи приложения$size."))
+            .setView(
+                buildUpdateDialogView(
+                    badgeIcon = R.drawable.ic_sync,
+                    badgeTint = ACTIVE,
+                    tagLabel = release.tag,
+                    sizeLabel = release.apkSize?.let(::formatUpdateSize),
+                    title = host.uiCopy(copy("скачать обновление?", "download update?")),
+                    message = host.uiCopy("Файл будет проверен по имени пакета и подписи приложения."),
+                    verifiedHint = host.uiCopy(copy("официальный релиз deytt./connect", "official deytt./connect release")),
+                )
+            )
             .setNegativeButton(host.uiCopy("Позже"), null)
             .setNeutralButton(host.uiCopy("Страница релиза")) { _, _ -> openLatest() }
             .setPositiveButton(host.uiCopy("Скачать")) { _, _ -> downloadUpdate(release) }
@@ -227,8 +347,17 @@ internal class InAppUpdateFlow(
 
     private fun offerInstall(apk: File) {
         AppDialog.Builder(host)
-            .setTitle(host.uiCopy("Обновление готово"))
-            .setMessage(host.uiCopy(copy("Android попросит подтвердить установку и закроет текущую версию. После установки нажмите «Открыть» или запустите приложение позже.", "Android will ask to install and close the current version. After installation, tap Open or launch the app later.")))
+            .setView(
+                buildUpdateDialogView(
+                    badgeIcon = R.drawable.ms_shield,
+                    badgeTint = MINT,
+                    tagLabel = latestRelease?.tag,
+                    sizeLabel = null,
+                    title = host.uiCopy(copy("обновление готово", "update ready")),
+                    message = host.uiCopy(copy("Android попросит подтвердить установку и закроет текущую версию. После установки нажмите «Открыть» или запустите приложение позже.", "Android will ask to install and close the current version. After installation, tap Open or launch the app later.")),
+                    verifiedHint = host.uiCopy(copy("подпись apk совпала", "apk signature verified")),
+                )
+            )
             .setNegativeButton(host.uiCopy("Позже"), null)
             .setPositiveButton(host.uiCopy("Установить сейчас")) { _, _ -> launchInstaller(apk) }
             .show()
@@ -237,8 +366,16 @@ internal class InAppUpdateFlow(
     private fun launchInstaller(apk: File) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !host.packageManager.canRequestPackageInstalls()) {
             AppDialog.Builder(host)
-                .setTitle(host.uiCopy("Разрешите установку обновлений"))
-                .setMessage(host.uiCopy("Android откроет настройки разрешения для этого приложения. Вернитесь и нажмите «Установить обновление»."))
+                .setView(
+                    buildUpdateDialogView(
+                        badgeIcon = R.drawable.ms_shield,
+                        badgeTint = ACTIVE,
+                        tagLabel = null,
+                        sizeLabel = null,
+                        title = host.uiCopy(copy("разрешите установку", "allow installation")),
+                        message = host.uiCopy("Android откроет настройки разрешения для этого приложения. Вернитесь и нажмите «Установить обновление»."),
+                    )
+                )
                 .setNegativeButton(host.uiCopy("Позже"), null)
                 .setPositiveButton(host.uiCopy("Открыть настройки")) { _, _ ->
                     val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${host.packageName}"))

@@ -234,12 +234,12 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
 
         speechView = TextView(context).apply {
             visibility = View.GONE
-            setTextColor(Color.parseColor("#F5F7FA"))
+            setTextColor(if (DeyttUi.style == InterfaceStyle.MATERIAL) DeyttUi.TEXT else Color.parseColor("#F5F7FA"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding((11 * density).toInt(), (7 * density).toInt(), (11 * density).toInt(), (7 * density).toInt())
             maxWidth = (220 * density).toInt()
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#EB14181F"))
+                setColor(if (DeyttUi.style == InterfaceStyle.MATERIAL) DeyttUi.SELECTED else Color.parseColor("#EB14181F"))
                 cornerRadius = 12f * density
                 setStroke((1 * density).toInt(), Color.parseColor("#33FFFFFF"))
             }
@@ -262,7 +262,7 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
 
     override fun onDetachedFromWindow() {
         hide()
-        (speechView.parent as? ViewGroup)?.removeView(speechView)
+        // The parent is iterating its children. Reparent the bubble on the next attach.
         super.onDetachedFromWindow()
     }
 

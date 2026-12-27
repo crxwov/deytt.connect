@@ -238,6 +238,7 @@ internal class NetworkAtmosphereDrawable(
     context: Context,
     private val referenceHeightPx: Int? = null,
     private val allowMotion: Boolean = true,
+    private val backgroundColor: Int = DeyttUi.BG,
 ) : Drawable() {
     private data class Star(
         val x: Float,
@@ -290,7 +291,7 @@ internal class NetworkAtmosphereDrawable(
         // The shared backdrop can have unclipped parents; never paint over sibling controls.
         val saveCount = canvas.save()
         canvas.clipRect(area)
-        canvas.drawColor(DeyttUi.BG)
+        canvas.drawColor(backgroundColor)
         val seconds = if (motionEnabled) SystemClock.uptimeMillis() / 1000f else 0f
         val atmosphereHeight = (referenceHeightPx ?: area.height()).toFloat()
         stars.forEach { star ->

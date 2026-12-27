@@ -5,6 +5,14 @@ import org.junit.Test
 
 class AppLanguageTest {
     @Test
+    fun timeoutWarningPreservesTheAffectedGeneration() {
+        for (version in listOf("1.5", "3.1")) {
+            assertEquals("amneziawg $version refresh timed out. Retry in Routes.",
+                AppLanguage.english("amneziawg $version не удалось обновить (тайм-аут). Основная подписка добавлена, повторите попытку позже."))
+        }
+    }
+
+    @Test
     fun translatesPrimaryNavigationAndUppercaseSectionLabels() {
         assertEquals("Routes", AppLanguage.english("Маршруты"))
         assertEquals("QUICK SELECT", AppLanguage.english("БЫСТРЫЙ ВЫБОР"))

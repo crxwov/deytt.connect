@@ -125,7 +125,8 @@ internal class AwgMeasurementCoordinator(
             if (previousRoute != null) {
                 SelectedRouteStore(app).save(previousRoute)
             }
-            SubscriptionStore(app).saveValidated(config)
+            // Diagnostics change only the selected route. Never overwrite a
+            // subscription that may have been refreshed or revoked meanwhile.
             onClearPendingRoute?.invoke()
             var waitStarted = SystemClock.elapsedRealtime()
             var reconnectStarted = false

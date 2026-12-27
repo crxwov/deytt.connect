@@ -43,6 +43,8 @@ internal class TunnelConnectionCoordinator(
     private val onConnectionGenerationIncremented: (() -> Unit)? = null,
     private val onRouteSelected: ((DeyttRoute) -> Unit)? = null,
     private val migrateRemovedSelectedRouteDelegate: (() -> Boolean)? = null,
+    private val getEgressCountryCode: () -> String? = { null },
+    private val isEgressLookupInFlight: () -> Boolean = { false },
 ) {
     companion object {
         const val VPN_PERMISSION_REQUEST = 701
@@ -368,14 +370,28 @@ internal class TunnelConnectionCoordinator(
             VpnPhase.CONNECTED -> host.uiCopy(actionLabel) + ". " + host.uiCopy("Отключить")
             else -> host.uiCopy(actionLabel) + if (!errorDetail.isNullOrBlank()) ". ${host.uiCopy(errorDetail)}" else ""
         }
-        action.background = with(host) { connectionSurface(currentPhase) }
-        action.setTextColor(when (currentPhase) {
+        val labelColor = when (currentPhase) {
             VpnPhase.IDLE -> DeyttUi.SURFACE
             VpnPhase.CONNECTED -> DeyttUi.MINT
             VpnPhase.ERROR -> DeyttUi.CORAL
             else -> DeyttUi.TEXT
-        })
-        action.foreground = host.ripple(DeyttUi.CONTROL_RADIUS, onLight = currentPhase == VpnPhase.IDLE)
+        }
+        action.setTextColor(labelColor)
+        if (action is ExpressiveConnectButton) {
+            action.showPhase(currentPhase)
+            action.iconTint = android.content.res.ColorStateList.valueOf(labelColor)
+            action.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                when (currentPhase) {
+                    VpnPhase.IDLE -> DeyttUi.ACTIVE
+                    VpnPhase.CONNECTED -> if (DeyttUi.materialDark) 0xFF163F35.toInt() else 0xFFBDF2DA.toInt()
+                    VpnPhase.ERROR -> if (DeyttUi.materialDark) 0xFF552334.toInt() else 0xFFFFDBE2.toInt()
+                    else -> DeyttUi.SELECTED
+                }
+            )
+        } else {
+            action.background = with(host) { connectionSurface(currentPhase) }
+            action.foreground = host.ripple(DeyttUi.CONTROL_RADIUS, onLight = currentPhase == VpnPhase.IDLE)
+        }
         action.isEnabled = currentPhase != VpnPhase.STOPPING && !homeConnectQueued
         action.alpha = if (action.isEnabled) 1f else .66f
         if (previousPhase != currentPhase) {
@@ -431,7 +447,15 @@ internal class TunnelConnectionCoordinator(
         )
         if (renderedPhase == VpnPhase.CONNECTED && selected.id == "auto" &&
             currentAutoOutboundTag == XrayRouteProfile.AUTO_TAG
-        ) return host.uiCopy("ноду выбирает сервер")
+        ) {
+            val egressCode = getEgressCountryCode()?.trim()?.uppercase(java.util.Locale.ROOT)
+                ?.takeIf(RouteCatalog::isCountryCode)
+            return when {
+                egressCode != null -> "${RouteCatalog.flag(egressCode)} ${AppLanguage.countryName(host, egressCode)}"
+                isEgressLookupInFlight() -> host.uiCopy("определяем ноду…")
+                else -> host.uiCopy(selected.title)
+            }
+        }
         val route = activeAutoRoute ?: routes.firstOrNull { it.id == selected.id }
         if (route == null) return host.uiCopy(selected.title)
         if (route.protocol == RouteProtocol.LTE) return "${route.flag} lte"

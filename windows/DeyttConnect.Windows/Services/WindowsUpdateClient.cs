@@ -17,11 +17,14 @@ public sealed record WindowsUpdateRelease(
     long? AssetSize,
     string? AssetDigest,
     WindowsUpdatePackageKind PackageKind,
-    string? PackageVersion = null)
+    string? PackageVersion = null,
+    string? AssetSignature = null)
 {
     public bool CanDownloadVerifiedPackage =>
         AssetSize is > 0 and <= WindowsUpdateClient.MaximumPackageSizeBytes &&
         WindowsUpdateClient.TryParseSha256Digest(AssetDigest, out _) &&
+        (PackageKind != WindowsUpdatePackageKind.Msi ||
+         WindowsUpdateClient.TryParseEd25519Signature(AssetSignature, out _)) &&
         Uri.TryCreate(AssetUrl, UriKind.Absolute, out var uri) &&
         WindowsUpdateClient.IsOfficialReleaseUrl(uri, "download", Tag, AssetName);
 }
@@ -34,11 +37,16 @@ public enum WindowsUpdatePackageKind
     Arch,
 }
 
-public sealed record VerifiedWindowsUpdatePackage(string FilePath, string Sha256, long Size);
+public sealed record VerifiedWindowsUpdatePackage(
+    string FilePath,
+    string Sha256,
+    long Size,
+    string? Signature = null);
 
 public static partial class WindowsUpdateClient
 {
     public const long MaximumPackageSizeBytes = 512L * 1024 * 1024;
+    internal const string OfficialWindowsMsiEd25519PublicKeyBase64 = "2NoDce0Mtu1CLGk/TfvDQesfAn1WT3VIsWbwQuXJYuU=";
     private const string LegacyWindowsAssetName = "deytt-connect-windows-x64.zip";
     private const string ServerUpdateManifestUrl = "https://deytt.space/connect/releases/update.json";
     private const string GitHubReleasesUrl = "https://api.github.com/repos/crxwov/deytt.connect/releases?per_page=30";
@@ -167,10 +175,14 @@ public static partial class WindowsUpdateClient
         if (cmp < 0)
             return githubRelease;
 
-        // Same or newer version on server mirror: prefer server URL, enriching notes from GitHub if needed.
-        if (string.IsNullOrWhiteSpace(serverRelease.Notes) && !string.IsNullOrWhiteSpace(githubRelease.Notes))
-            return serverRelease with { Notes = githubRelease.Notes };
-        return serverRelease;
+        // Same or newer version on server mirror: prefer server URL, enriching notes/signature from GitHub if needed.
+        var merged = serverRelease;
+        if (string.IsNullOrWhiteSpace(merged.Notes) && !string.IsNullOrWhiteSpace(githubRelease.Notes))
+            merged = merged with { Notes = githubRelease.Notes };
+        if (merged.AssetSignature is null && githubRelease.AssetSignature is not null && cmp == 0 &&
+            string.Equals(merged.AssetDigest, githubRelease.AssetDigest, StringComparison.OrdinalIgnoreCase))
+            merged = merged with { AssetSignature = githubRelease.AssetSignature };
+        return merged;
     }
 
     internal static WindowsUpdateRelease? ParseServerManifestResponse(
@@ -216,6 +228,9 @@ public static partial class WindowsUpdateClient
         var assetUrl = ReadFirstString(root, urlKeys);
         var assetSize = ReadFirstInt64(root, sizeKeys);
         var assetDigest = NormalizeDigest(ReadFirstString(root, digestKeys));
+        var assetSignature = targetKind == WindowsUpdatePackageKind.Msi
+            ? ReadFirstString(root, new[] { "windows_msi_signature", "msi_signature", "windows_msi_ed25519_sig" })
+            : null;
         if (string.IsNullOrWhiteSpace(assetUrl) || !Uri.TryCreate(assetUrl, UriKind.Absolute, out var uri))
             return null;
 
@@ -251,7 +266,8 @@ public static partial class WindowsUpdateClient
             assetSize,
             assetDigest,
             targetKind,
-            FormatVersion(effectiveVersion));
+            FormatVersion(effectiveVersion),
+            assetSignature);
         return candidate.CanDownloadVerifiedPackage ? candidate : null;
     }
 
@@ -295,16 +311,21 @@ public static partial class WindowsUpdateClient
 
                 var rawUrl = GetJsonString(asset, "browser_download_url");
                 var size = GetJsonInt64(asset, "size");
+                var rawBody = GetJsonString(release, "body");
+                var signature = packageKind == WindowsUpdatePackageKind.Msi
+                    ? TryExtractInlineMsiSignature(rawBody)
+                    : null;
                 var candidate = new WindowsUpdateRelease(
                     tag,
                     GetJsonString(release, "name") ?? tag,
-                    GetJsonString(release, "body") is { } body ? TrimReleaseNotes(body) : "",
+                    rawBody is { } body ? TrimReleaseNotes(body) : "",
                     name,
                     IsOfficialReleaseUrl(rawUrl, "download", tag, name) ? rawUrl : null,
                     size,
                     GetJsonString(asset, "digest"),
                     packageKind,
-                    FormatVersion(candidateVersion));
+                    FormatVersion(candidateVersion),
+                    signature);
                 if (preferredKind is not null && packageKind != preferredKind)
                     continue;
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """sign and verify distribution apks; private keys always stay outside the repo."""
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -200,6 +201,76 @@ def bundle(args):
     print(f"created install bundle: {args.output.name}")
 
 
+def _msi_payload(digest: str) -> bytes:
+    return f"deytt-connect-windows-msi-v1:{digest.lower()}".encode("ascii")
+
+
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest().lower()
+
+
+def _load_ed25519_private_key(key_path: Path):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("signing key must be an Ed25519 private key")
+    return key
+
+
+def _load_ed25519_public_key(raw: str):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    candidate = Path(raw)
+    if candidate.is_file():
+        pub = serialization.load_pem_public_key(candidate.read_bytes())
+        if not isinstance(pub, Ed25519PublicKey):
+            raise ValueError("public key file must contain an Ed25519 public key")
+        return pub
+    decoded = base64.b64decode(raw.strip(), validate=True)
+    if len(decoded) != 32:
+        raise ValueError("base64 Ed25519 public key must decode to 32 bytes")
+    return Ed25519PublicKey.from_public_bytes(decoded)
+
+
+def sign_msi(args):
+    if not args.msi.is_file():
+        raise ValueError(f"MSI file not found: {args.msi}")
+    if args.key.resolve().is_relative_to(ROOT):
+        raise ValueError("keep signing keys outside the source checkout")
+    if not args.key.is_file():
+        raise ValueError("MSI signing key is unavailable")
+    digest = _file_sha256(args.msi)
+    payload = _msi_payload(digest)
+    private_key = _load_ed25519_private_key(args.key)
+    sig_bytes = private_key.sign(payload)
+    private_key.public_key().verify(sig_bytes, payload)
+    sig_b64 = base64.b64encode(sig_bytes).decode("ascii")
+    output = args.output or args.msi.with_suffix(args.msi.suffix + ".sig")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(f"{sig_b64}\n", encoding="ascii")
+    print(f"SHA-256: {digest}")
+    print(f"Ed25519-Signature: {sig_b64}")
+    print(f"Release-Body-Marker: msi-sig:{sig_b64}")
+
+
+def verify_msi(args):
+    if not args.msi.is_file():
+        raise ValueError(f"MSI file not found: {args.msi}")
+    sig_path = Path(args.signature)
+    sig_text = sig_path.read_text(encoding="ascii") if sig_path.is_file() else args.signature
+    sig_bytes = base64.b64decode(sig_text.strip(), validate=True)
+    if len(sig_bytes) != 64:
+        raise ValueError(f"Ed25519 signature must be 64 bytes, got {len(sig_bytes)}")
+    digest = _file_sha256(args.msi)
+    pub = _load_ed25519_public_key(args.public_key)
+    pub.verify(sig_bytes, _msi_payload(digest))
+    print(f"verified MSI Ed25519 signature: {args.msi.name} (sha256={digest})")
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -216,6 +287,14 @@ def build_parser():
             command.add_argument("--password-file", type=Path, required=True)
         elif name == "bundle":
             command.add_argument("--output", type=Path, required=True)
+    msi_sign = commands.add_parser("sign-msi", help="sign a Windows MSI SHA-256 with Ed25519")
+    msi_sign.add_argument("msi", type=Path)
+    msi_sign.add_argument("--key", type=Path, required=True)
+    msi_sign.add_argument("--output", type=Path)
+    msi_verify = commands.add_parser("verify-msi", help="verify a detached Windows MSI Ed25519 signature")
+    msi_verify.add_argument("msi", type=Path)
+    msi_verify.add_argument("--signature", required=True)
+    msi_verify.add_argument("--public-key", required=True)
     return parser
 
 
@@ -227,6 +306,10 @@ def main():
             sign(args)
         elif args.command == "bundle":
             bundle(args)
+        elif args.command == "sign-msi":
+            sign_msi(args)
+        elif args.command == "verify-msi":
+            verify_msi(args)
         else:
             print("SHA-256: " + verify(
                 args.apk, args.qa, args.expected_version, args.expected_version_code,
@@ -234,7 +317,7 @@ def main():
     except subprocess.CalledProcessError as error:
         # Passwords are passed by file/env reference, never command arguments.
         parser.exit(1, f"release verification failed: {error.stderr.strip()}\n")
-    except (ValueError, OSError, zipfile.BadZipFile) as error:
+    except Exception as error:
         parser.exit(1, f"release verification failed: {error}\n")
 
 

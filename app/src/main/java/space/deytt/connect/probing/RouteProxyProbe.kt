@@ -40,6 +40,7 @@ object RouteProxyProbe {
     const val QUICK_DOWNLOAD_MILLIS = 1_500
     const val HOME_DOWNLOAD_MILLIS = 2_200
     const val LATENCY_SAMPLE_COUNT = 2
+    const val HOME_LATENCY_SAMPLE_COUNT = 3
     internal const val DOWNLOAD_WARMUP_MILLIS = 350L
     internal const val DOWNLOAD_MIN_STEADY_MILLIS = 200L
     private const val DOWNLOAD_PROGRESS_INTERVAL_MILLIS = 250L

@@ -9,6 +9,15 @@ import android.view.MotionEvent
 
 class RouteGlobeViewTest {
     @Test
+    fun liveAndRestoredAutoRoutesAcceptNewCountriesAndCascade() {
+        assertEquals("pl", RouteGlobeView.autoRouteKey("PL"))
+        assertEquals("ca", RouteGlobeView.autoRouteKey("ca"))
+        assertEquals("ru-de", RouteGlobeView.autoRouteKey("ru-de"))
+        assertNull(RouteGlobeView.autoRouteKey("auto"))
+        assertNull(RouteGlobeView.autoRouteKey(null))
+    }
+
+    @Test
     fun parentInterceptFollowsTouchOriginThroughTheWholeGesture() {
         assertEquals(true, RouteGlobeView.parentInterceptPolicy(MotionEvent.ACTION_DOWN, true))
         assertEquals(true, RouteGlobeView.parentInterceptPolicy(MotionEvent.ACTION_MOVE, true))

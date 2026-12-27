@@ -3,6 +3,11 @@
 </p>
 
 <p align="center">
+  <strong>deytt</strong> (<code>deytt./connect</code>) — открытый vpn-клиент для android и windows от <strong>deytt.space</strong> (vless, hysteria 2, trojan, tuic, amneziawg и split-tunneling).<br>
+  <a href="https://deytt.space">deytt.space</a> · <a href="https://github.com/crxwov/deytt.core">deytt./core</a> · <a href="https://t.me/deyttbot">@deyttbot</a>
+</p>
+
+<p align="center">
   <a href="#скачать"><img src="assets/readme-nav-download-compact.svg" alt="скачать" width="116" height="45"></a>
   <a href="#начать"><img src="assets/readme-nav-start-compact.svg" alt="как начать" width="131" height="45"></a>
   <a href="#что-внутри"><img src="assets/readme-nav-features-compact.svg" alt="возможности" width="146" height="45"></a>

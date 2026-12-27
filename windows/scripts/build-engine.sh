@@ -12,7 +12,7 @@ case "$target" in
 esac
 output_dir="${1:-$repo_root/windows/artifacts/$target}"
 engine_url="https://github.com/amnezia-vpn/amnezia-box.git"
-build_tags="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_awg"
+build_tags="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_awg"
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/deytt-amnezia-box.XXXXXX")"
 trap 'rm -rf "$work_dir"' EXIT
 

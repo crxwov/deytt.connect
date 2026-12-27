@@ -1,6 +1,13 @@
 (function () {
   const root = document.querySelector(".network-atlas");
-  document.documentElement.dataset.theme = "dark";
+  const mapQuery = new URLSearchParams(window.location.search);
+  const materialPalette = mapQuery.get("palette") === "material";
+  document.documentElement.dataset.theme = materialPalette
+    ? mapQuery.get("theme") === "dark" ? "dark" : "light"
+    : "dark";
+  if (materialPalette) {
+    document.documentElement.dataset.atlasMaterialPalette = "true";
+  }
   window.deyttMapRoute = "auto";
   window.deyttMapLanguage = "ru";
   window.deyttMapUserLocation = null;
@@ -110,6 +117,23 @@
   window.deyttSetMapTrafficActive = function (active) {
     window.deyttMapTrafficActive = Boolean(active);
     if (window.deyttMapAtlas) window.deyttMapAtlas.setTrafficActive(window.deyttMapTrafficActive);
+  };
+  window.deyttSetMapTheme = function (material, dark) {
+    const useMaterial = Boolean(material);
+    if (useMaterial) {
+      document.documentElement.dataset.atlasMaterialPalette = "true";
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    } else {
+      delete document.documentElement.dataset.atlasMaterialPalette;
+      document.documentElement.dataset.theme = "dark";
+    }
+    const atlas = window.deyttMapAtlas;
+    if (!atlas) return;
+    if (atlas.trafficSprites && typeof atlas.trafficSprites.clear === "function") {
+      atlas.trafficSprites.clear();
+    }
+    atlas.staticDirty = true;
+    atlas.render(performance.now());
   };
   window.deyttSelectTrafficFlow = function (flow) {
     if (window.deyttMapAtlas) window.deyttMapAtlas.selectTrafficFlow(flow);

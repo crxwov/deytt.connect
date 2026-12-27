@@ -25,6 +25,12 @@ internal class OpenFluxUnavailableException(message: String) : IOException(messa
 object SubscriptionClient {
     private const val MAX_SUBSCRIPTION_BYTES = 2 * 1024 * 1024
     private const val MAX_AWG_PROFILE_BYTES = 256 * 1024
+    // One generation shares this deadline across its manifest, retries, and profile reads.
+    private const val AWG_GENERATION_TIMEOUT_MILLIS = 25_000L
+
+    internal fun newAwgRequestBudget(
+        clockNanos: () -> Long = System::nanoTime,
+    ) = SubscriptionRequestBudget(AWG_GENERATION_TIMEOUT_MILLIS, clockNanos)
 
     fun import(
         context: android.content.Context,
@@ -48,9 +54,9 @@ object SubscriptionClient {
                     // endpoint's entire optional-fetch window (or vice versa).
                     when {
                         url.contains("format=amneziawg31") ->
-                            awg31Budget ?: SubscriptionRequestBudget(6_000).also { awg31Budget = it }
+                            awg31Budget ?: newAwgRequestBudget().also { awg31Budget = it }
                         url.contains("format=amneziawg") ->
-                            awg15Budget ?: SubscriptionRequestBudget(6_000).also { awg15Budget = it }
+                            awg15Budget ?: newAwgRequestBudget().also { awg15Budget = it }
                         else -> otherOptionalBudget ?: SubscriptionRequestBudget(8_000).also {
                             otherOptionalBudget = it
                         }
@@ -361,22 +367,10 @@ object SubscriptionClient {
     private fun fetchAwgGenerations(
         baseUrl: String,
         transport: SubscriptionHttpTransport,
-    ): List<AwgFetchResult> {
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
-        return try {
-            val f15 = pool.submit(java.util.concurrent.Callable {
-                fetchAwgProfiles(baseUrl, "amneziawg", "15", transport)
-            })
-            val f31 = pool.submit(java.util.concurrent.Callable {
-                fetchAwgProfiles(baseUrl, "amneziawg31", "31", transport)
-            })
-            listOf(f15.get(), f31.get())
-        } catch (e: java.util.concurrent.ExecutionException) {
-            throw (e.cause ?: e)
-        } finally {
-            pool.shutdown()
-        }
-    }
+    ): List<AwgFetchResult> = listOf(
+        fetchAwgProfiles(baseUrl, "amneziawg", "15", transport),
+        fetchAwgProfiles(baseUrl, "amneziawg31", "31", transport),
+    )
 
     private fun request(
         url: String,
@@ -453,11 +447,11 @@ object SubscriptionClient {
         budget.check()
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = minOf(6_000, budget.remainingMillis())
+            connectTimeout = minOf(5_000, budget.remainingMillis())
             // First carrier provisioning can take ~45 seconds. Its optional
             // endpoint has a separate total deadline and must receive that window.
             readTimeout = if (url.contains("format=openflux")) budget.remainingMillis()
-                else minOf(8_000, budget.remainingMillis())
+                else minOf(6_000, budget.remainingMillis())
             useCaches = false
             // A subscription URL is a bearer token. Do not let the HTTP stack
             // silently forward it to an untrusted host.
@@ -612,51 +606,42 @@ object SubscriptionClient {
                     }
                 }
 
-                if (itemsToFetch.isNotEmpty()) {
-                    val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(4, itemsToFetch.size))
-                    try {
-                        val tasks = itemsToFetch.map { (_, server) ->
-                            val id = server.optString("id").trim()
-                            val url = appendQueryParameter(withFormat(baseUrl, format), "server_id", id)
-                            java.util.concurrent.Callable {
-                                val outcome = runCatching {
-                                    request(url, "text/plain", required = true, transport = transport)
-                                }
-                                Triple(id, server, outcome)
-                            }
+                for ((_, server) in itemsToFetch) {
+                    val id = server.optString("id").trim()
+                    val url = appendQueryParameter(withFormat(baseUrl, format), "server_id", id)
+                    val outcome = runCatching {
+                        request(url, "text/plain", required = true, transport = transport)
+                    }
+                    if (outcome.isFailure) {
+                        val error = outcome.exceptionOrNull()!!
+                        val ex = error as? Exception ?: IOException(error.message, error)
+                        if (isAccessFailure(ex) || error is SubscriptionCancelledException) throw error
+                        runCatching {
+                            android.util.Log.w("DeyttSubscription", "AWG $version profile $id failed: ${ex.javaClass.simpleName}")
                         }
-                        val futures = pool.invokeAll(tasks)
-                        for (future in futures) {
-                            val (id, server, outcome) = future.get()
-                            if (outcome.isFailure) {
-                                val error = outcome.exceptionOrNull()!!
-                                val ex = error as? Exception ?: IOException(error.message, error)
-                                if (isAccessFailure(ex) || error is SubscriptionCancelledException) throw error
-                                failedIds += id
-                                if ((error as? IOException)?.let(SubscriptionRetryPolicy::shouldRetry) != true) {
-                                    failedRequestsAreTransient = false
-                                }
-                            } else {
-                                val response = outcome.getOrNull()
-                                if (response == null) {
-                                    failedIds += id
-                                    failedRequestsAreTransient = false
-                                } else {
-                                    val profile = AwgProfile(
-                                        id = "awg$version:$id",
-                                        version = version,
-                                        label = server.optString("label", id),
-                                        shortLabel = server.optString("short_label", id.uppercase()),
-                                        config = response.body,
-                                    )
-                                    requireAwgProfileSize(profile.config)
-                                    AwgProfileStore.validate(profile.config)
-                                    profilesList.add(profile)
-                                }
-                            }
+                        failedIds += id
+                        if (error !is SubscriptionDeadlineException &&
+                            (error as? IOException)?.let(SubscriptionRetryPolicy::shouldRetry) != true
+                        ) {
+                            failedRequestsAreTransient = false
                         }
-                    } finally {
-                        pool.shutdown()
+                    } else {
+                        val response = outcome.getOrNull()
+                        if (response == null) {
+                            failedIds += id
+                            failedRequestsAreTransient = false
+                        } else {
+                            val profile = AwgProfile(
+                                id = "awg$version:$id",
+                                version = version,
+                                label = server.optString("label", id),
+                                shortLabel = server.optString("short_label", id.uppercase()),
+                                config = response.body,
+                            )
+                            requireAwgProfileSize(profile.config)
+                            AwgProfileStore.validate(profile.config)
+                            profilesList.add(profile)
+                        }
                     }
                 }
                 profilesList

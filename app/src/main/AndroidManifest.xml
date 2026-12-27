@@ -19,6 +19,7 @@
     </queries>
 
     <application
+        android:name=".ConnectApplication"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

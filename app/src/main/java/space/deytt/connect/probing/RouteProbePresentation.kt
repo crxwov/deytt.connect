@@ -19,15 +19,17 @@ internal data class HomeRouteMetricKey(
 )
 
 internal object HomeMetricPresentation {
+    private const val AMBER_LATENCY_THRESHOLD_MS = 350L
+
     fun latencyColor(milliseconds: Long): Int = when {
         milliseconds >= 1_000L -> DeyttUi.CORAL
-        milliseconds >= 350L -> DeyttUi.AMBER
+        milliseconds >= AMBER_LATENCY_THRESHOLD_MS -> DeyttUi.AMBER
         else -> DeyttUi.MINT
     }
 
     // A cold or congested tunnel can give one slow pair that would otherwise last the entire session.
     fun shouldConfirmSlowPair(latencyMs: Long?, bytesPerSecond: Long?, elapsedMs: Long, alreadyChecked: Boolean): Boolean =
-        !alreadyChecked && elapsedMs >= 5_000L && latencyMs != null && latencyMs >= 1_000L &&
+        !alreadyChecked && elapsedMs >= 5_000L && latencyMs != null && latencyMs >= AMBER_LATENCY_THRESHOLD_MS &&
             bytesPerSecond != null && bytesPerSecond in 1L..250_000L
 
     fun retryDelayMillis(failures: Int): Long = when {

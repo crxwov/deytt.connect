@@ -198,8 +198,28 @@ internal class PrimaryPages(
         val root = host.screen(withBackdrop = true)
         root.addView(host.header("", "Настройки"))
         root.addView(spacer(12, host))
-        root.addView(host.sectionLabel(copy("язык и аккаунт", "language and account")))
+        root.addView(host.sectionLabel(copy("интерфейс и аккаунт", "interface and account")))
         val accountGroup = routeGroup()
+        val styleTitle = copy("Стиль интерфейса", "Interface style")
+        val styles = InterfaceStyle.entries
+        val names = arrayOf(copy("классический", "classic"), "material 3 expressive", "signal")
+        appendToGroup(accountGroup, host.row(styleTitle, names[DeyttUi.style.ordinal], "STYLE_ICON", "›").apply {
+            setOnClickListener { host.showInterfaceStylePage() }
+        })
+        if (DeyttUi.style == InterfaceStyle.MATERIAL) {
+            appendToGroup(accountGroup, preferenceSwitch(
+                copy("Тёмная тема", "Dark theme"),
+                "material 3 expressive",
+                DeyttUi.materialDark,
+            ) { dark ->
+                if (dark != DeyttUi.materialDark) {
+                    host.getSharedPreferences("profile_settings", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean("material_dark", dark).apply()
+                    DeyttUi.materialDark = dark
+                    host.applyInterfaceChangeInPlace()
+                }
+            })
+        }
         appendToGroup(accountGroup, host.row(copy("Язык приложения", "App language"), AppLanguage.label(host), "LANGUAGE_ICON", "›").apply {
             setOnClickListener {
                 val codes = listOf(AppLanguage.RU, AppLanguage.EN)
@@ -461,12 +481,19 @@ internal class PrimaryPages(
                 setPadding(0, host.dp(4), host.dp(8), 0)
             })
         }
-        val toggle = Switch(host).apply {
+        val toggle = if (DeyttUi.style == InterfaceStyle.MATERIAL) {
+            com.google.android.material.materialswitch.MaterialSwitch(
+                android.view.ContextThemeWrapper(host, DeyttUi.materialTheme)
+            )
+        } else Switch(host)
+        toggle.apply {
             isChecked = checked
             contentDescription = host.uiCopy(title) + ". " + host.uiCopy(description)
-            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-            thumbTintList = ColorStateList(states, intArrayOf(DeyttUi.ACTIVE, DeyttUi.MUTED))
-            trackTintList = ColorStateList(states, intArrayOf(0xFF777777.toInt(), DeyttUi.LINE))
+            if (this is Switch) {
+                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                thumbTintList = ColorStateList(states, intArrayOf(DeyttUi.ACTIVE, DeyttUi.MUTED))
+                trackTintList = ColorStateList(states, intArrayOf(0xFF777777.toInt(), DeyttUi.LINE))
+            }
             setOnCheckedChangeListener { _, isChecked -> onChanged(isChecked) }
         }
         addView(textContainer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -486,17 +513,9 @@ internal class PrimaryPages(
         }
     }
 
-    private fun routeGroup(): LinearLayout = LinearLayout(host).apply {
-        orientation = LinearLayout.VERTICAL
-        clipChildren = false
-        clipToPadding = false
-    }
+    private fun routeGroup() = routePageView.routeGroup()
 
-    private fun appendToGroup(group: LinearLayout, item: View) {
-        group.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            if (group.childCount > 0) topMargin = host.dp(7)
-        })
-    }
+    private fun appendToGroup(group: LinearLayout, item: View) = routePageView.appendToGroup(group, item)
 
     fun onRouteProbeEvent(event: Intent) = routeProbePresenter.onRouteProbeEvent(event)
 

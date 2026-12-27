@@ -116,6 +116,8 @@ class RouteProxyProbeTest {
     fun prefersLowOverheadIpLatencyEndpointWithWarmupSample() {
         assertEquals("1.1.1.1", RouteProxyProbe.LATENCY_ENDPOINTS.first().host)
         assertEquals(2, RouteProxyProbe.LATENCY_SAMPLE_COUNT)
+        assertEquals(3, RouteProxyProbe.HOME_LATENCY_SAMPLE_COUNT)
+        assertEquals(130L, RouteProbeStatistics.medianLatencyMillis(listOf(120L, 842L, 130L)))
         assertTrue(RouteProxyProbe.LATENCY_ENDPOINTS.any { it.host == "deytt.space" && it.path == "/generate_204" })
     }
 

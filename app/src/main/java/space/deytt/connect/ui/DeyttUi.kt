@@ -44,25 +44,36 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 object DeyttUi {
-    const val BG = 0xFF000000.toInt()
-    const val MAP_SURFACE = 0xFF080808.toInt()
-    const val SURFACE = 0xFF101010.toInt()
-    const val SHEET_SURFACE = 0xFF171717.toInt()
-    const val SURFACE_2 = 0xFF171717.toInt()
-    const val SELECTED = 0xFF202020.toInt()
-    const val LINE = 0xFF2A2A2A.toInt()
-    const val MAP_LINE = LINE
-    const val ROW_FILL = 0xAC191919.toInt()
-    const val CARD_FILL = 0xBB171717.toInt()
-    const val CARD_SELECTED_FILL = 0xD0202020.toInt()
-    const val SELECTED_LINE = 0xFF6D6D6D.toInt()
-    const val TEXT = 0xFFF5F5F5.toInt()
-    const val MUTED = 0xFFA0A0A0.toInt()
-    const val ACTIVE = 0xFFE5E7E9.toInt()
-    const val SKY = 0xFF8DBDC5.toInt()
-    const val MINT = 0xFF91D4BC.toInt()
-    const val CORAL = 0xFFFF9AA5.toInt()
-    const val AMBER = 0xFFDEBD83.toInt()
+    internal var style = InterfaceStyle.CLASSIC
+    internal var materialDark = false
+    internal val materialLight get() = style == InterfaceStyle.MATERIAL && !materialDark
+    internal val materialTheme get() = if (materialDark) R.style.ConnectMaterialDark else R.style.ConnectMaterial
+
+    private fun color(classic: Int, material: Int, dark: Int, signal: Int) = when (style) {
+        InterfaceStyle.CLASSIC -> classic
+        InterfaceStyle.MATERIAL -> if (materialDark) dark else material
+        InterfaceStyle.SIGNAL -> signal
+    }
+
+    val BG get() = color(0xFF000000.toInt(), 0xFFF4EFFA.toInt(), 0xFF15131D.toInt(), 0xFF080A09.toInt())
+    val MAP_SURFACE get() = color(0xFF080808.toInt(), 0xFFEAE2F7.toInt(), 0xFF332E40.toInt(), 0xFF080808.toInt())
+    val SURFACE get() = color(0xFF101010.toInt(), 0xFFFFFFFF.toInt(), 0xFF27232F.toInt(), 0xFF101310.toInt())
+    val SHEET_SURFACE get() = color(0xFF171717.toInt(), 0xFFFBF8FF.toInt(), 0xFF211E2A.toInt(), 0xFF121613.toInt())
+    val SURFACE_2 get() = color(0xFF171717.toInt(), 0xFFEAE2F7.toInt(), 0xFF332E40.toInt(), 0xFF181C18.toInt())
+    val SELECTED get() = color(0xFF202020.toInt(), 0xFFDED0FC.toInt(), 0xFF44365F.toInt(), 0xFF283320.toInt())
+    val LINE get() = color(0xFF2A2A2A.toInt(), 0xFFD6CDE4.toInt(), 0xFF50485F.toInt(), 0xFF343C31.toInt())
+    val MAP_LINE get() = LINE
+    val ROW_FILL get() = color(0xAC191919.toInt(), 0xFFFFFFFF.toInt(), 0xFF27232F.toInt(), 0xFF121612.toInt())
+    val CARD_FILL get() = color(0xBB171717.toInt(), 0xFFFFFFFF.toInt(), 0xFF27232F.toInt(), 0xFF121612.toInt())
+    val CARD_SELECTED_FILL get() = color(0xD0202020.toInt(), 0xFFDED0FC.toInt(), 0xFF44365F.toInt(), 0xFF202B18.toInt())
+    val SELECTED_LINE get() = color(0xFF6D6D6D.toInt(), 0xFF655096.toInt(), 0xFFCFBCFF.toInt(), 0xFFC1FF59.toInt())
+    val TEXT get() = color(0xFFF5F5F5.toInt(), 0xFF282137.toInt(), 0xFFF3EDFC.toInt(), 0xFFF3F6ED.toInt())
+    val MUTED get() = color(0xFFA0A0A0.toInt(), 0xFF60576D.toInt(), 0xFFCCC3DB.toInt(), 0xFFB0BAA9.toInt())
+    val ACTIVE get() = color(0xFFE5E7E9.toInt(), 0xFF655096.toInt(), 0xFFCFBCFF.toInt(), 0xFFC1FF59.toInt())
+    val SKY get() = color(0xFF8DBDC5.toInt(), 0xFF655096.toInt(), 0xFFCFBCFF.toInt(), 0xFFC1FF59.toInt())
+    val MINT get() = color(0xFF91D4BC.toInt(), 0xFF196554.toInt(), 0xFF8EE2C2.toInt(), 0xFF91D4BC.toInt())
+    val CORAL get() = color(0xFFFF9AA5.toInt(), 0xFFA82D46.toInt(), 0xFFFFB2C0.toInt(), 0xFFFF9AA5.toInt())
+    val AMBER get() = color(0xFFDEBD83.toInt(), 0xFF805215.toInt(), 0xFFF7C985.toInt(), 0xFFDEBD83.toInt())
 
     const val CONTROL_RADIUS = 16f
     const val PANEL_RADIUS = 20f
@@ -76,9 +87,9 @@ object DeyttUi {
     }
 
     private val typefaceCache = mutableMapOf<String, Typeface>()
-    private val pressInterpolator = PathInterpolator(.23f, 1f, .32f, 1f)
-    internal val appleEase = PathInterpolator(0.22f, 1f, 0.36f, 1f)
-    internal val appleSpring = android.view.animation.OvershootInterpolator(1.25f)
+    private val pressInterpolator by lazy { PathInterpolator(.23f, 1f, .32f, 1f) }
+    internal val appleEase by lazy { PathInterpolator(0.22f, 1f, 0.36f, 1f) }
+    internal val appleSpring by lazy { android.view.animation.OvershootInterpolator(1.25f) }
 
     fun Activity.motionAllowed(): Boolean =
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()) && !prefersReducedMotion()
@@ -143,7 +154,12 @@ object DeyttUi {
     }
 
     internal fun Activity.typeface(family: FontFamily, weight: Int): Typeface =
-        typefaceCache.getOrPut("${family.name}-$weight") {
+        if (style == InterfaceStyle.MATERIAL) {
+            if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, weight, false)
+            else Typeface.create("sans-serif", if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+        } else if (style == InterfaceStyle.SIGNAL && family == FontFamily.UNBOUNDED) {
+            Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        } else typefaceCache.getOrPut("${family.name}-$weight") {
             val fallbackStyle = if (weight >= 600) Typeface.BOLD else Typeface.NORMAL
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 runCatching {
@@ -174,8 +190,8 @@ object DeyttUi {
             window.isNavigationBarContrastEnforced = false
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightStatusBars = materialLight
+            isAppearanceLightNavigationBars = materialLight
         }
     }
 
@@ -192,7 +208,11 @@ object DeyttUi {
                     isFocusable = true
                     contentDescription = uiCopy("Назад")
                     setOnClickListener { finish() }
-                    addView(text("‹", 30f, TEXT).apply {
+                    if (style == InterfaceStyle.MATERIAL) addView(ImageView(this@header).apply {
+                        setImageResource(R.drawable.ms_arrow_back)
+                        imageTintList = ColorStateList.valueOf(ACTIVE)
+                    }, LinearLayout.LayoutParams(dp(28), dp(24)))
+                    else addView(text("‹", 30f, TEXT).apply {
                         gravity = Gravity.CENTER
                         includeFontPadding = false
                     }, LinearLayout.LayoutParams(dp(28), dp(48)))
@@ -272,7 +292,8 @@ object DeyttUi {
         context: Context,
         referenceHeightPx: Int? = null,
         allowMotion: Boolean = true,
-    ): Drawable = NetworkAtmosphereDrawable(context, referenceHeightPx?.takeIf { it > 0 }, allowMotion)
+    ): Drawable = if (style != InterfaceStyle.CLASSIC) ColorDrawable(BG)
+        else NetworkAtmosphereDrawable(context, referenceHeightPx?.takeIf { it > 0 }, allowMotion)
 
     fun Activity.text(value: String, size: Float, color: Int = TEXT, style: Int = Typeface.NORMAL): TextView =
         TextView(this).apply {
@@ -370,15 +391,16 @@ object DeyttUi {
                 "AWG31_MARK" -> awgMark(emphasis, version31 = true)
                 "ROUTE_RU_DE" -> routePairMark(emphasis)
                 "SUBSCRIPTION_ICON" -> actionIcon(R.drawable.ic_cloud_download, emphasis)
-                "ROUTE_AUTO" -> actionIcon(R.drawable.ic_route, emphasis)
+                "ROUTE_AUTO" -> actionIcon(if (style == InterfaceStyle.MATERIAL) R.drawable.ms_public else R.drawable.ic_route, emphasis)
                 "PAYMENTS_ICON" -> actionIcon(R.drawable.ic_credit_card, emphasis)
+                "STYLE_ICON" -> actionIcon(R.drawable.ms_palette, emphasis)
                 "LANGUAGE_ICON" -> actionIcon(R.drawable.ic_languages, emphasis)
                 "TELEGRAM_ICON" -> actionIcon(R.drawable.ic_send, emphasis)
                 "SPLIT_ICON" -> actionIcon(R.drawable.ic_split, emphasis)
                 "ROUTE_CHECK_ICON", "DOC_ICON" -> actionIcon(R.drawable.ic_activity, emphasis)
-                "VPN_PERMISSION_ICON", "SHIELD_ICON" -> actionIcon(R.drawable.ic_shield_check, emphasis)
+                "VPN_PERMISSION_ICON", "SHIELD_ICON" -> actionIcon(if (style == InterfaceStyle.MATERIAL) R.drawable.ms_shield else R.drawable.ic_shield_check, emphasis)
                 "BOT_ICON" -> actionIcon(R.drawable.ic_bot, emphasis)
-                "ACCOUNT_ICON" -> actionIcon(R.drawable.ic_user_round, emphasis)
+                "ACCOUNT_ICON" -> actionIcon(if (style == InterfaceStyle.MATERIAL) R.drawable.ms_person else R.drawable.ic_user_round, emphasis)
                 "DEVICE_DESKTOP" -> actionIcon(R.drawable.ic_monitor, emphasis)
                 "DEVICE_PHONE" -> actionIcon(R.drawable.ic_smartphone, emphasis)
                 "↻" -> actionIcon(R.drawable.ic_sync, emphasis)
@@ -444,7 +466,7 @@ object DeyttUi {
 
     private fun Activity.actionIcon(resource: Int, emphasis: Boolean) = ImageView(this).apply {
         setImageResource(resource)
-        imageTintList = ColorStateList.valueOf(TEXT)
+        imageTintList = ColorStateList.valueOf(if (style == InterfaceStyle.CLASSIC) TEXT else ACTIVE)
         background = rowIconBacking(emphasis)
         setPadding(dp(11), dp(11), dp(11), dp(11))
         scaleType = ImageView.ScaleType.FIT_CENTER
@@ -452,10 +474,7 @@ object DeyttUi {
     }
 
     private fun Activity.rowIconBacking(emphasis: Boolean, radius: Float = 16f): Drawable =
-        GradientDrawable().apply {
-            cornerRadius = dp(radius.roundToInt()).toFloat()
-            setColor(if (emphasis) LINE else SURFACE_2)
-        }
+        rounded(if (emphasis) LINE else SURFACE_2, radius)
 
     internal fun Activity.rowSurface(emphasis: Boolean, radius: Float): Drawable =
         rounded(if (emphasis) CARD_SELECTED_FILL else ROW_FILL, radius, if (emphasis) SELECTED_LINE else ROW_FILL)
@@ -479,13 +498,22 @@ object DeyttUi {
 
     internal fun Activity.routePairMark(emphasis: Boolean): FrameLayout {
         val context = this
+        val material = style == InterfaceStyle.MATERIAL
+        fun flag(symbol: String, direction: Int) = text(symbol, 14f, TEXT).apply {
+            gravity = Gravity.CENTER
+            if (material) {
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 15f)
+                translationX = direction * dp(3).toFloat()
+                translationY = -direction * dp(5).toFloat()
+            }
+        }
         return FrameLayout(context).apply {
-            background = rounded(if (emphasis) SELECTED else SURFACE_2, 16f,
-                if (emphasis) SELECTED_LINE else LINE)
+            val fill = if (emphasis) SELECTED else SURFACE_2
+            background = if (material) rounded(fill, 20f) else rounded(fill, 16f, if (emphasis) SELECTED_LINE else LINE)
             contentDescription = uiCopy("Маршрут через Россию и Германию")
-            addView(text("🇷🇺", 14f, TEXT).apply { gravity = Gravity.CENTER },
+            addView(flag("🇷🇺", 1),
                 FrameLayout.LayoutParams(dp(20), dp(24), Gravity.CENTER_VERTICAL or Gravity.START))
-            addView(text("🇩🇪", 14f, TEXT).apply { gravity = Gravity.CENTER },
+            addView(flag("🇩🇪", -1),
                 FrameLayout.LayoutParams(dp(20), dp(24), Gravity.CENTER_VERTICAL or Gravity.END))
         }
     }
@@ -523,12 +551,13 @@ object DeyttUi {
 
     fun Activity.pressFeedback(view: View, pressedScale: Float = .965f) {
         var inside = false
-        val targetPressedScale = minOf(pressedScale, 0.97f)
+        val targetPressedScale = if (style == InterfaceStyle.MATERIAL) .945f else minOf(pressedScale, 0.97f)
         fun animateScale(target: View, scale: Float, alpha: Float, duration: Long, interpolator: android.view.animation.Interpolator) {
             target.animate().cancel()
             if (motionAllowed()) {
-                target.animate().scaleX(scale).scaleY(scale).alpha(alpha)
-                    .setDuration(duration).setInterpolator(interpolator).start()
+                val material = style == InterfaceStyle.MATERIAL
+                target.animate().scaleX(scale).scaleY(if (material) 1f + (1f - scale) * .45f else scale).alpha(alpha)
+                    .setDuration(if (material && scale == 1f) 340L else duration).setInterpolator(interpolator).start()
             } else {
                 target.scaleX = 1f
                 target.scaleY = 1f
@@ -565,7 +594,7 @@ object DeyttUi {
         layoutParams = LinearLayout.LayoutParams(1, activity.dp(height))
     }
 
-    fun Activity.sectionLabel(value: String): TextView = mono(uiCopy(value), 11f, MUTED, 560).apply {
+    fun Activity.sectionLabel(value: String): TextView = mono(uiCopy(value), if (style == InterfaceStyle.MATERIAL) 14f else 11f, if (style == InterfaceStyle.CLASSIC) MUTED else ACTIVE, 560).apply {
         setPadding(0, dp(3), 0, dp(7))
     }
 
@@ -579,7 +608,11 @@ object DeyttUi {
     fun Activity.rounded(fill: Int, radius: Float, stroke: Int = fill): Drawable =
         GradientDrawable().apply {
             setColor(fill)
-            cornerRadius = radius * resources.displayMetrics.density
+            cornerRadius = when (style) {
+                InterfaceStyle.SIGNAL -> radius.coerceAtMost(5f)
+                InterfaceStyle.MATERIAL -> if (radius == CONTROL_RADIUS) 24f else radius
+                InterfaceStyle.CLASSIC -> radius
+            } * resources.displayMetrics.density
             if (stroke != fill) setStroke(dp(1).coerceAtLeast(1), stroke)
         }
 
@@ -587,7 +620,8 @@ object DeyttUi {
         RippleDrawable(
             ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-                if (onLight) intArrayOf(0x51000000, 0x25000000) else intArrayOf(0x52FFFFFF, 0x24FFFFFF),
+                if (materialLight && !onLight) intArrayOf(0x44655096, 0x26655096)
+                else if (onLight) intArrayOf(0x51000000, 0x25000000) else intArrayOf(0x52FFFFFF, 0x24FFFFFF),
             ),
             null,
             rounded(Color.WHITE, radius),

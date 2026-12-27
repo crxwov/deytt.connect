@@ -38,6 +38,7 @@ internal class HomeMetricsCoordinator(
     private val getAutoRouteKey: () -> String? = { null },
     private val getAutoOutboundTag: () -> String? = { null },
     private val getRouteTitleView: (() -> TextView?)? = null,
+    private val getEgressCountryCode: () -> String? = { null },
 ) {
     companion object {
         const val SELECTED_ROUTE_LATENCY_INTERVAL_MS = 5_000L
@@ -131,13 +132,21 @@ internal class HomeMetricsCoordinator(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, dp(2), 0, dp(2))
+        val material = DeyttUi.style == InterfaceStyle.MATERIAL
         fun metric(label: String, value: TextView, tagName: String, onClick: () -> Unit) = LinearLayout(host).apply {
             tag = tagName
+            if (material) {
+                val ping = tagName == "home-latency"
+                val fill = if (DeyttUi.materialDark) {
+                    if (ping) 0xFF392F4D.toInt() else DeyttUi.SURFACE_2
+                } else if (ping) 0xFFE5DAFB.toInt() else 0xFFE9E2F8.toInt()
+                background = host.rounded(fill, 26f)
+            }
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             minimumHeight = dp(68)
             foreground = host.ripple(DeyttUi.CONTROL_RADIUS)
-            setPadding(dp(12), 0, dp(12), 0)
+            setPadding(dp(if (material) 18 else 12), 0, dp(12), 0)
             isClickable = true
             isFocusable = true
             addView(LinearLayout(host).apply {
@@ -146,6 +155,9 @@ internal class HomeMetricsCoordinator(
             })
             value.minHeight = dp(29)
             value.fontFeatureSettings = "tnum"
+            if (DeyttUi.style == InterfaceStyle.SIGNAL) {
+                value.typeface = with(DeyttUi) { host.typeface(DeyttUi.FontFamily.JETBRAINS_MONO, 650) }
+            }
             value.gravity = Gravity.START or Gravity.CENTER_VERTICAL
             var showingNumber = true
             value.doAfterTextChanged { editable ->
@@ -168,7 +180,8 @@ internal class HomeMetricsCoordinator(
         }
         pingValueProgress = InlineMetricProgress(latencyText)
         addView(metric(uiCopy("Задержка"), latencyText, "home-latency") { showHomeMetricExplanation(false) }, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(View(host).apply { setBackgroundColor(DeyttUi.LINE) }, LinearLayout.LayoutParams(dp(1), dp(44)))
+        if (material) addView(android.widget.Space(host), LinearLayout.LayoutParams(dp(8), 1))
+        else addView(View(host).apply { setBackgroundColor(DeyttUi.LINE) }, LinearLayout.LayoutParams(dp(1), dp(44)))
         downloadText = host.text("—", 20f, DeyttUi.TEXT, android.graphics.Typeface.BOLD).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -188,9 +201,16 @@ internal class HomeMetricsCoordinator(
                 RouteProtocol.AUTO -> {
                     val activeTag = getAutoOutboundTag()
                     val activeRoute = ActiveRouteSelection.configuredAutoRoute(selected, activeTag, routes, connected)
+                    val egressCode = if (connected) {
+                        getEgressCountryCode()?.trim()?.uppercase(Locale.ROOT)
+                            ?.takeIf(RouteCatalog::isCountryCode)
+                    } else null
                     when {
-                        activeRoute != null -> ActiveRouteSelection.autoRouteLabel(activeRoute)
+                        activeRoute != null -> "auto · ${ActiveRouteSelection.autoRouteLabel(activeRoute)}"
+                        connected && activeTag == XrayRouteProfile.AUTO_TAG && egressCode != null ->
+                            "auto · ${RouteCatalog.displayCode(egressCode)}./$serverAutoProtocol"
                         connected && activeTag == XrayRouteProfile.AUTO_TAG -> "auto · $serverAutoProtocol"
+                        connected && egressCode != null -> "auto · ${RouteCatalog.displayCode(egressCode)}./$serverAutoProtocol"
                         connected -> uiCopy("определяем ноду…")
                         else -> "auto"
                     }
@@ -428,6 +448,8 @@ internal class HomeMetricsCoordinator(
     }
 
     fun refreshHomeMeasurements(force: Boolean = false, forceSpeed: Boolean = force): Boolean {
+        // The regular tick resumes once profile downloads stop competing with the probe.
+        if (!force && !forceSpeed && host.subscriptionRefreshCoordinator.subscriptionRefreshInFlight) return false
         if (!isQualityStripInitialized() || !homeSpeedForeground || !homeSpeedOnHome ||
             !isHomeSelected() || host.isFinishing || host.isDestroyed ||
             getCurrentPhase() != VpnPhase.CONNECTED || isHomeConnectQueued() ||
@@ -502,7 +524,11 @@ internal class HomeMetricsCoordinator(
         selectedRouteLatencyInFlight = true
         selectedRouteLatencyFuture = LatencyExecutor.pool.submit {
             val result = runCatching {
-                RouteProxyProbe.measureThroughSystemVpn(method, network) { _, sample ->
+                RouteProxyProbe.measureThroughSystemVpn(
+                    method,
+                    network,
+                    sampleCount = RouteProxyProbe.HOME_LATENCY_SAMPLE_COUNT,
+                ) { _, sample ->
                     if (sample != null && RouteProbeStatistics.isValidLatencyMillis(sample)) host.runOnUiThread {
                         if (generation != latencyGeneration || !selectedRouteLatencyInFlight || !ownsRoute()) return@runOnUiThread
                         samples += sample

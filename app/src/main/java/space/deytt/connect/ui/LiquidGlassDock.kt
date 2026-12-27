@@ -38,6 +38,7 @@ internal class LiquidGlassDock(
     initialPage: Int,
     private val scene: () -> View,
     private val onSelect: (Int) -> Unit,
+    useRefraction: Boolean = true,
 ) : FrameLayout(host) {
     private val scale = resources.displayMetrics.density
     private val labels = listOf("Главная", "Маршруты", "Профиль", "Настройки").map { host.uiCopy(it) }
@@ -67,7 +68,7 @@ internal class LiquidGlassDock(
         strokeWidth = scale
         style = Paint.Style.STROKE
     }
-    private val glass = if (Build.VERSION.SDK_INT >= 33) runCatching { DockRefraction() }.getOrNull() else null
+    private val glass = if (useRefraction && Build.VERSION.SDK_INT >= 33) runCatching { DockRefraction() }.getOrNull() else null
     private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
         if (Build.VERSION.SDK_INT >= 33) glass?.invalidateBackdrop()
         invalidate()

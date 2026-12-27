@@ -162,6 +162,8 @@ internal object AppLanguage {
     }
 
     internal fun english(value: String): String {
+        Regex("""^amneziawg (1\.5|3\.1)(?: не удалось обновить|: дополнительные профили временно недоступны) \(тайм-аут\)\..*$""")
+            .matchEntire(value)?.let { return "amneziawg ${it.groupValues[1]} refresh timed out. Retry in Routes." }
         (additions[value] ?: additions.entries.firstOrNull { it.key.equals(value, ignoreCase = true) }?.value)?.let {
             return if (value == value.uppercase(Locale.ROOT)) it.uppercase(Locale.ROOT) else it
         }

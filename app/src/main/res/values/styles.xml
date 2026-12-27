@@ -20,4 +20,22 @@
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:windowNoTitle">true</item>
     </style>
+    <style name="ConnectMaterial" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#655096</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#DED0FC</item>
+        <item name="colorOnSecondaryContainer">#331F59</item>
+        <item name="colorSurface">#F4EFFA</item>
+        <item name="colorOnSurface">#282137</item>
+        <item name="colorOnSurfaceVariant">#60576D</item>
+    </style>
+    <style name="ConnectMaterialDark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#CFBCFF</item>
+        <item name="colorOnPrimary">#352357</item>
+        <item name="colorSecondaryContainer">#44365F</item>
+        <item name="colorOnSecondaryContainer">#F3EDFC</item>
+        <item name="colorSurface">#15131D</item>
+        <item name="colorOnSurface">#F3EDFC</item>
+        <item name="colorOnSurfaceVariant">#CCC3DB</item>
+    </style>
 </resources>
