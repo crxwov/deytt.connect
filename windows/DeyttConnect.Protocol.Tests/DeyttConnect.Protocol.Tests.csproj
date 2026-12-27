@@ -23,10 +23,14 @@
              Link="Service\TunnelHealthMonitorLifetime.cs" />
     <Compile Include="..\DeyttConnect.Windows.Service\TunnelProfileBuilder.cs"
              Link="Service\TunnelProfileBuilder.cs" />
+    <Compile Include="..\DeyttConnect.Windows.Service\TunnelProfileBuilder.Part*.cs"
+             Link="Service\%(Filename)%(Extension)" />
     <Compile Include="..\DeyttConnect.Windows.Service\RouteProbeModels.cs"
              Link="Service\RouteProbeModels.cs" />
     <Compile Include="..\DeyttConnect.Windows.Service\EngineController.cs"
              Link="Service\EngineController.cs" />
+    <Compile Include="..\DeyttConnect.Windows.Service\EngineController.Part*.cs"
+             Link="Service\%(Filename)%(Extension)" />
     <Compile Include="..\DeyttConnect.Windows.Service\ActiveRouteTelemetry.cs"
              Link="Service\ActiveRouteTelemetry.cs" />
     <Compile Include="..\DeyttConnect.Windows.Service\ProbeListenerReadiness.cs"

@@ -7,7 +7,7 @@ using DeyttConnect.Shared;
 
 namespace DeyttConnect.Windows.Service;
 
-internal static class TunnelProfileBuilder
+internal static partial class TunnelProfileBuilder
 {
     private static readonly HashSet<string> DomainOnlyKeys =
         ["domain", "domain_suffix", "domain_keyword", "domain_regex"];
@@ -61,6 +61,46 @@ internal static class TunnelProfileBuilder
         if (result.Count == 0)
             throw new InvalidDataException("Windows tunnel profile has no TUN address.");
         return result;
+    }
+
+    private static readonly HashSet<string> AllowedOutboundTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "vless", "trojan", "hysteria2", "tuic", "anytls", "direct", "urltest", "selector", "socks",
+    };
+
+    private static readonly HashSet<string> ForbiddenPathKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "executable_path", "data_directory", "state_directory",
+        "certificate_path", "key_path", "private_key_path", "path",
+    };
+
+    private static void StripForbiddenPathKeys(JsonNode? node)
+    {
+        if (node is JsonObject obj)
+        {
+            foreach (var key in ForbiddenPathKeys)
+                obj.Remove(key);
+            foreach (var kv in obj)
+                StripForbiddenPathKeys(kv.Value);
+        }
+        else if (node is JsonArray arr)
+        {
+            foreach (var item in arr)
+                StripForbiddenPathKeys(item);
+        }
+    }
+
+    private static HashSet<int> AllowedLocalSocksPorts(int? cdnLteSocksPort, IReadOnlyDictionary<string, int>? localPorts)
+    {
+        var allowed = new HashSet<int>();
+        if (cdnLteSocksPort is int port)
+            allowed.Add(port);
+        if (localPorts is not null)
+        {
+            foreach (var value in localPorts.Values)
+                allowed.Add(value);
+        }
+        return allowed;
     }
 
     public static string Build(string profileJson, string selectedTag, string? awgConfig = null,
@@ -136,12 +176,26 @@ internal static class TunnelProfileBuilder
 
         var outboundArray = root["outbounds"] as JsonArray
                             ?? throw new InvalidDataException("Subscription has no outbounds.");
+        var allowedSocksPorts = AllowedLocalSocksPorts(cdnLteSocksPort, localPorts);
         var tags = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in outboundArray)
         {
             if (node is not JsonObject outbound || ReadString(outbound, "tag") is not { Length: > 0 } tag ||
                 !tags.Add(tag))
                 throw new InvalidDataException("Subscription has invalid outbound tags.");
+
+            var outboundType = ReadString(outbound, "type");
+            if (string.IsNullOrEmpty(outboundType) || !AllowedOutboundTypes.Contains(outboundType))
+                throw new InvalidDataException($"Unsupported outbound type: {outboundType ?? "<empty>"}.");
+            if (string.Equals(outboundType, "socks", StringComparison.OrdinalIgnoreCase))
+            {
+                var server = ReadString(outbound, "server");
+                var port = outbound["server_port"] is JsonValue pv && pv.TryGetValue<int>(out var p) ? p : -1;
+                if (!string.Equals(server, "127.0.0.1", StringComparison.Ordinal) ||
+                    !allowedSocksPorts.Contains(port))
+                    throw new InvalidDataException("Subscription SOCKS outbound must target an approved local port.");
+            }
+            StripForbiddenPathKeys(outbound);
 
             SanitizeHysteriaOutbound(outbound);
             if (ReadString(outbound, "type") == "tuic")
@@ -152,17 +206,11 @@ internal static class TunnelProfileBuilder
             }
         }
 
+        // Never trust user-supplied endpoints (e.g. tailscale/wireguard with file paths).
+        // Only the service-parsed AWG endpoint added below is allowed.
         var usedTags = new HashSet<string>(tags, StringComparer.Ordinal);
-        var endpointArray = root["endpoints"] as JsonArray;
-        if (endpointArray is not null)
-        {
-            foreach (var node in endpointArray)
-            {
-                if (node is not JsonObject endpoint || ReadString(endpoint, "tag") is not { Length: > 0 } tag ||
-                    !usedTags.Add(tag))
-                    throw new InvalidDataException("Subscription has invalid or duplicate endpoint tags.");
-            }
-        }
+        root.Remove("endpoints");
+        JsonArray? endpointArray = null;
 
         var autoTag = tags.FirstOrDefault(tag => tag.Contains("автоподбор", StringComparison.OrdinalIgnoreCase));
         const string chainTag = "route:RU-DE:CHAIN";
@@ -215,6 +263,9 @@ internal static class TunnelProfileBuilder
 
         var route = root["route"] as JsonObject
                     ?? throw new InvalidDataException("Subscription has no route policy.");
+        // Always discard user-supplied rule_set entries and file paths before trusted rules are added.
+        route.Remove("rule_set");
+        StripForbiddenPathKeys(route);
         route["final"] = isVpnOnly ? "direct" : engineTag;
         route["auto_detect_interface"] = upstreamInterface is null;
         if (upstreamInterface is null)
@@ -222,12 +273,16 @@ internal static class TunnelProfileBuilder
         else
             route["default_interface"] = upstreamInterface;
         route["find_process"] = true;
-        if (root["dns"] is JsonObject dns && dns["servers"] is JsonArray servers)
+        if (root["dns"] is JsonObject dns)
         {
-            foreach (var server in servers.OfType<JsonObject>())
+            StripForbiddenPathKeys(dns);
+            if (dns["servers"] is JsonArray servers)
             {
-                if (server.ContainsKey("detour") && ReadString(server, "tag") != "local-dns")
-                    server["detour"] = engineTag;
+                foreach (var server in servers.OfType<JsonObject>())
+                {
+                    if (server.ContainsKey("detour") && ReadString(server, "tag") != "local-dns")
+                        server["detour"] = engineTag;
+                }
             }
         }
 
@@ -390,519 +445,4 @@ internal static class TunnelProfileBuilder
     internal static void PruneProbeDependencies(JsonObject root, IReadOnlyList<ProbeRouteEndpoint> probes)
         => PruneRouteDependencies(root, probes.Select(probe => AwgConfigTag(probe.RouteTag, probe.AwgConfig)));
 
-    private static void PruneRouteDependencies(JsonObject root, IEnumerable<string> selectedTags)
-    {
-        var outbounds = root["outbounds"] as JsonArray
-                        ?? throw new InvalidDataException("Subscription has no outbounds.");
-        var outboundByTag = outbounds.OfType<JsonObject>()
-            .ToDictionary(node => ReadString(node, "tag")!, StringComparer.Ordinal);
-        var endpoints = root["endpoints"] as JsonArray ?? new JsonArray();
-        var endpointByTag = endpoints.OfType<JsonObject>()
-            .ToDictionary(node => ReadString(node, "tag")!, StringComparer.Ordinal);
-        var requiredOutboundTags = new HashSet<string>(StringComparer.Ordinal);
-        var requiredEndpointTags = new HashSet<string>(StringComparer.Ordinal);
-        var pendingTags = new Queue<string>();
-
-        foreach (var tag in selectedTags)
-            pendingTags.Enqueue(tag);
-        EnqueueTag(root["route"]?["final"]);
-        EnqueueRuleTargets(root["route"]?["rules"]);
-        if (root["dns"]?["servers"] is JsonArray dnsServers)
-            foreach (var server in dnsServers.OfType<JsonObject>())
-                EnqueueTag(server["detour"]);
-
-        while (pendingTags.TryDequeue(out var tag))
-        {
-            if (outboundByTag.TryGetValue(tag, out var outbound))
-            {
-                if (!requiredOutboundTags.Add(tag))
-                    continue;
-                EnqueueTag(outbound["detour"]);
-                EnqueueTag(outbound["default"]);
-                EnqueueTags(outbound["outbounds"]);
-            }
-            else if (endpointByTag.TryGetValue(tag, out var endpoint))
-            {
-                if (!requiredEndpointTags.Add(tag))
-                    continue;
-                EnqueueTag(endpoint["detour"]);
-            }
-            else
-            {
-                throw new InvalidDataException("A selected route dependency is unavailable.");
-            }
-        }
-
-        root["outbounds"] = new JsonArray(outbounds.OfType<JsonObject>()
-            .Where(node => requiredOutboundTags.Contains(ReadString(node, "tag")!))
-            .Select(node => (JsonNode?)node.DeepClone()).ToArray());
-        if (requiredEndpointTags.Count == 0)
-            root.Remove("endpoints");
-        else
-            root["endpoints"] = new JsonArray(endpoints.OfType<JsonObject>()
-                .Where(node => requiredEndpointTags.Contains(ReadString(node, "tag")!))
-                .Select(node => (JsonNode?)node.DeepClone()).ToArray());
-
-        PruneDnsDependencies(root, requiredOutboundTags, requiredEndpointTags, outboundByTag, endpointByTag);
-
-        void EnqueueRuleTargets(JsonNode? value)
-        {
-            if (value is not JsonArray rules)
-                return;
-            foreach (var rule in rules.OfType<JsonObject>())
-            {
-                EnqueueTag(rule["outbound"]);
-                EnqueueRuleTargets(rule["rules"]);
-            }
-        }
-
-        void EnqueueTags(JsonNode? value)
-        {
-            if (value is not JsonArray members)
-                return;
-            foreach (var member in members)
-                EnqueueTag(member);
-        }
-
-        void EnqueueTag(JsonNode? value)
-        {
-            if (value is JsonValue jsonValue && jsonValue.TryGetValue<string>(out var dependency) &&
-                !string.IsNullOrWhiteSpace(dependency))
-                pendingTags.Enqueue(dependency);
-        }
-    }
-
-    private static void PruneDnsDependencies(JsonObject root, HashSet<string> outboundTags,
-        HashSet<string> endpointTags, IReadOnlyDictionary<string, JsonObject> outboundByTag,
-        IReadOnlyDictionary<string, JsonObject> endpointByTag)
-    {
-        if (root["dns"] is not JsonObject dns || dns["servers"] is not JsonArray servers)
-            return;
-
-        var requiredDnsTags = new HashSet<string>(StringComparer.Ordinal);
-        AddDnsTag(dns["final"]);
-        if (dns["rules"] is JsonArray rules)
-        {
-            foreach (var rule in rules.OfType<JsonObject>())
-                AddDnsTag(rule["server"]);
-        }
-        if (root["route"] is JsonObject route)
-            AddDnsTag(route["default_domain_resolver"]);
-        foreach (var tag in outboundTags)
-            AddDnsTag(outboundByTag[tag]["domain_resolver"]);
-        foreach (var tag in endpointTags)
-            AddDnsTag(endpointByTag[tag]["domain_resolver"]);
-
-        if (requiredDnsTags.Count == 0)
-            return;
-        var serversByTag = servers.OfType<JsonObject>()
-            .Where(server => ReadString(server, "tag") is { Length: > 0 })
-            .GroupBy(server => ReadString(server, "tag")!, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        if (requiredDnsTags.Any(tag => !serversByTag.ContainsKey(tag)))
-            return;
-
-        var pendingDnsTags = new Queue<string>(requiredDnsTags);
-        while (pendingDnsTags.TryDequeue(out var tag))
-        {
-            if (!serversByTag.TryGetValue(tag, out var server))
-                return;
-            if (ReadDnsTag(server["domain_resolver"]) is { } resolverTag && requiredDnsTags.Add(resolverTag))
-                pendingDnsTags.Enqueue(resolverTag);
-        }
-
-        dns["servers"] = new JsonArray(servers.OfType<JsonObject>()
-            .Where(server => ReadString(server, "tag") is not { Length: > 0 } tag ||
-                             requiredDnsTags.Contains(tag))
-            .Select(server => (JsonNode?)server.DeepClone()).ToArray());
-
-        void AddDnsTag(JsonNode? value)
-        {
-            if (ReadDnsTag(value) is { } tag)
-                requiredDnsTags.Add(tag);
-        }
-
-        static string? ReadDnsTag(JsonNode? value)
-        {
-            if (value is JsonObject options)
-                value = options["server"];
-            return value is JsonValue jsonValue && jsonValue.TryGetValue<string>(out var tag) &&
-                   !string.IsNullOrWhiteSpace(tag) ? tag : null;
-        }
-    }
-
-    private static string AwgConfigTag(string routeTag, string? awgConfig) =>
-        awgConfig is null ? routeTag : AwgEndpointTag(routeTag);
-
-    private static bool IsAwgRoute(string routeTag)
-    {
-        if (routeTag is "awg15" or "awg31")
-            return true;
-        var prefixLength = routeTag.StartsWith("awg15:", StringComparison.Ordinal) ? 6 :
-            routeTag.StartsWith("awg31:", StringComparison.Ordinal) ? 6 : 0;
-        if (prefixLength == 0 || routeTag.Length > 178 || routeTag.Length == prefixLength)
-            return false;
-        return routeTag.AsSpan(prefixLength).IndexOfAnyExcept(
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-".AsSpan()) < 0;
-    }
-
-    internal static string AwgEndpointTag(string routeTag)
-    {
-        if (!IsAwgRoute(routeTag))
-            throw new InvalidDataException("The AmneziaWG route identifier is invalid.");
-        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(routeTag))).ToLowerInvariant();
-        return "deytt-awg-" + digest[..16];
-    }
-
-    private static void ApplyDomainBypass(JsonObject root, JsonObject route,
-        IReadOnlyList<string>? customBypassDomains,
-        IReadOnlyList<string>? customBypassProcesses,
-        bool isVpnOnly,
-        string engineTag,
-        string? geoDirectory = null)
-    {
-        var routeRules = route["rules"] as JsonArray
-                         ?? throw new InvalidDataException("Subscription route rules are invalid.");
-        var suffixes = new HashSet<string>(["ru", "xn--p1ai"], StringComparer.OrdinalIgnoreCase);
-        var exact = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var rule in routeRules.OfType<JsonObject>())
-        {
-            if (!IsDomainOnlyDirectRule(rule))
-                continue;
-
-            AddDomains(rule["domain_suffix"] as JsonArray, suffixes, removeLeadingDot: true);
-            AddDomains(rule["domain"] as JsonArray, exact, removeLeadingDot: false);
-        }
-
-        var customSuffixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var customExact = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (customBypassDomains is not null)
-        {
-            foreach (var domain in customBypassDomains)
-            {
-                var trimmed = domain.Trim().ToLowerInvariant();
-                if (string.IsNullOrWhiteSpace(trimmed)) continue;
-                if (trimmed.StartsWith("*."))
-                {
-                    customSuffixes.Add(trimmed[2..]);
-                }
-                else if (trimmed.StartsWith('.'))
-                {
-                    customSuffixes.Add(trimmed[1..]);
-                }
-                else
-                {
-                    customExact.Add(trimmed);
-                    customSuffixes.Add(trimmed);
-                }
-            }
-        }
-
-        var processRules = new List<JsonObject>();
-        if (customBypassProcesses is not null)
-        {
-            var validProcesses = customBypassProcesses
-                .Select(p => p.Trim())
-                .Where(p => !string.IsNullOrWhiteSpace(p))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (validProcesses.Count > 0)
-            {
-                var procArr = new JsonArray();
-                var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var p in validProcesses)
-                {
-                    var baseName = p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? p[..^4] : p;
-                    var withExe = baseName + ".exe";
-
-                    if (added.Add(p)) procArr.Add(p);
-                    if (added.Add(baseName)) procArr.Add(baseName);
-                    if (added.Add(withExe)) procArr.Add(withExe);
-
-                    var pLower = p.ToLowerInvariant();
-                    if (added.Add(pLower)) procArr.Add(pLower);
-                    var baseLower = baseName.ToLowerInvariant();
-                    if (added.Add(baseLower)) procArr.Add(baseLower);
-                    var exeLower = withExe.ToLowerInvariant();
-                    if (added.Add(exeLower)) procArr.Add(exeLower);
-                }
-                processRules.Add(new JsonObject
-                {
-                    ["process_name"] = procArr,
-                    ["outbound"] = isVpnOnly ? engineTag : "direct",
-                });
-            }
-        }
-
-        var ipv6Reject = new JsonObject
-        {
-            ["ip_version"] = 6,
-            ["action"] = "reject",
-        };
-
-        const string clientProcess = "DeyttConnect.Windows.exe";
-        var customRuleNodes = new JsonArray
-        {
-            new JsonObject { ["process_name"] = new JsonArray(clientProcess), ["outbound"] = engineTag },
-            new JsonObject { ["domain_suffix"] = new JsonArray("deytt.space"), ["outbound"] = engineTag },
-            // The embedded map runs in a shared WebView2 executable.
-            new JsonObject { ["domain"] = new JsonArray("photon.komoot.io"), ["outbound"] = engineTag },
-        };
-        foreach (var pr in processRules)
-            customRuleNodes.Add(pr);
-
-        if (isVpnOnly)
-        {
-            if (customSuffixes.Count > 0)
-                customRuleNodes.Add(new JsonObject { ["domain_suffix"] = ToJsonArray(customSuffixes), ["outbound"] = engineTag });
-            if (customExact.Count > 0)
-                customRuleNodes.Add(new JsonObject { ["domain"] = ToJsonArray(customExact), ["outbound"] = engineTag });
-        }
-        else
-        {
-            foreach (var s in customSuffixes) suffixes.Add(s);
-            foreach (var e in customExact) exact.Add(e);
-            customRuleNodes.Add(new JsonObject { ["domain_suffix"] = ToJsonArray(suffixes), ["outbound"] = "direct" });
-            if (exact.Count > 0)
-                customRuleNodes.Add(new JsonObject { ["domain"] = ToJsonArray(exact), ["outbound"] = "direct" });
-        }
-
-        string? geositeRulePath = null;
-        string? geoipRulePath = null;
-        if (!isVpnOnly && !string.IsNullOrWhiteSpace(geoDirectory))
-        {
-            var candidateGeosite = Path.Combine(geoDirectory, "geosite-ru.srs");
-            var candidateGeoip = Path.Combine(geoDirectory, "geoip-ru.srs");
-            if (File.Exists(candidateGeosite) && File.Exists(candidateGeoip))
-            {
-                geositeRulePath = candidateGeosite;
-                geoipRulePath = candidateGeoip;
-                EnsureLocalGeoRuleSets(route, geositeRulePath, geoipRulePath);
-                customRuleNodes.Add(new JsonObject
-                {
-                    ["rule_set"] = new JsonArray("geosite-ru", "geoip-ru"),
-                    ["outbound"] = "direct",
-                });
-            }
-        }
-
-        var merged = new JsonArray();
-        var inserted = false;
-        var hasIpv6Rule = routeRules.OfType<JsonObject>().Any(r => r["ip_version"]?.GetValue<int>() == 6);
-        foreach (var rule in routeRules)
-        {
-            if (!inserted && rule is JsonObject obj &&
-                ReadString(obj, "action") is not ("sniff" or "hijack-dns"))
-            {
-                if (!hasIpv6Rule)
-                    merged.Add(ipv6Reject.DeepClone());
-                foreach (var node in customRuleNodes)
-                    merged.Add(node?.DeepClone());
-                inserted = true;
-            }
-            merged.Add(rule?.DeepClone());
-        }
-        if (!inserted)
-        {
-            if (!hasIpv6Rule)
-                merged.Add(ipv6Reject.DeepClone());
-            foreach (var node in customRuleNodes)
-                merged.Add(node?.DeepClone());
-        }
-        route["rules"] = merged;
-
-        var dns = root["dns"] as JsonObject
-                  ?? throw new InvalidDataException("Subscription has no DNS policy.");
-        dns["strategy"] = "ipv4_only";
-        dns["reverse_mapping"] = true;
-
-        if (isVpnOnly)
-        {
-            var dnsServers = dns["servers"] as JsonArray;
-            var remoteDnsTag = dnsServers?.OfType<JsonObject>()
-                .FirstOrDefault(s => ReadString(s, "tag") != "local-dns")?["tag"]?.GetValue<string>()
-                ?? "remote-dns";
-
-            var dnsRules = new JsonArray();
-            if (customSuffixes.Count > 0)
-            {
-                dnsRules.Add(new JsonObject
-                {
-                    ["domain_suffix"] = ToJsonArray(customSuffixes),
-                    ["action"] = "route",
-                    ["server"] = remoteDnsTag,
-                });
-            }
-            if (customExact.Count > 0)
-            {
-                dnsRules.Add(new JsonObject
-                {
-                    ["domain"] = ToJsonArray(customExact),
-                    ["action"] = "route",
-                    ["server"] = remoteDnsTag,
-                });
-            }
-            dns["rules"] = dnsRules;
-            dns["final"] = "local-dns";
-        }
-        else
-        {
-            var dnsRules = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["domain_suffix"] = ToJsonArray(suffixes),
-                    ["action"] = "route",
-                    ["server"] = "local-dns",
-                },
-            };
-            if (exact.Count > 0)
-            {
-                dnsRules.Add(new JsonObject
-                {
-                    ["domain"] = ToJsonArray(exact),
-                    ["action"] = "route",
-                    ["server"] = "local-dns",
-                });
-            }
-            if (geositeRulePath is not null)
-            {
-                dnsRules.Add(new JsonObject
-                {
-                    ["rule_set"] = new JsonArray("geosite-ru"),
-                    ["action"] = "route",
-                    ["server"] = "local-dns",
-                });
-            }
-
-            if (dns["rules"] is JsonArray originalDnsRules)
-            {
-                foreach (var node in originalDnsRules)
-                {
-                    if (node is not JsonObject rule || !IsLegacyLocalDomainRule(rule))
-                        dnsRules.Add(node?.DeepClone());
-                }
-            }
-            dns["rules"] = dnsRules;
-        }
-
-        // Windows DNS Client can own the lookup instead of the requesting process.
-        // Keep the engine's bootstrap resolver separate from client lookups.
-        if (dns["servers"] is JsonArray resolvers &&
-            resolvers.OfType<JsonObject>().FirstOrDefault(s => ReadString(s, "tag") == "remote-dns") is { } remote)
-        {
-            remote["detour"] = engineTag;
-            var rules = dns["rules"]!.AsArray();
-            rules.Insert(0, new JsonObject
-            {
-                ["process_name"] = new JsonArray(clientProcess),
-                ["action"] = "route", ["server"] = "remote-dns",
-            });
-            rules.Insert(1, new JsonObject
-            {
-                ["domain_suffix"] = new JsonArray("deytt.space", "github.com", "githubusercontent.com",
-                    "api.ipify.org", "ipinfo.io", "photon.komoot.io"),
-                ["action"] = "route", ["server"] = "remote-dns",
-            });
-        }
-    }
-
-    private static void EnsureLocalGeoRuleSets(JsonObject route, string geositePath, string geoipPath)
-    {
-        var ruleSets = route["rule_set"] as JsonArray ?? new JsonArray();
-        if (route["rule_set"] is null)
-            route["rule_set"] = ruleSets;
-
-        var existingTags = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var node in ruleSets.OfType<JsonObject>())
-        {
-            if (ReadString(node, "tag") is { Length: > 0 } tag)
-                existingTags.Add(tag);
-        }
-
-        foreach (var (tag, path) in new[] { ("geosite-ru", geositePath), ("geoip-ru", geoipPath) })
-        {
-            if (!existingTags.Add(tag))
-                continue;
-            ruleSets.Add(new JsonObject
-            {
-                ["tag"] = tag,
-                ["type"] = "local",
-                ["format"] = "binary",
-                ["path"] = path,
-            });
-        }
-    }
-
-    private static bool IsDomainOnlyDirectRule(JsonObject rule) =>
-        ReadString(rule, "outbound") == "direct" &&
-        !rule.Select(item => item.Key).Any(key =>
-            !DomainOnlyKeys.Contains(key) && key is not ("outbound" or "action"));
-
-    private static bool IsLegacyLocalDomainRule(JsonObject rule) =>
-        ReadString(rule, "server") == "local-dns" &&
-        rule.Select(item => item.Key).All(key =>
-            DomainOnlyKeys.Contains(key) || key is "action" or "server");
-
-    private static void AddDomains(JsonArray? source, HashSet<string> target, bool removeLeadingDot)
-    {
-        if (source is null)
-            return;
-        foreach (var node in source)
-        {
-            if (node is not JsonValue value || !value.TryGetValue<string>(out var text) ||
-                string.IsNullOrWhiteSpace(text))
-                throw new InvalidDataException("Subscription contains an invalid domain bypass rule.");
-            target.Add(removeLeadingDot ? text.TrimStart('.') : text);
-        }
-    }
-
-    private static JsonArray ToJsonArray(IEnumerable<string> values)
-    {
-        var array = new JsonArray();
-        foreach (var value in values.Order(StringComparer.OrdinalIgnoreCase))
-            array.Add(value);
-        return array;
-    }
-
-    private static void SanitizeHysteriaOutbound(JsonObject outbound)
-    {
-        if (outbound["server_ports"] is not JsonArray serverPorts)
-            return;
-
-        var hasServerPort = outbound["server_port"]?.GetValue<int>() is > 0;
-        if (hasServerPort)
-        {
-            outbound.Remove("server_ports");
-            outbound.Remove("hop_interval");
-            outbound.Remove("hop_interval_max");
-            return;
-        }
-
-        var validRanges = new JsonArray();
-        foreach (var item in serverPorts)
-        {
-            var str = item?.GetValue<string>()?.Trim();
-            if (string.IsNullOrEmpty(str)) continue;
-            if (str.All(char.IsDigit))
-                validRanges.Add($"{str}:{str}");
-            else if (str.Contains(':') || str.Contains('-'))
-                validRanges.Add(str.Replace('-', ':'));
-        }
-
-        if (validRanges.Count > 0)
-        {
-            outbound["server_ports"] = validRanges;
-        }
-        else
-        {
-            outbound.Remove("server_ports");
-            outbound.Remove("hop_interval");
-            outbound.Remove("hop_interval_max");
-        }
-    }
-
-    private static string? ReadString(JsonObject source, string name) =>
-        source[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 }
