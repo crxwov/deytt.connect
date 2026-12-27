@@ -45,6 +45,7 @@ object RouteProbeClient {
     const val EXTRA_BYTES_PER_SECOND = "bytes_per_second"
     const val EXTRA_SAMPLE_INDEX = "sample_index"
     const val EXTRA_TOKEN = "session_token"
+    const val EXTRA_MEASURE_PING = "measure_ping"
     const val EXTRA_AWG_ROUTE_IDS = "awg_route_ids"
     const val EXTRA_REQUEST_STARTED_AT = "request_started_at_elapsed_ms"
     const val EXTRA_ELAPSED_MILLIS = "elapsed_millis"
@@ -82,6 +83,7 @@ object RouteProbeClient {
         method: RouteProbeMethod,
         token: String?,
         latencyOnly: Boolean = false,
+        measurePing: Boolean = true,
         awgRouteIds: List<String> = emptyList(),
     ): String {
         require(routeTags.isNotEmpty() || awgRouteIds.isNotEmpty()) { "Не выбраны маршруты для проверки" }
@@ -98,6 +100,7 @@ object RouteProbeClient {
             .putStringArrayListExtra(EXTRA_AWG_ROUTE_IDS, ArrayList(awgRouteIds))
             .putExtra("method", method.name)
             .putExtra(EXTRA_TOKEN, if (latencyOnly) "" else token.orEmpty())
+            .putExtra(EXTRA_MEASURE_PING, measurePing)
             .putExtra(EXTRA_REQUEST_STARTED_AT, SystemClock.elapsedRealtime())
         activeRequestId = requestId
         try {

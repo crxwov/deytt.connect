@@ -38,6 +38,19 @@ import space.deytt.connect.DeyttUi.sectionLabel
 import space.deytt.connect.DeyttUi.spacer
 import space.deytt.connect.DeyttUi.text
 
+internal object PageMotion {
+    fun depth(position: Float): Float {
+        val t = kotlin.math.abs(position).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    fun edge(top: Int, bottom: Int, viewport: Int, distance: Int): Float = when {
+        bottom < distance -> -depth(1f - bottom.toFloat() / distance)
+        top > viewport - distance -> depth(1f - (viewport - top).toFloat() / distance)
+        else -> 0f
+    }
+}
+
 internal class TopLevelViewPagerAdapter(
     private val shouldDeferRouteRefresh: () -> Boolean = { false },
     private val createPage: (Int) -> View,
@@ -115,9 +128,9 @@ internal class TopLevelViewPagerAdapter(
 }
 
 internal class RoutePageRefreshGate {
-    private var pending = false
+    internal var pending = false
 
-    fun request(shouldDefer: Boolean): Boolean = if (shouldDefer) {
+    internal fun request(shouldDefer: Boolean): Boolean = if (shouldDefer) {
         pending = true
         false
     } else {
@@ -125,10 +138,11 @@ internal class RoutePageRefreshGate {
         true
     }
 
-    fun takeIfReady(shouldDefer: Boolean): Boolean = if (pending && !shouldDefer) {
+    internal fun takeIfReady(shouldDefer: Boolean): Boolean = if (pending && !shouldDefer) {
         pending = false
         true
     } else false
+
 }
 
 internal class PrimaryPages(
@@ -143,6 +157,7 @@ internal class PrimaryPages(
 
     private val routeProbePresenter = RouteProbePresenter(host, ::copy, onRouteDiagnosticsIdle)
     private val routePageView = RoutePageView(host, ::copy, routeProbePresenter)
+    fun updateRouteMotion() = routePageView.updateScrollMotion?.invoke()
     private val splitTunnelingSheet = SplitTunnelingSheet(host, ::copy)
     private val telegramPairingSheet = TelegramPairingSheet(host, ::copy)
     private val inAppUpdateFlow = InAppUpdateFlow(host, ::copy, ::openUrl)
@@ -237,7 +252,8 @@ internal class PrimaryPages(
             }
         }
         appendToGroup(connectionGroup, splitRow)
-        val probeSummary = { copy("HTTP ${RouteProbePreferences.method(host).title} · быстрая проверка, загрузка 2 с", "HTTP ${RouteProbePreferences.method(host).title} · fast check, 2 s download") }
+        val probeSeconds = RouteProxyProbe.QUICK_DOWNLOAD_MILLIS / 1_000
+        val probeSummary = { copy("HTTP ${RouteProbePreferences.method(host).title} · загрузка до $probeSeconds с", "HTTP ${RouteProbePreferences.method(host).title} · up to $probeSeconds s download") }
         appendToGroup(connectionGroup, host.row(copy("Проверка маршрута", "Route check"), probeSummary(), "ROUTE_CHECK_ICON", "›").apply {
             val summary = (getChildAt(1) as? LinearLayout)?.getChildAt(1) as? TextView
             setOnClickListener {
@@ -249,6 +265,24 @@ internal class PrimaryPages(
                         contentDescription = copy("Проверка маршрута", "Route check") + ". " + probeSummary()
                         dialog.dismiss()
                     }.setNegativeButton(host.uiCopy("Отмена"), null).show()
+            }
+        })
+        val measureModeSummary = {
+            val ping = RouteProbePreferences.measurePing(host)
+            val speed = RouteProbePreferences.measureSpeed(host)
+            when {
+                ping && speed -> copy("Пинг, скорость · главная всегда со скоростью", "Ping, speed · home always measures speed")
+                ping -> copy("Только пинг · главная всегда со скоростью", "Ping only · home always measures speed")
+                else -> copy("Только скорость · главная всегда со скоростью", "Speed only · home always measures speed")
+            }
+        }
+        appendToGroup(connectionGroup, host.row(copy("Замеры маршрутов", "Route measurements"), measureModeSummary(), "ROUTE_CHECK_ICON", "›").apply {
+            val summary = (getChildAt(1) as? LinearLayout)?.getChildAt(1) as? TextView
+            setOnClickListener {
+                routeProbePresenter.showMeasurementModeDialog(cancelable = true) {
+                    summary?.text = measureModeSummary()
+                    contentDescription = copy("Замеры маршрутов", "Route measurements") + ". " + measureModeSummary()
+                }
             }
         })
         appendToGroup(connectionGroup, host.row(copy("Постоянный VPN", "Always-on VPN"), copy("Системные настройки Android", "Android system settings"), "VPN_PERMISSION_ICON", "›").apply {
@@ -273,7 +307,7 @@ internal class PrimaryPages(
             ))
             addView(View(host).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, host.dp(1)))
             addView(preferenceSwitch(
-                copy("Меньше движения", "Reduce motion"), copy("Остановить анимацию фона", "Pause background animation"),
+                copy("Меньше движения", "Reduce motion"), copy("Отключить анимации фона и переходов", "Pause background and transition effects"),
                 host.isReducedMotionEnabled(), host::setReducedMotionEnabled,
             ))
             addView(View(host).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, host.dp(1)))
@@ -465,6 +499,8 @@ internal class PrimaryPages(
     }
 
     fun onRouteProbeEvent(event: Intent) = routeProbePresenter.onRouteProbeEvent(event)
+
+    fun ensureMeasurementModeChosen() { routeProbePresenter.ensureMeasurementModeChosen() }
 
     fun startForegroundUpdates() {
         routeProbePresenter.startForegroundDiagnostics()

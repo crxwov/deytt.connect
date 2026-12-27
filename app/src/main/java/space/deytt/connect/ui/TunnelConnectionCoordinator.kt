@@ -33,7 +33,8 @@ internal class TunnelConnectionCoordinator(
     private val refreshNetworkLocation: ((Boolean) -> Unit)? = null,
     private val isTemporaryAwgMeasurement: () -> Boolean = { false },
     private val restoreAwgMeasurement: (() -> Unit)? = null,
-    private val cancelAwgMeasurementForSelection: (() -> Boolean)? = null,
+    // null means no diagnostic was running. false means it started while disconnected.
+    private val cancelAwgMeasurementForSelection: () -> Boolean? = { null },
     private val selectTab: ((Int) -> Unit)? = null,
     private val invalidateRouteCatalogCache: (() -> Unit)? = null,
     private val updateQualityStrip: (() -> Unit)? = null,
@@ -189,7 +190,7 @@ internal class TunnelConnectionCoordinator(
         // A manual choice owns the selection immediately; a diagnostic restore
         // must never write the old route or reconnect it after this point.
         val resumeConnection = VpnControlDecision.shouldReconnectOnSelection(
-            connectionRequested, libboxRunning, awgRunning, cancelAwgMeasurementForSelection?.invoke(),
+            connectionRequested, libboxRunning, awgRunning, cancelAwgMeasurementForSelection(),
         )
         VpnRecoveryReceiver.disable(host)
         pendingRoute = null
@@ -360,6 +361,9 @@ internal class TunnelConnectionCoordinator(
         }
         action.text = host.uiCopy(actionLabel)
         val errorDetail = if (currentPhase == VpnPhase.ERROR) error ?: status else null
+        if (previousPhase != currentPhase && !errorDetail.isNullOrBlank() && !isTemporaryAwgMeasurement()) {
+            host.showFloatingBanner("Ошибка соединения", errorDetail, isSuccess = false)
+        }
         action.contentDescription = when (currentPhase) {
             VpnPhase.CONNECTED -> host.uiCopy(actionLabel) + ". " + host.uiCopy("Отключить")
             else -> host.uiCopy(actionLabel) + if (!errorDetail.isNullOrBlank()) ". ${host.uiCopy(errorDetail)}" else ""
@@ -430,6 +434,7 @@ internal class TunnelConnectionCoordinator(
         ) return host.uiCopy("ноду выбирает сервер")
         val route = activeAutoRoute ?: routes.firstOrNull { it.id == selected.id }
         if (route == null) return host.uiCopy(selected.title)
+        if (route.protocol == RouteProtocol.LTE) return "${route.flag} lte"
         val code = if (route.countryCode == "RU-DE") "DE" else route.countryCode
         if (!RouteCatalog.isCountryCode(code)) return host.uiCopy(selected.title)
         val country = AppLanguage.countryName(host, code)

@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.net.ConnectivityManager
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
@@ -107,6 +108,14 @@ internal open class CdnLteXrayService : Service() {
     }
 
     private fun startCore(config: String) {
+        // Only the isolated diagnostic process may follow a physical network directly.
+        // Otherwise testing a second exit would also measure the active VPN.
+        if (this is RouteProbeXrayService) {
+            val uplink = checkNotNull(AndroidNetworkBridge(this).currentNetwork) { "Нет доступной физической сети" }
+            check(getSystemService(ConnectivityManager::class.java).bindProcessToNetwork(uplink)) {
+                "Не удалось выбрать сеть для проверки"
+            }
+        }
         val request = JSONObject()
             .put("apiVersion", 3)
             .put("method", "runXray")
@@ -130,6 +139,7 @@ internal open class CdnLteXrayService : Service() {
             }
         }
         running = false
+        if (this is RouteProbeXrayService) getSystemService(ConnectivityManager::class.java).bindProcessToNetwork(null)
     }
 
     override fun onDestroy() {

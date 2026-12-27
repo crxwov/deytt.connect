@@ -34,6 +34,7 @@ internal object ReleaseUrlPolicy {
         val host = url.host.lowercase()
         val path = url.path
         if (host == "deytt.space" || host == "ru.deytt.space") {
+            if (path.contains("..")) return false
             return path == "/download/" || path == "/download" || path == "/connect/" || path.startsWith(SERVER_RELEASE_PATH)
         }
         if (host == "github.com") {
@@ -91,7 +92,7 @@ object UpdateChecker {
     private const val GITHUB_RELEASES_URL = "https://api.github.com/repos/crxwov/deytt.connect/releases?per_page=20"
     private const val MAX_RELEASE_RESPONSE_BYTES = 2 * 1024 * 1024
     private const val MAX_APK_BYTES = 250L * 1024 * 1024
-    private const val MAX_REDIRECTS = 5
+    internal const val MAX_REDIRECTS = 5
 
     fun latest(): ReleaseInfo {
         // 1. Try dedicated fast server mirror first (no rate-limits, no DPI drops)
@@ -115,7 +116,9 @@ object UpdateChecker {
             val raw = connection.inputStream.use { readLimited(it, MAX_RELEASE_RESPONSE_BYTES) }.toString(Charsets.UTF_8)
             val json = JSONObject(raw)
             val tag = json.optString("tag").ifBlank { json.optString("version") }.ifBlank { "unknown" }
-            val pageUrl = json.optString("page_url").ifBlank { "https://deytt.space/download/" }
+            val pageUrl = json.optString("page_url")
+                .takeIf(ReleaseUrlPolicy::isOfficialPage)
+                ?: "https://deytt.space/download/"
             val apkUrl = json.optString("apk_url").takeIf(ReleaseUrlPolicy::isOfficialAsset)
                 ?: error("Server returned untrusted or missing APK URL")
             val size = json.optLong("apk_size", 0L).takeIf { it in 1..MAX_APK_BYTES }
@@ -412,13 +415,13 @@ object UpdateChecker {
             }
         }
         val fileHex = hex(digest.digest())
-        release.apkDigest?.let { expected ->
-            val expectedHex = expected.removePrefix("sha256:").lowercase()
-            check(Regex("[0-9a-f]{64}").matches(expectedHex)) { "Invalid APK digest format" }
-            check(fileHex == expectedHex) {
-                downloadedFile.delete()
-                "APK digest does not match metadata"
-            }
+        val expected = release.apkDigest
+            ?: throw IllegalStateException("APK digest is missing from release metadata")
+        val expectedHex = expected.removePrefix("sha256:").lowercase()
+        check(Regex("[0-9a-f]{64}").matches(expectedHex)) { "Invalid APK digest format" }
+        check(fileHex == expectedHex) {
+            downloadedFile.delete()
+            "APK digest does not match metadata"
         }
 
         verifyInstalledPackageSignature(context, downloadedFile)
@@ -442,7 +445,7 @@ object UpdateChecker {
         context.startActivity(intent)
     }
 
-    private fun openAssetConnection(initial: URL, startByte: Long = 0L, endByte: Long = -1L): HttpURLConnection {
+    internal fun openAssetConnection(initial: URL, startByte: Long = 0L, endByte: Long = -1L): HttpURLConnection {
         var url = initial
         repeat(MAX_REDIRECTS + 1) { attempt ->
             check(isAllowedAssetHost(url)) { "APK redirected to an untrusted host" }
@@ -473,7 +476,7 @@ object UpdateChecker {
         error("Too many APK redirects")
     }
 
-    private fun isAllowedAssetHost(url: URL): Boolean {
+    internal fun isAllowedAssetHost(url: URL): Boolean {
         val host = url.host.lowercase()
         return url.protocol.equals("https", ignoreCase = true) && url.userInfo == null &&
             (url.port == -1 || url.port == 443) &&
@@ -508,12 +511,12 @@ object UpdateChecker {
     }
 
     @Suppress("DEPRECATION")
-    private fun signingCertificateQueryFlags(): Int =
+    internal fun signingCertificateQueryFlags(): Int =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES
         else PackageManager.GET_SIGNATURES
 
     @Suppress("DEPRECATION")
-    private fun installedPackageInfo(context: Context): PackageInfo = if (Build.VERSION.SDK_INT >= 33) {
+    internal fun installedPackageInfo(context: Context): PackageInfo = if (Build.VERSION.SDK_INT >= 33) {
         context.packageManager.getPackageInfo(
             context.packageName,
             PackageManager.PackageInfoFlags.of(signingCertificateQueryFlags().toLong()),
@@ -523,7 +526,7 @@ object UpdateChecker {
     }
 
     @Suppress("DEPRECATION")
-    private fun signingCertificateDigests(info: PackageInfo): Set<String> {
+    internal fun signingCertificateDigests(info: PackageInfo): Set<String> {
         val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val signingInfo = info.signingInfo ?: return emptySet()
             signingInfo.apkContentsSigners.orEmpty()
@@ -532,10 +535,10 @@ object UpdateChecker {
     }
 
     @Suppress("DEPRECATION")
-    private fun packageVersion(info: PackageInfo): Long =
+    internal fun packageVersion(info: PackageInfo): Long =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
 
-    private fun readLimited(input: java.io.InputStream, maximum: Int): ByteArray {
+    internal fun readLimited(input: java.io.InputStream, maximum: Int): ByteArray {
         val output = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(8 * 1024)
         while (true) {
@@ -547,5 +550,6 @@ object UpdateChecker {
         return output.toByteArray()
     }
 
-    private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
+    internal fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
+
 }

@@ -12,6 +12,17 @@ import java.util.concurrent.CancellationException
 
 class TunnelCanaryTest {
     @Test
+    fun startupCannotSucceedThroughAKnownBypassOrAnotherCountry() {
+        val policy = SplitTunnelProfile.ClientPolicy()
+        val hosts = TunnelCanary.endpoints.map { java.net.URL(it.url).host }
+        assertTrue(hosts.distinct().size >= 2)
+        assertTrue(hosts.none { host ->
+            host in policy.directDomains ||
+                (policy.directSuffixes + policy.googleDomains).any { host == it || host.endsWith(".$it") }
+        })
+    }
+
+    @Test
     fun acceptsReplacementInterfaceOnReusedNetwork() {
         val old = "vpn" to "tun0"
         val replacement = "vpn" to "tun1"

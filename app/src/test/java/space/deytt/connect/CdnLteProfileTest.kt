@@ -97,6 +97,44 @@ class CdnLteProfileTest {
         assertTrue(runCatching { CdnLteProfile.attach(withLte, metadata("/assets/abc/stream/")) }.isFailure)
     }
 
+    @Test fun usesOnlyReachableAddressFamilyFromTheUnderlyingNetworkInResolverOrder() {
+        val base = CdnLteProfile.attach(profile(), metadata("/sample/stream/"))
+        var calls = 0
+        val addresses = CdnLteProfile.resolveIps(base) { host ->
+            assertTrue(host == "front.deytt.space")
+            calls++
+            arrayOf("2001:db8::1", "192.0.2.2", "192.0.2.1", "192.0.2.2").map {
+                java.net.InetAddress.getByName(it)
+            }.toTypedArray()
+        }
+        assertTrue(calls == 1)
+        assertTrue(addresses == listOf("192.0.2.2", "192.0.2.1"))
+        val alternate = JSONObject(CdnLteProfile.buildXrayConfig(base, 12345, addresses.drop(1)))
+        val outbound = alternate.getJSONArray("outbounds").getJSONObject(0)
+        assertTrue(outbound.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
+            .getString("address") == "192.0.2.1")
+        assertTrue(outbound.getJSONObject("streamSettings").getJSONObject("tlsSettings")
+            .getString("serverName") == "front.deytt.space")
+    }
+
+    @Test fun onlyTheLteFrontUsesDirectBootstrapNotTheClientOrMeasurementApi() {
+        val base = JSONObject(CdnLteProfile.attach(profile(), metadata("/sample/stream/")))
+            .put("route", JSONObject().put("rules", JSONArray()).put("final", CdnLteProfile.ROUTE_TAG))
+            .put("dns", JSONObject().put("rules", JSONArray()))
+            .toString()
+        val routed = JSONObject(SplitTunnelProfile.apply(CdnLteProfile.useSocksPort(base, 12345, listOf("192.0.2.1"))))
+        for (section in listOf("route", "dns")) {
+            val rules = routed.getJSONObject(section).getJSONArray("rules")
+            val local = (0 until rules.length()).map(rules::getJSONObject).filter {
+                it.optString("outbound") == "direct" || it.optString("server") == "local-dns"
+            }
+            assertTrue(local.any { it.optJSONArray("domain")?.toString()?.contains("front.deytt.space") == true })
+            assertTrue("Unexpected catch-all in $section", local.none {
+                it.optJSONArray("domain_suffix")?.toString()?.contains("deytt.space") == true
+            })
+        }
+    }
+
     @Test fun reusesResolvedIpsAndBypassesFallbackDns() {
         val base = JSONObject(CdnLteProfile.attach(profile(), metadata("/assets/abc/stream/")))
             .put("route", JSONObject().put("rules", JSONArray()))

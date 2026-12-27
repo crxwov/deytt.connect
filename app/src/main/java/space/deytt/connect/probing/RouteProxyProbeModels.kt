@@ -42,6 +42,7 @@ enum class RouteProbeMethod(val wireValue: String, val title: String) {
 object RouteProbePreferences {
     private const val PREFS = "route_probe"
     private const val METHOD = "method"
+    private const val MEASURE_PING = "measure_ping"
     private const val MEASURE_SPEED = "measure_speed"
 
     fun method(context: Context): RouteProbeMethod = runCatching {
@@ -56,15 +57,28 @@ object RouteProbePreferences {
             .apply()
     }
 
+    fun measurePing(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(MEASURE_PING, true)
+
     fun measureSpeed(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(MEASURE_SPEED, true)
 
-    fun hasMeasureSpeedChoice(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(MEASURE_SPEED)
+    fun hasMeasureChoice(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.contains(MEASURE_PING) || prefs.contains(MEASURE_SPEED)
+    }
+
+    fun hasMeasureSpeedChoice(context: Context): Boolean = hasMeasureChoice(context)
 
     fun saveMeasureSpeed(context: Context, enabled: Boolean) {
+        saveMeasurementIndicators(context, ping = true, speed = enabled)
+    }
+
+    fun saveMeasurementIndicators(context: Context, ping: Boolean, speed: Boolean) {
+        val safePing = if (!ping && !speed) true else ping
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(MEASURE_SPEED, enabled)
+            .putBoolean(MEASURE_PING, safePing)
+            .putBoolean(MEASURE_SPEED, speed)
             .apply()
     }
 }

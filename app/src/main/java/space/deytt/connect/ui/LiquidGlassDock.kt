@@ -43,26 +43,20 @@ internal class LiquidGlassDock(
     private val labels = listOf("Главная", "Маршруты", "Профиль", "Настройки").map { host.uiCopy(it) }
     private val labelsAndIcons = labels.mapIndexed { index, label ->
         val icon = DockIcon(host, index)
-        val title = host.text(label, 11f, TAB_NEUTRAL_COLOR).apply {
-            gravity = Gravity.CENTER
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        val item = LinearLayout(host).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+        val item = FrameLayout(host).apply {
             isFocusable = true
-            foreground = host.ripple(20f)
+            background = null
+            foreground = null
             contentDescription = label
             setOnClickListener { onSelect(index) }
-            addView(icon, LinearLayout.LayoutParams(host.dp(DeyttUi.ICON_SIZE), host.dp(DeyttUi.ICON_SIZE)))
-            addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = host.dp(3) })
+            addView(icon, LayoutParams(host.dp(24), host.dp(24), Gravity.CENTER))
         }
-        Triple(item, icon, title)
+        Pair(item, icon)
     }
     private val row = LinearLayout(host).apply {
         gravity = Gravity.CENTER
         setPadding(host.dp(5), 0, host.dp(5), 0)
-        labelsAndIcons.forEach { (item, _, _) -> addView(item, LinearLayout.LayoutParams(0, -1, 1f)) }
+        labelsAndIcons.forEach { (item, _) -> addView(item, LinearLayout.LayoutParams(0, -1, 1f)) }
     }
     private val fallbackBody = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ColorUtils.setAlphaComponent(DeyttUi.SURFACE_2, 203)
@@ -204,13 +198,12 @@ internal class LiquidGlassDock(
         val active = value.roundToInt()
         val selectionChanged = active != selected
         selected = active
-        labelsAndIcons.forEachIndexed { index, (item, icon, title) ->
+        labelsAndIcons.forEachIndexed { index, (item, icon) ->
             if (selectionChanged) item.isSelected = index == active
             val proximity = (1f - abs(index - value)).coerceIn(0f, 1f)
             val tint = proximity * proximity * (3f - 2f * proximity)
             val color = ColorUtils.blendARGB(TAB_NEUTRAL_COLOR, TAB_LENS_COLOR, tint)
             icon.setTint(color)
-            if (title.currentTextColor != color) title.setTextColor(color)
         }
         invalidate()
     }
@@ -324,13 +317,13 @@ internal class LiquidGlassDock(
         val refraction = maxOf(travel + ripple * .16f, glideRipple)
         val tension = (shape * maxOf(travel, glideRipple)).coerceIn(0f, 1f)
         val lensWidth = cellWidth() * .91f + scale * tension * 8f
-        val lensHeight = scale * 48f
+        val lensHeight = scale * 46f
         val rimStabilization = if (glideStartedAt != 0L) {
             (refraction * 4f).coerceAtMost(1f)
         } else {
             fastSwipeBlend * (travel * 4f).coerceAtMost(1f)
         }
-        val inset = scale * 6f
+        val inset = scale * 5f
         if (Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated && glass != null) {
             glass.draw(canvas, this, scene(), row,
                 x, lensWidth, lensHeight, refraction, rimStabilization, glideLight, tension, inset)
@@ -349,8 +342,8 @@ internal class LiquidGlassDock(
     }
 
     companion object {
-        const val HEIGHT_DP = 68
-        const val OVERLAP_DP = 56
+        const val HEIGHT_DP = 64
+        const val OVERLAP_DP = 54
         private const val FAST_SWIPE_CELLS_PER_SECOND = 3.5f
         private const val FAST_GLIDE_MS = 285f
         private const val SHAPE_DAMPING = 23f

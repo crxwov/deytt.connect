@@ -90,7 +90,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         private const val NOTIFICATION_ID = 42
         private const val TAG = "deytt-connect"
         private const val MAX_CARRIER_DNS_SERVERS = 4
-        private const val MAX_PARALLEL_LATENCY_PROBES = 2
+        private const val MAX_PARALLEL_LATENCY_PROBES = 12
         private val FALLBACK_CARRIER_DNS = arrayOf("1.1.1.1", "8.8.8.8")
         private const val CANARY_TIMEOUT_MILLIS = 6_000
         private const val CANARY_BUDGET_MILLIS = 18_000L
@@ -365,6 +365,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         awgRouteIds: List<String>,
         method: RouteProbeMethod,
         token: String,
+        measurePing: Boolean,
         operationId: Long,
         startId: Int,
         requestStartedAt: Long,
@@ -457,72 +458,85 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             }
             if (sessions.isEmpty() || operation.get() != operationId || !routeProbeOnly) return
             val latencies = linkedMapOf<String, Long>()
-            val workers = Executors.newFixedThreadPool(minOf(MAX_PARALLEL_LATENCY_PROBES, sessions.size))
-            probeWorkers = workers
-            val completed = ExecutorCompletionService<Pair<String, Long?>>(workers)
-            sessions.forEach { (tag, session) ->
-                completed.submit(java.util.concurrent.Callable {
-                    if (operation.get() != operationId || !routeProbeOnly) return@Callable tag to null
-                    try {
-                        val elapsed = probeElapsed(requestStartedAt)
-                        Log.i(TAG, "route_probe stage=latency_attempt elapsed_ms=$elapsed")
-                        sendRouteProbeResult(requestId, tag, null, null, stage = "latency", elapsedMillis = elapsed)
-                        val latency = RouteProxyProbe.measureProxy(session, method, cancellation = cancellation) { sampleIndex, sample ->
-                            if (operation.get() == operationId && routeProbeOnly) {
-                                if (sample != null) {
-                                    sendRouteProbeResult(
-                                        requestId,
-                                        tag,
-                                        sample,
-                                        null,
-                                        stage = "latency_sample",
-                                        sampleIndex = sampleIndex,
-                                        elapsedMillis = probeElapsed(requestStartedAt),
-                                    )
-                                } else {
-                                    sendRouteProbeResult(
-                                        requestId,
-                                        tag,
-                                        null,
-                                        null,
-                                        stage = "latency_retry",
-                                        sampleIndex = sampleIndex,
-                                        elapsedMillis = probeElapsed(requestStartedAt),
-                                    )
+            val speedTargets = if (measurePing) {
+                val workers = Executors.newFixedThreadPool(minOf(MAX_PARALLEL_LATENCY_PROBES, sessions.size))
+                probeWorkers = workers
+                val completed = ExecutorCompletionService<Pair<String, Long?>>(workers)
+                sessions.forEach { (tag, session) ->
+                    completed.submit(java.util.concurrent.Callable {
+                        if (operation.get() != operationId || !routeProbeOnly) return@Callable tag to null
+                        try {
+                            val elapsed = probeElapsed(requestStartedAt)
+                            Log.i(TAG, "route_probe stage=latency_attempt elapsed_ms=$elapsed")
+                            sendRouteProbeResult(requestId, tag, null, null, stage = "latency", elapsedMillis = elapsed)
+                            val latency = RouteProxyProbe.measureProxy(
+                                session,
+                                method,
+                                timeoutMillis = if (session.socks5) 6_000 else 3_000,
+                                cancellation = cancellation,
+                                sampleCount = 1,
+                            ) { sampleIndex, sample ->
+                                if (operation.get() == operationId && routeProbeOnly) {
+                                    if (sample != null) {
+                                        sendRouteProbeResult(
+                                            requestId,
+                                            tag,
+                                            sample,
+                                            null,
+                                            stage = "latency_sample",
+                                            sampleIndex = sampleIndex,
+                                            elapsedMillis = probeElapsed(requestStartedAt),
+                                        )
+                                    } else {
+                                        sendRouteProbeResult(
+                                            requestId,
+                                            tag,
+                                            null,
+                                            null,
+                                            stage = "latency_retry",
+                                            sampleIndex = sampleIndex,
+                                            elapsedMillis = probeElapsed(requestStartedAt),
+                                        )
+                                    }
                                 }
                             }
+                            if (operation.get() == operationId && routeProbeOnly) {
+                                sendRouteProbeResult(requestId, tag, latency, null,
+                                    stage = if (token.isBlank()) "complete" else "waiting_download")
+                            }
+                            tag to latency
+                        } catch (error: Throwable) {
+                            if (operation.get() == operationId && routeProbeOnly) {
+                                Log.w(TAG, "Route ${safeRouteLogLabel(tag)} latency probe failed (${probeFailureKind(error)})")
+                                sendRouteProbeResult(requestId, tag, null, routeProbeError(error), stage = "failed")
+                            }
+                            tag to null
                         }
-                        if (operation.get() == operationId && routeProbeOnly) {
-                            sendRouteProbeResult(requestId, tag, latency, null,
-                                stage = if (token.isBlank()) "complete" else "waiting_download")
-                        }
-                        tag to latency
-                    } catch (error: Throwable) {
-                        if (operation.get() == operationId && routeProbeOnly) {
-                            Log.w(TAG, "Route ${safeRouteLogLabel(tag)} latency probe failed (${probeFailureKind(error)})")
-                            sendRouteProbeResult(requestId, tag, null, routeProbeError(error), stage = "failed")
-                        }
-                        tag to null
-                    }
-                })
-            }
-            repeat(sessions.size) {
-                val resultDeadline = android.os.SystemClock.elapsedRealtime() + RouteProxyProbe.TIMEOUT_MILLIS + 1_000L
-                var result: java.util.concurrent.Future<Pair<String, Long?>>? = null
-                while (result == null) {
-                    if (operation.get() != operationId || !routeProbeOnly) return
-                    val remaining = resultDeadline - android.os.SystemClock.elapsedRealtime()
-                    if (remaining <= 0L) throw java.net.SocketTimeoutException("Diagnostic batch timed out")
-                    result = completed.poll(minOf(remaining, 200L), TimeUnit.MILLISECONDS)
+                    })
                 }
-                val (tag, latency) = result.get()
-                if (latency != null) latencies[tag] = latency
+                repeat(sessions.size) {
+                    val resultDeadline = android.os.SystemClock.elapsedRealtime() +
+                        if (sessions.values.any { it.socks5 }) 7_500L else 4_500L
+                    var result: java.util.concurrent.Future<Pair<String, Long?>>? = null
+                    while (result == null) {
+                        if (operation.get() != operationId || !routeProbeOnly) return
+                        val remaining = resultDeadline - android.os.SystemClock.elapsedRealtime()
+                        if (remaining <= 0L) throw java.net.SocketTimeoutException("Diagnostic batch timed out")
+                        result = completed.poll(minOf(remaining, 200L), TimeUnit.MILLISECONDS)
+                    }
+                    val (tag, latency) = result.get()
+                    if (latency != null) latencies[tag] = latency
+                }
+                workers.shutdownNow()
+                probeWorkers = null
+                latencies.keys.toList()
+            } else {
+                sessions.keys.toList()
             }
-            workers.shutdownNow()
-            probeWorkers = null
             // Latencies run in parallel, but downloads stay serial: simultaneous
             // bandwidth samples would measure contention rather than each route.
-            if (token.isNotBlank()) latencies.forEach { (tag, latency) ->
+            if (token.isNotBlank()) speedTargets.forEach { tag ->
+                val latency = latencies[tag]
                 if (operation.get() != operationId || !routeProbeOnly) return@forEach
                 try {
                     sendRouteProbeResult(requestId, tag, latency, null, stage = "download")
@@ -899,6 +913,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         )
         val config = intent.getStringExtra("config")
         val token = intent.getStringExtra(RouteProbeClient.EXTRA_TOKEN).orEmpty()
+        val measurePing = intent.getBooleanExtra(RouteProbeClient.EXTRA_MEASURE_PING, true)
         val routeTags = intent.getStringArrayListExtra("route_tags").orEmpty()
         val awgRouteIds = intent.getStringArrayListExtra(RouteProbeClient.EXTRA_AWG_ROUTE_IDS).orEmpty()
         val method = runCatching {
@@ -930,7 +945,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         try {
             startForegroundCompat("Проверяем маршрут через прокси…")
             reportRouteProbeStage(requestId, "accepted", requestStartedAt)
-            executor.execute { runRouteProbe(requestId, config.orEmpty(), routeTags, awgRouteIds, method, token, operationId, startId, requestStartedAt, cancellation) }
+            executor.execute { runRouteProbe(requestId, config.orEmpty(), routeTags, awgRouteIds, method, token, measurePing, operationId, startId, requestStartedAt, cancellation) }
         } catch (error: Throwable) {
             if (activeRouteProbeRequestId == requestId) {
                 sendRouteProbeResult(requestId, "", null, "Не удалось запустить проверку", complete = true)
@@ -964,7 +979,12 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         val awgList = synchronized(probeAwgProxies) {
             probeAwgProxies.toList().also { probeAwgProxies.clear() }
         }
-        awgList.forEach { runCatching { it.close() } }
+        if (awgList.isNotEmpty()) {
+            Thread({ awgList.forEach { runCatching { it.close() } } }, "deytt-awg-probe-close").apply {
+                isDaemon = true
+                start()
+            }
+        }
         runCatching { tunnel?.close() }
         tunnel = null
     }

@@ -1,6 +1,7 @@
 package space.deytt.connect
 
 import android.content.Context
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -41,8 +42,6 @@ internal class HomeMetricsCoordinator(
     companion object {
         const val SELECTED_ROUTE_LATENCY_INTERVAL_MS = 5_000L
         private const val TRAFFIC_ACCOUNTING_INTERVAL_MS = 5_000L
-        private const val HOME_LATENCY_RETRY_MS = 60_000L
-        private const val HOME_DOWNLOAD_STARTUP_RETRY_MS = 250L
     }
 
     private fun dp(value: Int): Int = host.dp(value)
@@ -60,6 +59,10 @@ internal class HomeMetricsCoordinator(
     private var latencyError = false
     private var connectionLatency: Long? = null
     private var connectionSpeed: Long? = null
+    private var speedProgress: Long? = null
+    private var latencyFailures = 0
+    private var speedFailures = 0
+    private var confirmingSlowPair = false
     private var speedError: String? = null
     private var pingBypassed = false
     private var speedBypassed = false
@@ -142,11 +145,16 @@ internal class HomeMetricsCoordinator(
                 addView(host.text(label, 11f, DeyttUi.MUTED), LinearLayout.LayoutParams(0, -2, 1f))
             })
             value.minHeight = dp(29)
+            value.fontFeatureSettings = "tnum"
             value.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            var showingNumber = true
             value.doAfterTextChanged { editable ->
                 val content = editable.toString()
                 val measured = content == "—" || content.firstOrNull()?.isDigit() == true || content.startsWith("↓")
-                value.textSize = if (measured) 20f else 13f
+                if (measured != showingNumber) {
+                    showingNumber = measured
+                    value.textSize = if (measured) 20f else 13f
+                }
             }
             addView(value, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
             setOnClickListener { onClick() }
@@ -176,7 +184,7 @@ internal class HomeMetricsCoordinator(
         val route = routes.firstOrNull { it.id == selected.id }
         val connected = getCurrentPhase() == VpnPhase.CONNECTED
         getRouteTitleView?.invoke()?.let { titleView ->
-            titleView.text = when (route?.protocol) {
+            val label = when (route?.protocol) {
                 RouteProtocol.AUTO -> {
                     val activeTag = getAutoOutboundTag()
                     val activeRoute = ActiveRouteSelection.configuredAutoRoute(selected, activeTag, routes, connected)
@@ -187,9 +195,11 @@ internal class HomeMetricsCoordinator(
                         else -> "auto"
                     }
                 }
-                RouteProtocol.LTE -> "lte • белые списки"
+                RouteProtocol.LTE -> if (AppLanguage.current(host) == AppLanguage.EN) "./whitelist" else "./белые списки"
+                RouteProtocol.VLESS, RouteProtocol.TROJAN -> ActiveRouteSelection.autoRouteLabel(route)
                 else -> route?.let { "${it.countryCode.lowercase()}./${uiCopy(it.protocol.title).replace(" ", "")}" } ?: uiCopy(selected.title)
             }
+            if (titleView.text.toString() != label) titleView.text = label
         }
         val metricKey = currentHomeRouteMetricKey(selected)
         if (!connected || probeKey != metricKey) clearHomeMetricSamples()
@@ -200,23 +210,18 @@ internal class HomeMetricsCoordinator(
         val latencyStale = stored?.latencyMillis != null && fresh?.latencyMillis == null && liveLatency == null
         val speedStale = stored?.downloadBytesPerSecond != null && fresh?.downloadBytesPerSecond == null
         val latency = liveLatency ?: connectionLatency.takeIf { probing } ?: stored?.latencyMillis
-        val speed = connectionSpeed.takeIf { probing } ?: stored?.downloadBytesPerSecond
+        val speed = speedProgress.takeIf { probing && homeSpeedInFlight }
+            ?: connectionSpeed.takeIf { probing } ?: stored?.downloadBytesPerSecond
         val speedNeedsLogin = HomeMetricPresentation.speedNeedsLogin(connected, metricKey)
         val en = AppLanguage.current(host) == AppLanguage.EN
         val latencyLoading = probing && selectedRouteLatencyInFlight
         val speedLoading = probing && homeSpeedInFlight
         val prevDownload = downloadText.text?.toString()
         val prevLatency = latencyText.text?.toString()
-        val nextDownload = HomeMetricPresentation.markStale(
-            HomeMetricPresentation.speedLabel(speed, speedBypassed, speedNeedsLogin, speedError != null, en),
-            speedStale && speed != null, en,
-        )
-        val nextLatency = HomeMetricPresentation.markStale(
-            HomeMetricPresentation.latencyLabel(latency, pingBypassed, latencyError, en),
-            latencyStale && latency != null, en,
-        )
-        downloadText.text = nextDownload
-        latencyText.text = nextLatency
+        val nextDownload = HomeMetricPresentation.speedLabel(speed, speedBypassed, speedNeedsLogin, speedError != null, en)
+        val nextLatency = HomeMetricPresentation.latencyLabel(latency, pingBypassed, latencyError, en)
+        if (prevDownload != nextDownload) downloadText.text = nextDownload
+        if (prevLatency != nextLatency) latencyText.text = nextLatency
         if (prevDownload == "—" && nextDownload != "—") {
             with(DeyttUi) { host.animateMetricPop(downloadText) }
         }
@@ -228,7 +233,7 @@ internal class HomeMetricsCoordinator(
             latencyStale -> DeyttUi.MUTED
             latencyError && latency == null -> DeyttUi.CORAL
             latencyLoading && latency == null -> DeyttUi.SKY
-            latency != null -> DeyttUi.MINT
+            latency != null -> HomeMetricPresentation.latencyColor(latency)
             else -> DeyttUi.MUTED
         })
         downloadText.setTextColor(when {
@@ -276,6 +281,7 @@ internal class HomeMetricsCoordinator(
             activeAutoOutboundTag = getAutoOutboundTag().takeIf { auto },
             connectionGeneration = homeConnectionGeneration,
             configurationFingerprint = RouteQualityStore.configurationKey(host, route, currentProfileFingerprint()),
+            uplinkGeneration = ConnectVpnService.uplinkGeneration,
         )
     }
 
@@ -309,11 +315,6 @@ internal class HomeMetricsCoordinator(
         return cachedProfileFingerprint.orEmpty()
     }
 
-    fun isHomeApplicationRoutedByTunnel(config: String): Boolean {
-        val split = UserSplitTunnelStore(host)
-        return RouteProxyProbe.isApplicationRoutedByTunnel(config, host.packageName, customPackages = split.readPackages(), splitMode = split.readMode())
-    }
-
     fun clearHomeMetricSamples() {
         if (probeKey == null) return
         cancelSelectedRouteLatency()
@@ -325,6 +326,9 @@ internal class HomeMetricsCoordinator(
         speedBypassed = false
         latencyAttemptAt = 0L
         speedAttemptAt = 0L
+        latencyFailures = 0
+        speedFailures = 0
+        confirmingSlowPair = false
         connectionLatency = null
         connectionSpeed = null
     }
@@ -335,6 +339,7 @@ internal class HomeMetricsCoordinator(
         homeSpeedFuture?.cancel(true)
         homeSpeedFuture = null
         homeSpeedInFlight = false
+        speedProgress = null
     }
 
     fun cancelSelectedRouteLatency() {
@@ -422,7 +427,7 @@ internal class HomeMetricsCoordinator(
         return panel
     }
 
-    fun refreshHomeMeasurements(force: Boolean = false): Boolean {
+    fun refreshHomeMeasurements(force: Boolean = false, forceSpeed: Boolean = force): Boolean {
         if (!isQualityStripInitialized() || !homeSpeedForeground || !homeSpeedOnHome ||
             !isHomeSelected() || host.isFinishing || host.isDestroyed ||
             getCurrentPhase() != VpnPhase.CONNECTED || isHomeConnectQueued() ||
@@ -434,17 +439,14 @@ internal class HomeMetricsCoordinator(
             connectionConfigurationGeneration = homeConnectionGeneration
             connectionConfiguration = selectedRouteConfiguration(selected)
         }
-        if (connectionConfiguration != selectedRouteConfiguration(selected)) return false
-        val route = getRouteCatalog().firstOrNull { it.id == key.routeId } ?: return false
-        val config = getSubscriptionContent() ?: return false
+        if (ConnectVpnService.isRunning() && ConnectVpnService.verifiedRouteId != selected.id) return false
         if (!ConnectVpnService.isRunning() && !AwgTunnelController.isRunning()) return false
         if (probeKey != key) {
             clearHomeMetricSamples()
             probeKey = key
         }
-        val usesLibboxTun = route.engine == TunnelEngine.LIBBOX ||
-            (route.engine == TunnelEngine.AMNEZIAWG && ConnectVpnService.isRunning())
-        if (usesLibboxTun && !isHomeApplicationRoutedByTunnel(config)) {
+        val network = ConnectVpnService.measurementNetwork(host)
+        if (network == null) {
             cancelSelectedRouteLatency()
             cancelHomeRouteDownload()
             pingBypassed = true
@@ -455,46 +457,52 @@ internal class HomeMetricsCoordinator(
         pingBypassed = false
         speedBypassed = false
 
+        // A simultaneous download distorts the RTT, including on a manual refresh.
+        if (homeSpeedInFlight || selectedRouteLatencyInFlight) return false
         val now = SystemClock.elapsedRealtime()
+        if (force) confirmingSlowPair = false
+        val confirm = !force && !forceSpeed && HomeMetricPresentation.shouldConfirmSlowPair(
+            connectionLatency, connectionSpeed, now - speedAttemptAt, confirmingSlowPair,
+        )
+        if (confirm) confirmingSlowPair = true
         val measureLatency = HomeMetricPresentation.shouldRefresh(
-            connectionLatency != null, selectedRouteLatencyInFlight, force,
-            latencyAttemptAt, now, HOME_LATENCY_RETRY_MS,
+            connectionLatency != null, selectedRouteLatencyInFlight, force || confirm,
+            latencyAttemptAt, now, HomeMetricPresentation.retryDelayMillis(latencyFailures),
         )
         val token = key.sessionToken?.takeIf(String::isNotBlank)
-        val measureSpeed = (force || !measureLatency && !selectedRouteLatencyInFlight) && token != null && HomeMetricPresentation.shouldRefresh(
-            connectionSpeed != null, homeSpeedInFlight, force,
-            speedAttemptAt, now, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = false),
+        val measureSpeed = !measureLatency && token != null && HomeMetricPresentation.shouldRefresh(
+            connectionSpeed != null, homeSpeedInFlight, forceSpeed,
+            speedAttemptAt, now, HomeMetricPresentation.retryDelayMillis(speedFailures),
         )
 
         val ownsRoute = {
             !host.isFinishing && !host.isDestroyed && getCurrentPhase() == VpnPhase.CONNECTED &&
                 currentHomeRouteMetricKey(getSelectedRoute()) == key && !isHomeConnectQueued() &&
                 !isTemporaryAwgMeasurement() && !RouteProbeClient.isRunning(host) &&
-                (!usesLibboxTun || isHomeApplicationRoutedByTunnel(config))
+                ConnectVpnService.measurementNetwork(host) == network
         }
         if (measureLatency) {
             latencyAttemptAt = now
-            measureHomeResponse(key, ownsRoute)
+            measureHomeResponse(key, network, forceSpeed || confirm, ownsRoute)
         }
         token?.takeIf { measureSpeed }?.let { accessToken ->
             speedAttemptAt = now
-            measureHomeSpeed(key, accessToken, ownsRoute)
+            measureHomeSpeed(key, network, accessToken, ownsRoute)
         }
         if (measureLatency || measureSpeed) updateQualityStrip()
         return measureLatency || measureSpeed
     }
 
-    private fun measureHomeResponse(key: HomeRouteMetricKey, ownsRoute: () -> Boolean) {
+    private fun measureHomeResponse(key: HomeRouteMetricKey, network: Network, forceSpeed: Boolean, ownsRoute: () -> Boolean) {
         val generation = ++latencyGeneration
         val samples = mutableListOf<Long>()
         val method = RouteProbePreferences.method(host)
         latencyError = false
-        connectionLatency = null
         latencyProgress = null
         selectedRouteLatencyInFlight = true
         selectedRouteLatencyFuture = LatencyExecutor.pool.submit {
             val result = runCatching {
-                RouteProxyProbe.measureThroughSystemVpn(method) { _, sample ->
+                RouteProxyProbe.measureThroughSystemVpn(method, network) { _, sample ->
                     if (sample != null && RouteProbeStatistics.isValidLatencyMillis(sample)) host.runOnUiThread {
                         if (generation != latencyGeneration || !selectedRouteLatencyInFlight || !ownsRoute()) return@runOnUiThread
                         samples += sample
@@ -507,49 +515,69 @@ internal class HomeMetricsCoordinator(
                 if (generation != latencyGeneration) return@runOnUiThread
                 selectedRouteLatencyInFlight = false
                 selectedRouteLatencyFuture = null
+                val measured = result ?: latencyProgress
                 latencyProgress = null
                 if (host.isFinishing || host.isDestroyed) return@runOnUiThread
                 if (ownsRoute()) {
-                    connectionLatency = result
-                    latencyError = result == null
-                    if (result != null) RouteQualityStore.writeLatency(host, key.routeId, result, key.configurationFingerprint)
-                    if (refreshHomeMeasurements()) return@runOnUiThread
+                    latencyAttemptAt = SystemClock.elapsedRealtime()
+                    latencyFailures = if (measured == null) latencyFailures + 1 else 0
+                    latencyError = measured == null
+                    if (measured != null) {
+                        connectionLatency = measured
+                        // A refreshed subscription must not receive samples from the old active profile.
+                        if (connectionConfiguration == selectedRouteConfiguration(getSelectedRoute())) {
+                            RouteQualityStore.writeLatency(host, key.routeId, measured, key.configurationFingerprint)
+                        }
+                    }
+                    if (refreshHomeMeasurements(forceSpeed = forceSpeed)) return@runOnUiThread
                 }
                 updateQualityStrip()
             }
         }
     }
 
-    private fun measureHomeSpeed(key: HomeRouteMetricKey, token: String, ownsRoute: () -> Boolean) {
+    private fun measureHomeSpeed(key: HomeRouteMetricKey, network: Network, token: String, ownsRoute: () -> Boolean) {
         val generation = ++homeSpeedGeneration
         homeSpeedInFlight = true
         speedError = null
-        connectionSpeed = null
+        speedProgress = null
+        val confirming = confirmingSlowPair
         val transferActive = {
             generation == homeSpeedGeneration && homeSpeedForeground && homeSpeedOnHome &&
-                (ConnectVpnService.isRunning() || AwgTunnelController.isRunning())
+                ConnectVpnService.uplinkGeneration == key.uplinkGeneration && ConnectVpnService.measurementNetwork(host) == network
         }
         homeSpeedFuture = LatencyExecutor.pool.submit {
             val result = runCatching {
-                RouteProxyProbe.measureSystemDownload(token, transferActive)
-            }.recoverCatching { failure ->
-                if (!transferActive() || Thread.currentThread().isInterrupted ||
-                    !RouteProbePresentation.shouldRetryHomeDownload(failure)) throw failure
-                Thread.sleep(HOME_DOWNLOAD_STARTUP_RETRY_MS)
-                if (!transferActive()) throw failure
-                RouteProxyProbe.measureSystemDownload(token, transferActive)
+                RouteProxyProbe.measureSystemDownload(token, network, transferActive, confirmation = confirming) { speed ->
+                    if (speed > 0) host.runOnUiThread {
+                        if (generation == homeSpeedGeneration && homeSpeedInFlight && ownsRoute()) {
+                            speedProgress = speed
+                            updateQualityStrip()
+                        }
+                    }
+                }
             }
             host.runOnUiThread {
                 if (generation != homeSpeedGeneration) return@runOnUiThread
                 homeSpeedInFlight = false
                 homeSpeedFuture = null
+                speedProgress = null
                 if (host.isFinishing || host.isDestroyed) return@runOnUiThread
                 if (ownsRoute()) {
                     val speed = result.getOrNull()?.takeIf { it > 0L }
-                    connectionSpeed = speed
-                    if (speed != null) RouteQualityStore.writeSpeed(host, key.routeId, speed, key.configurationFingerprint)
-                    else speedError = result.exceptionOrNull()?.let { RouteProbePresentation.failure(it, AppLanguage.current(host) == AppLanguage.EN) }
-                        ?: uiCopy("Сервер скорости не передал данные")
+                    speedAttemptAt = SystemClock.elapsedRealtime()
+                    if (speed != null) {
+                        speedFailures = 0
+                        connectionSpeed = speed
+                        if (connectionConfiguration == selectedRouteConfiguration(getSelectedRoute())) {
+                            RouteQualityStore.writeSpeed(host, key.routeId, speed, key.configurationFingerprint)
+                        }
+                    } else {
+                        val failure = result.exceptionOrNull()
+                        speedFailures = if (failure != null && !RouteProbePresentation.shouldRetryHomeDownload(failure)) 3 else speedFailures + 1
+                        speedError = failure?.let { RouteProbePresentation.failure(it, AppLanguage.current(host) == AppLanguage.EN) }
+                            ?: uiCopy("Сервер скорости не передал данные")
+                    }
                 }
                 updateQualityStrip()
             }

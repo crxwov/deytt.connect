@@ -6,13 +6,11 @@ import java.util.concurrent.CancellationException
 internal object TunnelCanary {
     data class Endpoint(val url: String, val expectedStatus: Int?)
 
-    // Each hostname-backed HTTPS success proves both DNS and transport. An
-    // individual provider outage must not reject an otherwise working tunnel.
+    // cp.cloudflare.com is bypassed and Google may use a different country.
+    // Only use endpoints routed through the selected exit.
     val endpoints = listOf(
         Endpoint("https://deytt.space/generate_204", 204),
-        Endpoint("https://cp.cloudflare.com/generate_204", 204),
-        Endpoint("https://www.gstatic.com/generate_204", 204),
-        Endpoint("https://example.com/", 200),
+        Endpoint("https://speed.cloudflare.com/__down?bytes=0", 200),
     )
 
     class HttpFailure(val status: Int) : IOException("проверочный сайт ответил HTTP $status")

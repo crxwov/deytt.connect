@@ -7,7 +7,7 @@
   const SAVE_DATA_PIXEL_RATIO_CAP = 1.5;
   const MOBILE_PIXEL_RATIO_CAP = 3;
   const DESKTOP_PIXEL_RATIO_CAP = 2.25;
-  const ANDROID_GEOGRAPHY_PIXEL_RATIO_CAP = 2;
+  const ANDROID_GEOGRAPHY_PIXEL_RATIO_CAP = 1.5;
   const ZOOM_EASE_MS = 120;
   const PAN_EASE_MS = 120;
   const NODE_TAP_CORE_RADIUS = 12;
@@ -132,6 +132,24 @@
 
   function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
   function mix(a, b, amount) { return a + (b - a) * amount; }
+  function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+    const abx = bx - ax, aby = by - ay, cdx = dx - cx, cdy = dy - cy;
+    const denom = abx * cdy - aby * cdx;
+    if (Math.abs(denom) < 1e-6) return false;
+    const acx = cx - ax, acy = cy - ay;
+    const t = (acx * cdy - acy * cdx) / denom;
+    const u = (acx * aby - acy * abx) / denom;
+    return t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98;
+  }
+  function segmentIntersectsRect(ax, ay, bx, by, left, top, right, bottom) {
+    if (Math.max(ax, bx) < left || Math.min(ax, bx) > right || Math.max(ay, by) < top || Math.min(ay, by) > bottom) return false;
+    if (ax >= left && ax <= right && ay >= top && ay <= bottom) return true;
+    if (bx >= left && bx <= right && by >= top && by <= bottom) return true;
+    return segmentsIntersect(ax, ay, bx, by, left, top, right, top) ||
+      segmentsIntersect(ax, ay, bx, by, right, top, right, bottom) ||
+      segmentsIntersect(ax, ay, bx, by, right, bottom, left, bottom) ||
+      segmentsIntersect(ax, ay, bx, by, left, bottom, left, top);
+  }
   function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
   function vector(lat, lon) {
     const phi = lat * DEG;
@@ -279,6 +297,7 @@
       this.idleFrameTimer = 0;
       this.idleMotionStart = 0;
       this.idleMotionOffset = 0;
+      this.idleMotionLatOffset = 0;
       this.selectOnTap = this.options.selectOnTap !== false;
       this.root.dataset.atlasVariant = this.variant;
       this.route = "auto";
@@ -313,7 +332,9 @@
       this.zoom = this.options.initialZoom || 1.1;
       this.targetZoom = this.zoom;
       this.lastPointer = { x: 0, y: 0 };
+      this.dragSamples = [];
       this.velocityLon = 0;
+      this.velocityLat = 0;
       this.width = 0;
       this.height = 0;
       this.centerX = 0;
@@ -382,6 +403,7 @@
       if (this.requestedAutoExitCountry !== null) this.setAutoExitCountry(this.requestedAutoExitCountry);
       if (this.requestedAutoRouteKey !== null) this.setActiveAutoRoute(this.requestedAutoRouteKey);
       this.render(performance.now());
+      this.resetIdleMotion();
       this.root.dispatchEvent(new CustomEvent("deytt:atlas-ready", { detail: { atlas: this } }));
       return this;
     }
@@ -398,7 +420,9 @@
         this.suppressNextClick = false;
         this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
         this.dragging = true;
+        this.dragSamples = [];
         this.velocityLon = 0;
+        this.velocityLat = 0;
         this.lastPointer = { x: event.clientX, y: event.clientY };
         this.canvas.setPointerCapture(event.pointerId);
         this.root.classList.add("is-dragging");
@@ -430,10 +454,18 @@
           const dy = event.clientY - this.lastPointer.y;
           // Use the intended zoom level so drag speed stays consistent while a
           // wheel animation is still settling.
+          const now = performance.now();
           const dragScale = 1 / Math.max(1, this.targetZoom);
-          this.targetLon -= dx * 0.28 * dragScale;
-          this.targetLat = clamp(this.targetLat + dy * 0.2 * dragScale, -62, 72);
-          this.velocityLon = -dx * 0.018 * dragScale;
+          const dLon = -dx * 0.28 * dragScale;
+          const dLat = dy * 0.2 * dragScale;
+          this.centerLon += dLon;
+          this.targetLon = this.centerLon;
+          this.centerLat = clamp(this.centerLat + dLat, -62, 72);
+          this.targetLat = this.centerLat;
+          this.staticDirty = true;
+          this.dragSamples.push({ t: now, dLon, dLat });
+          const cutoff = now - 85;
+          while (this.dragSamples.length && this.dragSamples[0].t < cutoff) this.dragSamples.shift();
           this.lastPointer = { x: event.clientX, y: event.clientY };
         } else if (event.pointerType !== "touch") {
           this.updateHover(pointer);
@@ -464,7 +496,35 @@
         this.dragging = this.activePointers.size > 0;
         const remaining = this.activePointers.values().next().value;
         if (remaining) this.lastPointer = remaining;
-        else this.root.classList.remove("is-dragging");
+        else {
+          this.root.classList.remove("is-dragging");
+          const now = performance.now();
+          const cutoff = now - 85;
+          while (this.dragSamples.length && this.dragSamples[0].t < cutoff) this.dragSamples.shift();
+          const first = this.dragSamples[0];
+          const last = this.dragSamples[this.dragSamples.length - 1];
+          if (this.dragSamples.length >= 2 && (now - last.t) <= 60) {
+            const spanSec = (last.t - first.t) / 1000;
+            if (spanSec >= 0.012) {
+              const sumLon = this.dragSamples.reduce((s, p) => s + p.dLon, 0);
+              const sumLat = this.dragSamples.reduce((s, p) => s + p.dLat, 0);
+              this.velocityLon = clamp(sumLon / spanSec, -95, 95);
+              this.velocityLat = clamp(sumLat / spanSec, -45, 45);
+            } else {
+              this.velocityLon = 0;
+              this.velocityLat = 0;
+            }
+          } else {
+            this.velocityLon = 0;
+            this.velocityLat = 0;
+          }
+          this.dragSamples = [];
+          if (Math.hypot(this.velocityLon, this.velocityLat) < 0.25) {
+            this.velocityLon = 0;
+            this.velocityLat = 0;
+            this.resetIdleMotion();
+          }
+        }
         if (event.pointerType === "touch") this.setHovered(null);
         if (this.gesturePointers.size === 0) this.gestureStartedInsideGlobe = false;
         this.start();
@@ -880,12 +940,14 @@
         }));
       };
       // Zoom and native viewport changes only transform the same projected coastline.
+      const effectiveLon = this.centerLon + (this.idleMotionOffset || 0);
+      const effectiveLat = this.centerLat + (this.idleMotionLatOffset || 0);
       const cached = this.landPathCache;
-      if (cached && cached.lon === this.centerLon && cached.lat === this.centerLat && cached.polygons === this.landPolygons) {
+      if (cached && cached.lon === effectiveLon && cached.lat === effectiveLat && cached.polygons === this.landPolygons) {
         landPath.addPath(cached.path, new DOMMatrix().translate(cx, cy).scale(scale / cached.scale).translate(-cached.cx, -cached.cy));
       } else {
         traceLand();
-        this.landPathCache = { path: landPath, lon: this.centerLon, lat: this.centerLat, polygons: this.landPolygons, scale, cx, cy };
+        this.landPathCache = { path: landPath, lon: effectiveLon, lat: effectiveLat, polygons: this.landPolygons, scale, cx, cy };
       }
       context.save();
       const isLight = document.documentElement.dataset.theme === "light";
@@ -1040,7 +1102,8 @@
             const a = points[i - 1], b = points[i];
             if (a.z <= -.02 || b.z <= -.02) continue;
             this.routeHitSegments.push({ stream: stream.id, a, b });
-            this.routeSegments.push({ left: Math.min(a.x, b.x), top: Math.min(a.y, b.y),
+            this.routeSegments.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y,
+              left: Math.min(a.x, b.x), top: Math.min(a.y, b.y),
               right: Math.max(a.x, b.x), bottom: Math.max(a.y, b.y) });
           }
         });
@@ -1114,57 +1177,35 @@
       const from = vector(fromLocation.lat, fromLocation.lon), to = vector(toLocation.lat, toLocation.lon);
       const omega = Math.acos(clamp(dot(from, to), -1, 1));
       const bell = Math.sin(amount * Math.PI);
-
-      // Subtle 3D radial altitude for depth/occlusion without over-projecting
-      const peakAltitude = 0.025 + Math.min(0.04, omega * 0.06);
-      const lift = ground ? 1.002 : (1.012 + bell * peakAltitude);
-
-      const start = this.projectVector(from, 1);
-      const end = this.projectVector(to, 1);
-      const point = this.projectVector(slerp(from, to, amount), lift);
-      const dx = end.x - start.x, dy = end.y - start.y;
-      const length = Math.hypot(dx, dy) || 1;
+      const mid = normalize(slerp(from, to, amount));
 
       if (ground) {
-        return { x: point.x, y: point.y, z: point.z, lift, bell };
+        const point = this.projectVector(mid, 1.002);
+        return { x: point.x, y: point.y, z: point.z, lift: 1.002, bell };
       }
 
-      // Normal perpendicular to the route chord
-      let nx = -dy / length;
-      let ny = dx / length;
+      // Canonical 3D binormal keeps reverse (download) and forward streams on the
+      // exact same side regardless of endpoint order or camera orientation.
+      const canonicalForward = String(fromKey) <= String(toKey);
+      const rawCross = canonicalForward ? cross(from, to) : cross(to, from);
+      const crossLen = Math.hypot(rawCross.x, rawCross.y, rawCross.z);
+      const side = crossLen > 1e-5
+        ? { x: rawCross.x / crossLen, y: rawCross.y / crossLen, z: rawCross.z / crossLen }
+        : { x: 0, y: 1, z: 0 };
 
-      // Ensure normal points outward/upward over the curvature of the Earth into space
-      const midX = (start.x + end.x) / 2;
-      const midY = (start.y + end.y) / 2;
-      const vx = midX - this.centerX;
-      const vy = midY - this.centerY;
-      const dotNormal = nx * vx + ny * vy;
-      if (Math.abs(dotNormal) > 12) {
-        if (dotNormal < 0) { nx = -nx; ny = -ny; }
-      } else {
-        if (ny > 0) { nx = -nx; ny = -ny; }
-      }
-
-      // Responsive 3D Bridge Arch:
-      // - Spacing scales down dynamically when globe is smaller / zoomed out
-      // - Top line (lane = 1) has a balanced, moderate curve instead of extreme bending
-      // - Middle line (lane = 0) remains clearly arched upward
-      // - Bottom line (lane = -1) remains parallelly arched upward, never sagging
-      const globeScale = (this.radius * (this.zoom || 1)) || 160;
-      const zoomFactor = clamp(globeScale / 180, 0.65, 1.25);
-      const laneSpacing = Math.max(7.5, Math.min(13, 10.5 * zoomFactor));
-      const minBottomArch = Math.max(4, Math.min(7.5, length * 0.035 * zoomFactor));
-      const baseArch = minBottomArch + laneSpacing;
-      const laneArch = baseArch + (lane || 0) * laneSpacing;
-      const offset = bell * laneArch;
-
-      return {
-        x: point.x + nx * offset,
-        y: point.y + ny * offset,
-        z: point.z,
-        lift: lift,
-        bell: bell
+      const laneVal = lane || 0;
+      const shortBoost = clamp((0.20 - omega) / 0.16, 0, 1);
+      const peakAltitude = clamp(0.024 + omega * 0.13, 0.028, 0.135);
+      const lift = 1.012 + bell * peakAltitude;
+      const baseLateral = clamp(0.024 + omega * 0.020, 0.024, 0.038);
+      const lateral = bell * laneVal * (baseLateral + shortBoost * 0.038);
+      const p3d = {
+        x: mid.x * lift + side.x * lateral,
+        y: mid.y * lift + side.y * lateral,
+        z: mid.z * lift + side.z * lateral,
       };
+      const point = this.projectVector(p3d, 1);
+      return { x: point.x, y: point.y, z: point.z, lift, bell };
     }
 
     drawTrafficTrail(links, position, stream, fade = 1) {
@@ -1330,103 +1371,110 @@
       const compact = this.width < 520;
       const glass = Boolean(window.DeyttAtlasBridge) && !colors.matte;
       const labelScale = this.options.labelScale || 1;
-      const baseOffset = (compact ? COMPACT_LABEL_OFFSETS[key] : LABEL_OFFSETS[key]) || { x: -20, y: -38, align: "right" };
-      const offset = { x: baseOffset.x * labelScale, y: baseOffset.y * labelScale, align: baseOffset.align };
       const title = key === "user" ? (this.copy(location.city) || this.copy("ваша сеть")) : this.copy(location.city);
       const meta = key === "user" ? (location.country || this.copy("вход в сеть")) : location.code + " · " + this.copy(location.country);
-      const titleFontSize = Math.round((compact ? 9 : 10) * labelScale);
-      const metaFontSize = Math.round((compact ? 7 : 8) * labelScale);
-      const inset = Math.round((glass ? 8 : compact ? 10 : 12) * labelScale);
-      const height = Math.round((glass ? (compact ? 30 : 33) : (compact ? 35 : 39)) * labelScale);
+      const titleFontSize = Math.round((compact ? 8.5 : 9.5) * labelScale);
+      const metaFontSize = Math.round((compact ? 6.5 : 7.5) * labelScale);
+      const inset = Math.round((compact ? 7 : 8) * labelScale);
+      const height = Math.round((compact ? 25 : 28) * labelScale);
       const fontFamily = this.options.labelFontFamily || '"Segoe UI", sans-serif';
-      const titleFont = (glass ? "550 " : "700 ") + titleFontSize + "px " + fontFamily;
-      const metaFont = (glass ? "500 " : "600 ") + metaFontSize + "px " + fontFamily;
+      const titleFont = (glass ? "550 " : "600 ") + titleFontSize + "px " + fontFamily;
+      const metaFont = (glass ? "450 " : "500 ") + metaFontSize + "px " + fontFamily;
       context.save();
       context.font = titleFont;
       const titleWidth = context.measureText(title).width;
       context.font = metaFont;
       const width = Math.max(titleWidth, context.measureText(meta).width) + inset * 2;
       const preferredSide = this.connected && window.DeyttAtlasBridge ? (key === "user" ? 1 : -1) : 0;
-      // Prefer nearby labels; score all alternatives instead of falling back
-      // to (8,8), which detached crowded user labels from their actual pin.
-      const alternatives = key === "ru" ? [
-        offset,
-        { x: 18 * labelScale, y: -height / 2 - 32 * labelScale, align: "left" },
-        { x: -width / 2, y: -height - 28 * labelScale, align: "left" },
-        { x: -14 * labelScale, y: -height / 2 - 32 * labelScale, align: "right" },
-        { x: 18 * labelScale, y: height / 2 + 18 * labelScale, align: "left" },
-        { x: -width / 2, y: height + 24 * labelScale, align: "left" }
-      ] : [
-        offset,
-        { x: 14 * labelScale, y: -height / 2 - 12 * labelScale, align: "left" },
-        { x: -14 * labelScale, y: -height / 2 - 12 * labelScale, align: "right" },
-        { x: 14 * labelScale, y: height / 2 + 12 * labelScale, align: "left" },
-        { x: -14 * labelScale, y: height / 2 + 12 * labelScale, align: "right" },
-        { x: -width / 2, y: -height - 30 * labelScale, align: "left" },
-        { x: -width / 2, y: height + 30 * labelScale, align: "left" }
+      const gapX = Math.round(14 * labelScale);
+      const gapY = Math.round((height / 2 + 10 * labelScale));
+      const farY = Math.round((height + 16 * labelScale));
+      // Compact, balanced 8-direction compass slots around the node.
+      const alternatives = [
+        { x: gapX, y: -gapY, align: "left" },
+        { x: -gapX, y: -gapY, align: "right" },
+        { x: gapX, y: gapY, align: "left" },
+        { x: -gapX, y: gapY, align: "right" },
+        { x: -width / 2, y: -farY, align: "left" },
+        { x: -width / 2, y: farY, align: "left" },
+        { x: gapX + Math.round(10 * labelScale), y: 0, align: "left" },
+        { x: -(gapX + Math.round(10 * labelScale)), y: 0, align: "right" },
       ];
-      const previousPlacement = this.labelPlacements.get(key);
-      let placementIndex = -1;
-      let bestScore = Infinity;
-      for (let index = 0; index < alternatives.length; index += 1) {
+      const leaderCrossesRoute = (ax, ay, bx, by) => this.routeSegments.some(segment => {
+        if (segment.ax == null) return false;
+        const nearNode = (Math.hypot(segment.ax - ax, segment.ay - ay) < 10) ||
+          (Math.hypot(segment.bx - ax, segment.by - ay) < 10);
+        return !nearNode && segmentsIntersect(ax, ay, bx, by, segment.ax, segment.ay, segment.bx, segment.by);
+      });
+      const leaderCrossesLabel = (ax, ay, bx, by) => occupied.some(label =>
+        segmentIntersectsRect(ax, ay, bx, by, label.left - 2, label.top - 2, label.left + label.width + 2, label.top + label.height + 2));
+      const evalSlot = (index) => {
         const candidate = alternatives[index];
-        const candidateLeft = clamp(point.x + candidate.x - (candidate.align === "right" ? width : 0), 8, Math.max(8, this.width - width - 8));
-        const candidateTop = clamp(point.y + candidate.y - height / 2, 8, this.height - height - 8);
+        const rawLeft = point.x + candidate.x - (candidate.align === "right" ? width : 0);
+        const rawTop = point.y + candidate.y - height / 2;
+        const candidateLeft = clamp(rawLeft, 8, Math.max(8, this.width - width - 8));
+        const candidateTop = clamp(rawTop, 8, this.height - height - 8);
+        const clamped = Math.abs(candidateLeft - rawLeft) > 2 || Math.abs(candidateTop - rawTop) > 2;
         const overlapsLabel = occupied.some(label =>
-          candidateLeft < label.left + label.width + 5 && candidateLeft + width + 5 > label.left &&
-          candidateTop < label.top + label.height + 5 && candidateTop + height + 5 > label.top);
+          candidateLeft < label.left + label.width + 4 && candidateLeft + width + 4 > label.left &&
+          candidateTop < label.top + label.height + 4 && candidateTop + height + 4 > label.top);
         const coversPin = Object.values(this.projectedNodes).some(p => p.z > .03 &&
-          p.x > candidateLeft - 5 && p.x < candidateLeft + width + 5 &&
-          p.y > candidateTop - 5 && p.y < candidateTop + height + 5);
+          p.x > candidateLeft - 4 && p.x < candidateLeft + width + 4 &&
+          p.y > candidateTop - 4 && p.y < candidateTop + height + 4);
         const routeCrossings = this.routeSegments.reduce((count, segment) => count + Number(
-          segment.left < candidateLeft + width + 4 && segment.right > candidateLeft - 4 &&
-          segment.top < candidateTop + height + 4 && segment.bottom > candidateTop - 4), 0);
-        const dx = point.x - clamp(point.x, candidateLeft, candidateLeft + width);
-        const dy = point.y - clamp(point.y, candidateTop, candidateTop + height);
-        const oppositeSide = preferredSide > 0 ? candidateLeft < point.x + 5 :
-          preferredSide < 0 && candidateLeft + width > point.x - 5;
-        const score = (coversPin ? 1e9 : 0) + (overlapsLabel ? 1e8 : 0) + routeCrossings * 1e5 +
-          (oppositeSide ? CONNECTED_LABEL_SIDE_PENALTY : 0) +
-          dx * dx + dy * dy + (candidate.y > 0 ? 900 : 0) - (previousPlacement === index ? 30 : 0);
-        if (score < bestScore) { bestScore = score; placementIndex = index; }
+          segment.left < candidateLeft + width + 3 && segment.right > candidateLeft - 3 &&
+          segment.top < candidateTop + height + 3 && segment.bottom > candidateTop - 3), 0);
+        const endX = clamp(point.x, candidateLeft + 4, candidateLeft + width - 4);
+        const endY = clamp(point.y, candidateTop + 4, candidateTop + height - 4);
+        const leaderCrossings = Number(leaderCrossesRoute(point.x, point.y, endX, endY)) +
+          Number(leaderCrossesLabel(point.x, point.y, endX, endY));
+        const dx = point.x - endX;
+        const dy = point.y - endY;
+        const oppositeSide = preferredSide > 0 ? candidateLeft < point.x + 4 :
+          preferredSide < 0 && candidateLeft + width > point.x - 4;
+        const clean = !coversPin && !overlapsLabel && routeCrossings === 0 && leaderCrossings === 0 && !clamped;
+        const score = (coversPin ? 1e9 : 0) + (overlapsLabel ? 1e8 : 0) + leaderCrossings * 5e5 + routeCrossings * 1e5 +
+          (oppositeSide ? CONNECTED_LABEL_SIDE_PENALTY : 0) + (clamped ? 2000 : 0) +
+          dx * dx + dy * dy + (candidate.y > 0 ? 450 : 0);
+        return { index, left: candidateLeft, top: candidateTop, endX, endY, coversPin, overlapsLabel, leaderCrosses: leaderCrossings > 0, clean, score };
+      };
+      const previousPlacement = this.labelPlacements.get(key);
+      const rotating = this.dragging || Math.hypot(this.velocityLon || 0, this.velocityLat || 0) > 0.25;
+      let chosen = null;
+      if (previousPlacement != null && previousPlacement >= 0 && previousPlacement < alternatives.length) {
+        const prev = evalSlot(previousPlacement);
+        if (!prev.coversPin && !prev.overlapsLabel && (rotating || !prev.leaderCrosses)) chosen = prev;
       }
-      if (placementIndex < 0) { context.restore(); return; }
-      this.labelPlacements.set(key, placementIndex);
-      const placement = alternatives[placementIndex];
-      const left = clamp(point.x + placement.x - (placement.align === "right" ? width : 0), 8, Math.max(8, this.width - width - 8));
-      const top = clamp(point.y + placement.y - height / 2, 8, this.height - height - 8);
-      const labelOverlap = occupied.some(label => left < label.left + label.width + 5 && left + width + 5 > label.left &&
-        top < label.top + label.height + 5 && top + height + 5 > label.top);
-      const pinOverlap = Object.values(this.projectedNodes).some(p => p.z > .03 &&
-        p.x > left - 5 && p.x < left + width + 5 && p.y > top - 5 && p.y < top + height + 5);
-      const routeOverlap = this.routeSegments.some(segment =>
-        segment.left < left + width + 4 && segment.right > left - 4 &&
-        segment.top < top + height + 4 && segment.bottom > top - 4);
-      // Keep pins visible when a dense route leaves no collision-free label slot.
-      if (labelOverlap || pinOverlap || routeOverlap) {
-        context.restore();
-        return;
+      if (!chosen) {
+        let bestScore = Infinity;
+        for (let index = 0; index < alternatives.length; index += 1) {
+          const ev = evalSlot(index);
+          if (ev.score < bestScore) { bestScore = ev.score; chosen = ev; }
+        }
       }
-      const endX = clamp(point.x, left + 5, left + width - 5);
-      const endY = clamp(point.y, top + 5, top + height - 5);
+      if (!chosen || chosen.coversPin || chosen.overlapsLabel) { context.restore(); return; }
+      this.labelPlacements.set(key, chosen.index);
+      const left = chosen.left;
+      const top = chosen.top;
+      const endX = chosen.endX;
+      const endY = chosen.endY;
       context.beginPath();
       context.moveTo(point.x, point.y);
       context.lineTo(endX, endY);
       context.strokeStyle = key === "user" ? colors.node : active ? colors.borderHot : colors.border;
-      context.lineWidth = glass ? .65 : 1;
-      context.globalAlpha = glass ? .3 : active ? .75 : .35;
+      context.lineWidth = 0.75;
+      context.globalAlpha = active ? .55 : .3;
       context.stroke();
 
       occupied.push({ left: left, top: top, width: width, height: height });
       context.beginPath();
-      context.roundRect(left, top, width, height, Math.round((glass ? 8 : compact ? 10 : 12) * labelScale));
+      context.roundRect(left, top, width, height, Math.round(7 * labelScale));
       const accent = COUNTRY_ACCENTS[key] || colors.routeHot || "#7AC6FF";
       if (glass && this.staticCanvas && this.staticCanvas.width) {
         const sourceX = this.staticCanvas.width / this.width;
         const sourceY = this.staticCanvas.height / this.height;
         context.save();
         context.clip();
-        // The geography is cached separately, so this lens never samples labels or itself.
         context.globalAlpha = 1;
         context.drawImage(this.staticCanvas, (left + width * .045) * sourceX, (top + height * .045) * sourceY,
           width * .91 * sourceX, height * .91 * sourceY, left, top, width, height);
@@ -1444,13 +1492,13 @@
         context.strokeStyle = rim;
         context.globalAlpha = 1;
       } else {
-        context.fillStyle = colors.labelBg;
-        context.globalAlpha = colors.matte ? 1 : active ? .96 : .68;
+        context.fillStyle = "rgba(18, 18, 22, 0.84)";
+        context.globalAlpha = 1;
         context.fill();
-        context.strokeStyle = this.hovered === key ? (colors.borderHot || "#38BDF8") : active ? colors.borderHot : (colors.labelBorder || colors.border);
-        context.globalAlpha = colors.matte ? .9 : active ? .65 : .35;
+        context.strokeStyle = this.hovered === key ? (colors.borderHot || "#38BDF8") : active ? accent : "rgba(255,255,255,0.16)";
+        context.globalAlpha = this.hovered === key ? .9 : active ? .55 : .8;
       }
-      context.lineWidth = glass ? .7 : 1;
+      context.lineWidth = 0.75;
       context.stroke();
 
       context.textBaseline = "middle";
@@ -1458,10 +1506,10 @@
       context.fillStyle = glass ? "#F0F6FF" : (active || colors.matte) ? colors.label : colors.labelMuted;
       context.globalAlpha = 1;
       context.font = titleFont;
-      context.fillText(title.toLowerCase(), left + inset, top + Math.round((glass ? (compact ? 9 : 10) : (compact ? 11 : 12)) * labelScale));
+      context.fillText(title.toLowerCase(), left + inset, top + Math.round((compact ? 8.5 : 9.5) * labelScale));
       context.fillStyle = glass ? "#B9C9DC" : colors.labelMuted;
       context.font = metaFont;
-      context.fillText(meta.toLowerCase(), left + inset, top + Math.round((glass ? (compact ? 21 : 23) : (compact ? 25 : 28)) * labelScale));
+      context.fillText(meta.toLowerCase(), left + inset, top + Math.round((compact ? 18 : 20) * labelScale));
       context.restore();
     }
 
@@ -1547,30 +1595,63 @@
       this.frame = 0;
       if (!this.visible || document.hidden || !this.width) return;
       if (window.DeyttAtlasBridge && !this.viewportAnchor) return;
-      const idleActive = this.idleMotionStart > 0 && this.variant === "home" && !this.reducedMotion.matches;
-      const idleCycle = idleActive ? ((time - this.idleMotionStart) / 8000) * TAU : 0;
-      const nextIdleOffset = idleActive ? Math.sin(idleCycle) * 5.8 : 0;
-      const nextIdleLatOffset = idleActive ? Math.cos(idleCycle) * 2.2 : 0;
+      const allowShowcase = (this.variant === "home" || this.variant === "showcase") &&
+        !this.isBackdropStage && !this.reducedMotion.matches && !this.dragging;
+      const inertiaActive = !this.dragging && Math.hypot(this.velocityLon || 0, this.velocityLat || 0) > 0.25;
+      const idleActive = this.idleMotionStart > 0 && allowShowcase && !inertiaActive;
+      const elapsed = this.lastFrame ? time - this.lastFrame : 16;
+      const delta = Math.min(48, elapsed);
+      const dtSec = clamp(delta / 1000, 0.001, 0.05);
+      this.lastFrameDelta = delta;
+      this.lastFrame = time;
+      const hasActiveRoute = this.connected || this.connectionAnimationActive(time) || this.routeLinks().length > 0;
+      let nextIdleOffset = 0;
+      let nextIdleLatOffset = 0;
+      if (idleActive) {
+        const ramp = Math.min(1, Math.max(0, (time - this.idleMotionStart) / 1400));
+        const easeIn = ramp * ramp * (3 - 2 * ramp);
+        if (hasActiveRoute) {
+          const idleCycle = ((time - this.idleMotionStart) / 18000) * TAU;
+          nextIdleOffset = Math.sin(idleCycle) * 5.2 * easeIn;
+          nextIdleLatOffset = Math.sin(idleCycle * 0.5) * 1.8 * easeIn;
+        } else {
+          this.centerLon += 2.4 * easeIn * dtSec;
+          this.targetLon = this.centerLon;
+          this.staticDirty = true;
+        }
+      }
       if (Math.abs(nextIdleOffset - this.idleMotionOffset) > .001 || Math.abs(nextIdleLatOffset - (this.idleMotionLatOffset || 0)) > .001) this.staticDirty = true;
       this.idleMotionOffset = nextIdleOffset;
       this.idleMotionLatOffset = nextIdleLatOffset;
-      const cameraMoving = idleActive || this.dragging || Math.abs(this.targetZoom - this.zoom) > .006 || Math.abs(this.targetLon - this.centerLon) > .06 || Math.abs(this.targetLat - this.centerLat) > .06;
+      const cameraMoving = idleActive || inertiaActive || this.dragging || Math.abs(this.targetZoom - this.zoom) > .006 || Math.abs(this.targetLon - this.centerLon) > .06 || Math.abs(this.targetLat - this.centerLat) > .06;
       this.cameraMoving = cameraMoving;
       // Static geography and route overlays stay cached; only packets change each frame.
-      const elapsed = this.lastFrame ? time - this.lastFrame : 16;
-      const delta = Math.min(48, elapsed);
-      this.lastFrame = time;
       const previousLon = this.centerLon;
       const previousLat = this.centerLat;
       const previousZoom = this.zoom;
-      if (!this.dragging) {
-        this.targetLon += this.velocityLon;
-        this.velocityLon *= .86;
-        if (Math.abs(this.velocityLon) < .004) this.velocityLon = 0;
+      if (inertiaActive) {
+        this.centerLon += this.velocityLon * dtSec;
+        const nextLat = this.centerLat + this.velocityLat * dtSec;
+        if (nextLat <= -62 || nextLat >= 72) {
+          this.centerLat = clamp(nextLat, -62, 72);
+          this.velocityLat = 0;
+        } else {
+          this.centerLat = nextLat;
+        }
+        this.targetLon = this.centerLon;
+        this.targetLat = this.centerLat;
+        this.staticDirty = true;
+        const decay = Math.exp(-dtSec * 1.45);
+        this.velocityLon *= decay;
+        this.velocityLat *= decay;
+        if (Math.hypot(this.velocityLon, this.velocityLat) < 0.25) {
+          this.velocityLon = 0;
+          this.velocityLat = 0;
+          this.resetIdleMotion();
+        }
       }
-      // Pointer events already arrive as the user's input stream. Interpolating
-      // targetLon a second time made the globe visibly trail and then catch up.
-      const panBlend = this.reducedMotion.matches || this.dragging ? 1 : 1 - Math.exp(-Math.max(1, delta) / PAN_EASE_MS);
+      // Integrate drag and inertia directly; ease only discrete programmatic pans.
+      const panBlend = this.reducedMotion.matches || this.dragging || inertiaActive ? 1 : 1 - Math.exp(-Math.max(1, delta) / PAN_EASE_MS);
       this.centerLon = mix(this.centerLon, this.targetLon, panBlend);
       this.centerLat = mix(this.centerLat, this.targetLat, panBlend);
       const zoomBlend = this.reducedMotion.matches ? 1 : 1 - Math.exp(-Math.max(1, delta) / ZOOM_EASE_MS);
@@ -1586,8 +1667,8 @@
       } else if (Math.abs(this.zoom - previousZoom) > .0001 && (!this.staticCamera || Math.abs(this.zoom - this.staticCamera.zoom) > 0.25)) {
         this.staticDirty = true;
       }
-      const cameraSettled = !idleActive && !this.dragging && Math.abs(this.targetLon - this.centerLon) <= .01 &&
-        Math.abs(this.targetLat - this.centerLat) <= .01 && Math.abs(this.targetZoom - this.zoom) <= .002 && Math.abs(this.velocityLon) <= .001;
+      const cameraSettled = !idleActive && !this.dragging && !inertiaActive && Math.abs(this.targetLon - this.centerLon) <= .01 &&
+        Math.abs(this.targetLat - this.centerLat) <= .01 && Math.abs(this.targetZoom - this.zoom) <= .002;
       this.currentBasis = this.basis();
       this.context.clearRect(0, 0, this.width, this.height);
       const colors = this.colors();
@@ -1609,16 +1690,10 @@
         this.context.drawImage(this.foregroundOverlayCanvas, 0, 0, this.width, this.height);
       }
       this.renderCount += 1;
-      const cameraNeedsFrames = Math.abs(this.targetLon - this.centerLon) > .01 || Math.abs(this.targetLat - this.centerLat) > .01 || Math.abs(this.targetZoom - this.zoom) > .002 || Math.abs(this.velocityLon) > .001;
+      const cameraNeedsFrames = inertiaActive || Math.abs(this.targetLon - this.centerLon) > .01 || Math.abs(this.targetLat - this.centerLat) > .01 || Math.abs(this.targetZoom - this.zoom) > .002;
       const connectionAnim = this.connectionAnimationActive(time);
-      if (cameraNeedsFrames || ((connectionAnim || this.trafficActive) &&
+      if (cameraNeedsFrames || idleActive || ((connectionAnim || this.trafficActive) &&
           !this.reducedMotion.matches && !window.deyttMapReducedMotion)) this.start();
-      else if (idleActive && !this.idleFrameTimer) {
-        this.idleFrameTimer = window.setTimeout(() => {
-          this.idleFrameTimer = 0;
-          this.start();
-        }, 40);
-      }
     }
 
     resetIdleMotion() {
@@ -1639,13 +1714,14 @@
         this.staticDirty = true;
       }
       this.idleMotionStart = 0;
-      if (this.variant !== "home" || this.reducedMotion.matches || !this.visible || document.hidden) return;
+      const allowShowcase = this.variant === "home" || this.variant === "showcase";
+      if (!allowShowcase || this.isBackdropStage || this.reducedMotion.matches || !this.visible || document.hidden) return;
       this.idleMotionTimer = window.setTimeout(() => {
         this.idleMotionTimer = 0;
-        if (this.variant !== "home" || this.reducedMotion.matches || !this.visible || document.hidden) return;
+        if (!allowShowcase || this.isBackdropStage || this.dragging || this.reducedMotion.matches || !this.visible || document.hidden) return;
         this.idleMotionStart = performance.now();
         this.start();
-      }, 30000);
+      }, 2500);
     }
 
     start() {
@@ -1924,6 +2000,63 @@
 
       context.save();
 
+      const drawPreviewArc = (fromKey, toKey, strokeColor, alpha) => {
+        const points = [];
+        for (let i = 0; i <= 80; i++) points.push(this.projectLanePoint(fromKey, toKey, i / 80, 0));
+        context.beginPath();
+        points.forEach((p, i) => {
+          if (p.z <= -.02) return;
+          if (!i || points[i - 1].z <= -.02) context.moveTo(p.x, p.y);
+          else context.lineTo(p.x, p.y);
+        });
+        context.strokeStyle = strokeColor;
+        context.globalAlpha = alpha;
+        context.lineWidth = 1.25;
+        context.stroke();
+        for (let i = 1; i < points.length; i++) {
+          const a = points[i - 1], b = points[i];
+          if (a.z <= -.02 || b.z <= -.02) continue;
+          this.routeSegments.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y,
+            left: Math.min(a.x, b.x), top: Math.min(a.y, b.y),
+            right: Math.max(a.x, b.x), bottom: Math.max(a.y, b.y) });
+        }
+      };
+
+      const drawHopPulses = (links, color, pulseDuration) => {
+        if (!links.length || reduce) return;
+        for (let packet = 0; packet < 2; packet++) {
+          const position = ((elapsed / (pulseDuration * links.length) + packet * 0.5) % 1) * links.length;
+          // Trail strictly along the exact same traffic arc curve.
+          for (let step = 8; step >= 1; step--) {
+            const sample = position - 0.14 * step / 8;
+            if (sample < 0) continue;
+            const sIdx = Math.min(links.length - 1, Math.floor(sample));
+            const [sFrom, sTo] = links[sIdx];
+            const sPt = this.projectLanePoint(sFrom, sTo, sample - sIdx, 0);
+            if (sPt.z <= -0.02) continue;
+            const intensity = 1 - step / 9;
+            context.beginPath();
+            context.arc(sPt.x, sPt.y, 1.1 + intensity * 1.1, 0, TAU);
+            context.fillStyle = color;
+            context.globalAlpha = intensity * 0.45;
+            context.fill();
+          }
+          const linkIndex = Math.min(links.length - 1, Math.floor(position));
+          const [fromKey, toKey] = links[linkIndex];
+          const pt = this.projectLanePoint(fromKey, toKey, position - linkIndex, 0);
+          if (pt.z > -0.02) {
+            context.beginPath();
+            context.arc(pt.x, pt.y, 2.6, 0, TAU);
+            context.fillStyle = "#FFFFFF";
+            context.globalAlpha = 0.95;
+            context.shadowColor = color;
+            context.shadowBlur = 4;
+            context.fill();
+            context.shadowBlur = 0;
+          }
+        }
+      };
+
       if (isAuto) {
         const candidateKeys = confirmedKey ? [confirmedKey] : LOCATION_ORDER.filter(key => key !== "moscow" && this.availableLocationKeys.has(key));
         candidateKeys.forEach((key, index) => {
@@ -1933,6 +2066,9 @@
           const progress = reduce ? .35 : ((elapsed / 1050 + phaseOffset) % 1);
           const opacity = reduce ? .48 : Math.sin(Math.PI * progress) * .48;
           const accent = confirmedKey ? "#7CEAC0" : COUNTRY_ACCENTS[key];
+          if (userLoc) {
+            drawPreviewArc("user", key, accent, confirmedKey ? 0.34 : 0.16);
+          }
           context.beginPath();
           context.arc(point.x, point.y, 6 + progress * 10, 0, TAU);
           context.globalAlpha = opacity;
@@ -1944,18 +2080,17 @@
             const samplePosition = this.projectLanePoint("user", key, progress, 0);
             if (samplePosition.z > -.02) {
               context.beginPath();
-              context.arc(samplePosition.x, samplePosition.y, confirmedKey ? 2.5 : 1.8, 0, TAU);
+              context.arc(samplePosition.x, samplePosition.y, confirmedKey ? 2.5 : 1.9, 0, TAU);
               context.fillStyle = accent;
+              context.globalAlpha = 0.95;
               context.fill();
             }
           }
         });
       } else {
-        // ============================================
-        // MINIMALIST DIRECT ROUTE CONNECTION
-        // ============================================
         const targetKey = confirmedKey || this.activeRouteNodeKeys()[0] || this.route;
         const targetLoc = LOCATIONS[targetKey];
+        const accent = phase === "CHECKING" ? "#00F5A0" : "#00D4FF";
 
         // Soft, calm breathing glow at the target node
         if (targetLoc) {
@@ -1964,28 +2099,18 @@
             const breathe = reduce ? .4 : .5 + .5 * Math.sin(elapsed * .004);
             context.beginPath();
             context.arc(pt.x, pt.y, 5 + breathe * 5, 0, TAU);
-            context.strokeStyle = phase === "CHECKING"
-              ? "rgba(0, 245, 180, " + (0.3 + breathe * 0.35).toFixed(2) + ")"
-              : "rgba(0, 212, 255, " + (0.3 + breathe * 0.35).toFixed(2) + ")";
+            context.strokeStyle = accent;
+            context.globalAlpha = 0.3 + breathe * 0.35;
             context.lineWidth = 1.3;
             context.stroke();
           }
         }
 
-        // Single neat light pulse traveling along the route
-        if (userLoc && targetLoc && !reduce) {
-          const pulseDuration = phase === "CHECKING" ? 750 : 850;
-          const t = (elapsed % pulseDuration) / pulseDuration;
-          const pt = this.projectLanePoint("user", targetKey, t, 0);
-          if (pt.z > -0.02) {
-            context.beginPath();
-            context.arc(pt.x, pt.y, 2.3, 0, TAU);
-            context.fillStyle = phase === "CHECKING" ? "#00F5A0" : "#00D4FF";
-            context.shadowColor = phase === "CHECKING" ? "#00F5A0" : "#00D4FF";
-            context.shadowBlur = 3.5;
-            context.fill();
-          }
-        }
+        // Strict hop-by-hop pulses riding directly along the route's traffic arc lines
+        const chainLinks = this.routeLinks();
+        const links = chainLinks.length ? chainLinks : (userLoc && targetLoc ? [["user", targetKey]] : []);
+        links.forEach(([fromKey, toKey]) => drawPreviewArc(fromKey, toKey, accent, 0.32));
+        drawHopPulses(links, accent, phase === "CHECKING" ? 750 : 900);
       }
 
       context.restore();

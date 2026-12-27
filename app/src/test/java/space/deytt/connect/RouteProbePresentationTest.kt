@@ -11,6 +11,22 @@ import org.junit.Test
 
 class RouteProbePresentationTest {
     @Test
+    fun aLongWaitIsNotPresentedAsAHealthyPing() {
+        assertEquals(DeyttUi.MINT, HomeMetricPresentation.latencyColor(120))
+        assertEquals(DeyttUi.AMBER, HomeMetricPresentation.latencyColor(500))
+        assertEquals(DeyttUi.CORAL, HomeMetricPresentation.latencyColor(1580))
+    }
+
+    @Test
+    fun confirmsAnIsolatedSlowPairOnlyOnceAfterTheTransferSettles() {
+        assertFalse(HomeMetricPresentation.shouldConfirmSlowPair(1580L, 137_500L, 1_000L, false))
+        assertTrue(HomeMetricPresentation.shouldConfirmSlowPair(1580L, 137_500L, 5_000L, false))
+        assertFalse(HomeMetricPresentation.shouldConfirmSlowPair(1580L, 137_500L, 60_000L, true))
+        assertFalse(HomeMetricPresentation.shouldConfirmSlowPair(120L, 7_287_500L, 60_000L, false))
+        assertFalse(HomeMetricPresentation.shouldConfirmSlowPair(1580L, null, 60_000L, false))
+    }
+
+    @Test
     fun retriesStartupTransportFailuresButRespectsAuthenticationAndRateLimits() {
         assertTrue(RouteProbePresentation.shouldRetryHomeDownload(SocketException("reset")))
         assertTrue(RouteProbePresentation.shouldRetryHomeDownload(IOException("HTTP 503")))
@@ -19,8 +35,8 @@ class RouteProbePresentationTest {
     }
 
     @Test
-    fun droppedSpeedResultRetriesWithoutWaitingAMinute() {
-        assertEquals(5_000L, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = false))
+    fun missingFirstLatencyOrSpeedRetriesWithoutWaitingAMinute() {
+        assertEquals(5_000L, HomeMetricPresentation.retryDelayMillis(1))
     }
 
     @Test
@@ -34,8 +50,11 @@ class RouteProbePresentationTest {
     }
 
     @Test
-    fun successfulSpeedSamplesLimitAutomaticDownloadTraffic() {
-        assertEquals(60_000L, HomeMetricPresentation.speedRefreshDelayMillis(hasSample = true))
+    fun repeatedFailuresBackOffAndSuccessfulSamplesStopAutomaticTraffic() {
+        assertEquals(15_000L, HomeMetricPresentation.retryDelayMillis(2))
+        assertEquals(60_000L, HomeMetricPresentation.retryDelayMillis(3))
+        assertEquals(60_000L, HomeMetricPresentation.retryDelayMillis(100))
+        assertFalse(HomeMetricPresentation.shouldRefresh(true, false, false, 1, 120_000, 5_000))
     }
 
     @Test

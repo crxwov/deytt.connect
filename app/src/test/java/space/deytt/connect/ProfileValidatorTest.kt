@@ -91,9 +91,16 @@ class ProfileValidatorTest {
     }
 
     @Test
-    fun doesNotRejectNewEngineNetworkTypeJustBecauseNotInKnownProtocolList() {
-        SubscriptionClient.validateDownloadedProfile(validProfile().apply {
+    fun rejectsUnknownProtocolsBeforeTheyReachTheEngine() {
+        assertPayloadRejected(validProfile().apply {
             getJSONArray("outbounds").getJSONObject(1).put("type", "future-network-protocol")
+        })
+    }
+
+    @Test
+    fun acceptsSupportedShadowsocksNetworkType() {
+        SubscriptionClient.validateDownloadedProfile(validProfile().apply {
+            getJSONArray("outbounds").getJSONObject(1).put("type", "shadowsocks")
         }.toString())
     }
 

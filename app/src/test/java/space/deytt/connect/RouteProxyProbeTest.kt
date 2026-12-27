@@ -31,6 +31,40 @@ class RouteProxyProbeTest {
     """.trimIndent()
 
     @Test
+    fun finalDiagnosticConfigKeepsOnlyPrivateListenersAndNeverCreatesATun() {
+        val sessions = mapOf("route:DE:VLESS" to RouteProbeSession(43100, "probe", "local-test"))
+        val raw = JSONObject(profile).apply {
+            getJSONArray("inbounds").put(JSONObject().put("type", "mixed").put("listen", "untrusted"))
+        }.toString()
+        val runtime = RuntimeProfile.forProbes(raw, "/private/cache.db", sessions)
+        val inbounds = JSONObject(runtime).getJSONArray("inbounds")
+        assertEquals(1, inbounds.length())
+        val listener = inbounds.getJSONObject(0)
+        assertEquals("mixed", listener.getString("type"))
+        assertTrue(java.net.InetAddress.getByName(listener.getString("listen")).isLoopbackAddress)
+        assertEquals(43100, listener.getInt("listen_port"))
+        assertEquals("probe", listener.getJSONArray("users").getJSONObject(0).getString("username"))
+    }
+
+    @Test
+    fun finalTunnelConfigKeepsGeneratedHealthListenerAndStripsSubscriptionListeners() {
+        val raw = JSONObject(profile).apply {
+            getJSONArray("inbounds").put(JSONObject().put("type", "mixed").put("tag", "deytt-health-43100"))
+            getJSONObject("route").put("final", "route:DE:VLESS")
+        }.toString()
+        val health = RouteProbeSession(43100, "health", "local-test")
+        val runtime = RuntimeProfile.forTunnel(raw, "/private/cache.db", health)
+        val root = JSONObject(runtime)
+        val inbounds = root.getJSONArray("inbounds")
+        assertEquals(2, inbounds.length())
+        assertEquals("tun", inbounds.getJSONObject(0).getString("type"))
+        val listener = inbounds.getJSONObject(1)
+        assertEquals("health", listener.getJSONArray("users").getJSONObject(0).getString("username"))
+        assertEquals(listener.getString("tag"), root.getJSONObject("route")
+            .getJSONArray("rules").getJSONObject(0).getJSONArray("inbound").getString(0))
+    }
+
+    @Test
     fun createsLoopbackOnlyProxyAndRemovesTunBeforeProbe() {
         val result = JSONObject(
             RouteProxyProbe.configuration(profile, "route:DE:VLESS", 43871, "probe-user", "ephemeral-password"),
@@ -69,16 +103,20 @@ class RouteProxyProbeTest {
     }
 
     @Test
-    fun boundsDownloadAfterConnectionSetup() {
-        assertEquals(3_000, RouteProxyProbe.QUICK_DOWNLOAD_MILLIS)
-        assertEquals(4_000, RouteProxyProbe.HOME_DOWNLOAD_MILLIS)
-        assertEquals(8_000L, RouteProxyProbe.systemDownloadTaskTimeoutMillis(RouteProxyProbe.QUICK_DOWNLOAD_MILLIS))
+    fun aSlowPrimaryStillLeavesSetupAndSamplingTimeForTheFallback() {
+        assertEquals(1_500, RouteProxyProbe.QUICK_DOWNLOAD_MILLIS)
+        assertEquals(2_200, RouteProxyProbe.HOME_DOWNLOAD_MILLIS)
+        for (sample in listOf(RouteProxyProbe.QUICK_DOWNLOAD_MILLIS, RouteProxyProbe.HOME_DOWNLOAD_MILLIS)) {
+            val afterPrimaryTimeout = RouteProxyProbe.systemDownloadTaskTimeoutMillis(sample) - 2_500L
+            assertEquals(2_500L + sample + 1_000L, afterPrimaryTimeout)
+        }
     }
 
     @Test
     fun prefersLowOverheadIpLatencyEndpointWithWarmupSample() {
         assertEquals("1.1.1.1", RouteProxyProbe.LATENCY_ENDPOINTS.first().host)
-        assertEquals(3, RouteProxyProbe.LATENCY_SAMPLE_COUNT)
+        assertEquals(2, RouteProxyProbe.LATENCY_SAMPLE_COUNT)
+        assertTrue(RouteProxyProbe.LATENCY_ENDPOINTS.any { it.host == "deytt.space" && it.path == "/generate_204" })
     }
 
     @Test

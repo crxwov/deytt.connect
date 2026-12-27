@@ -31,6 +31,13 @@ internal class AndroidNetworkBridge(
     companion object {
         private const val TAG = "deytt-network"
         private const val RCODE_NXDOMAIN = 3
+        val networkOrder = compareBy<RankedNetwork<*>>(
+            { it.notSuspended },
+            { it.isSystemDefault },
+            { it.validated },
+            { it.transportRank },
+            { it.isCurrent },
+        )
     }
 
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -218,19 +225,11 @@ internal class AndroidNetworkBridge(
                 else -> 0
             }
             RankedNetwork(network, validated, notSuspended, transportRank, network == systemDefault, network == current)
-        }.maxWithOrNull(
-            compareBy<RankedNetwork>(
-                { it.validated },
-                { it.notSuspended },
-                { it.transportRank },
-                { it.isSystemDefault },
-                { it.isCurrent },
-            ),
-        )?.network
+        }.maxWithOrNull(networkOrder)?.network
     }
 
-    private data class RankedNetwork(
-        val network: Network,
+    internal data class RankedNetwork<T>(
+        val network: T,
         val validated: Boolean,
         val notSuspended: Boolean,
         val transportRank: Int,

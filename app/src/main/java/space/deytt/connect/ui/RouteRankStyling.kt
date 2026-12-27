@@ -30,6 +30,7 @@ internal data class CountryProbeState(
     val pingTraces: MutableMap<String, MutableList<Long>> = mutableMapOf(),
     val errors: MutableMap<String, String> = mutableMapOf(),
     val routeConfigurationKeys: MutableMap<String, String> = mutableMapOf(),
+    var pingCheckEnabled: Boolean = true,
     var speedCheckEnabled: Boolean = false,
     var selectionAtStart: String? = null,
     var cancelled: Boolean = false,
@@ -40,14 +41,30 @@ internal class RouteRankStyling(
     private val host: MainActivity,
     private val copy: (String, String) -> String,
 ) {
-    fun sampleLabel(sample: RouteProbeSample, isBest: Boolean = false, isWorst: Boolean = false): String =
-        copy("Отклик: ", "Response: ") + (sample.latencyMillis?.let(::formatLatency) ?: "—") +
-            " · " + copy("Скорость: ", "Speed: ") + (sample.downloadBytesPerSecond?.takeIf { it > 0L }?.let(::formatSpeed) ?: "—") +
-            when {
-                isBest -> copy(" · лучший выбор", " · best choice")
-                isWorst -> copy(" · худший отклик", " · slowest response")
-                else -> ""
-            }
+    fun sampleLabel(
+        sample: RouteProbeSample,
+        isBest: Boolean = false,
+        isWorst: Boolean = false,
+        showPing: Boolean = true,
+        showSpeed: Boolean = true,
+    ): String {
+        val parts = mutableListOf<String>()
+        if (showPing) {
+            parts += copy("Отклик: ", "Response: ") + (sample.latencyMillis?.let(::formatLatency) ?: "—")
+        }
+        if (showSpeed) {
+            parts += copy("Скорость: ", "Speed: ") + (sample.downloadBytesPerSecond?.takeIf { it > 0L }?.let(::formatSpeed) ?: "—")
+        }
+        if (parts.isEmpty()) {
+            parts += copy("Отклик: ", "Response: ") + (sample.latencyMillis?.let(::formatLatency) ?: "—")
+        }
+        return parts.joinToString(" · ") + when {
+            isBest -> copy(" · лучший выбор", " · best choice")
+            isWorst && showPing -> copy(" · худший отклик", " · slowest response")
+            isWorst -> copy(" · медленнее", " · slower")
+            else -> ""
+        }
+    }
 
     fun applyRankBackground(view: android.view.View, grade: RouteGrade, selected: Boolean) {
         val left = view.paddingLeft
@@ -132,12 +149,19 @@ internal class RouteRankStyling(
     }
 
     fun applyCountryRanking(country: CountryProbeState, selectedRouteId: String) {
+        val showPing = country.pingCheckEnabled
+        val showSpeed = country.speedCheckEnabled
         val samples = country.samples.values.toList()
-        val measured = samples.filter { it.latencyMillis?.let(RouteProbeStatistics::isValidLatencyMillis) == true }
+        val measured = if (!showPing && showSpeed) {
+            samples.filter { (it.downloadBytesPerSecond ?: 0L) > 0L }
+        } else {
+            samples.filter { it.latencyMillis?.let(RouteProbeStatistics::isValidLatencyMillis) == true }
+        }
 
         val bestRouteId: String? = when {
             measured.isEmpty() -> null
             measured.size == 1 -> measured.first().routeId
+            !showPing && showSpeed -> measured.maxByOrNull { it.downloadBytesPerSecond ?: 0L }?.routeId
             else -> {
                 RouteProbeScoring.bestRouteId(samples)
                     ?: measured.minByOrNull { it.latencyMillis!! }?.routeId
@@ -146,6 +170,8 @@ internal class RouteRankStyling(
 
         val worstRouteId: String? = when {
             measured.size < 2 -> null
+            !showPing && showSpeed -> measured.filter { it.routeId != bestRouteId }
+                .minByOrNull { it.downloadBytesPerSecond ?: Long.MAX_VALUE }?.routeId
             else -> {
                 val completeWorst = RouteProbeScoring.worstRouteId(samples)
                 if (completeWorst != null && completeWorst != bestRouteId) {
@@ -178,18 +204,19 @@ internal class RouteRankStyling(
 
             val isBest = row.route.id == bestRouteId
             val isWorst = row.route.id == worstRouteId
+            val hasValue = if (!showPing && showSpeed) (sample?.downloadBytesPerSecond ?: 0L) > 0L else sample?.latencyMillis != null
             val grade = when {
                 isBest -> RouteGrade.GOOD
                 isWorst -> RouteGrade.POOR
-                sample?.latencyMillis != null -> RouteGrade.MEDIUM
+                hasValue -> RouteGrade.MEDIUM
                 else -> RouteGrade.UNRATED
             }
 
             applyRankBackground(row.surface, grade, selectedRouteId == row.route.id)
 
-            if (sample != null && sample.latencyMillis != null) {
-                val baseLabel = sampleLabel(sample, isBest = isBest, isWorst = isWorst)
-                val speedReason = if (sample.downloadBytesPerSecond == null) {
+            if (sample != null && hasValue) {
+                val baseLabel = sampleLabel(sample, isBest = isBest, isWorst = isWorst, showPing = showPing, showSpeed = showSpeed)
+                val speedReason = if (showSpeed && sample.downloadBytesPerSecond == null) {
                     country.errors[row.route.id]?.let {
                         RouteProbePresentation.failureMessage(it, english)
                     }
@@ -201,7 +228,8 @@ internal class RouteRankStyling(
                 val reason = country.errors[row.route.id]?.let {
                     RouteProbePresentation.failureMessage(it, english)
                 } ?: copy("Нет ответа · нажмите для повтора", "No response · tap to retry")
-                row.status.text = "${copy("Отклик: —  ·  Скорость: —", "Response: —  ·  Speed: —")} · $reason"
+                val empty = sampleLabel(RouteProbeSample(row.route.id, null, null), showPing = showPing, showSpeed = showSpeed)
+                row.status.text = "$empty · $reason"
                 row.status.setTextColor(DeyttUi.MUTED)
                 row.status.setTypeface(null, android.graphics.Typeface.NORMAL)
             }

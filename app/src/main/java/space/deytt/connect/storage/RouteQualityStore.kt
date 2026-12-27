@@ -89,13 +89,13 @@ object RouteQualityStore {
         return readSample(prefs, routeId, cacheKey(routeId, configurationKey, sessionFingerprint(context)), freshOnly)
     }
 
-    internal fun readAll(context: Context, keys: Map<String, String>): Map<String, RouteProbeSample> {
+    internal fun readAll(context: Context, keys: Map<String, String>, freshOnly: Boolean = false): Map<String, RouteProbeSample> {
         if (keys.isEmpty()) return emptyMap()
         val prefs = context.getSharedPreferences("route_quality", Context.MODE_PRIVATE)
         val session = sessionFingerprint(context)
         return buildMap {
             keys.forEach { (routeId, key) ->
-                readSample(prefs, routeId, cacheKey(routeId, key, session), freshOnly = false)?.let { put(routeId, it) }
+                readSample(prefs, routeId, cacheKey(routeId, key, session), freshOnly)?.let { put(routeId, it) }
             }
         }
     }

@@ -12,6 +12,9 @@ import space.deytt.connect.DeyttUi.CORAL
 import space.deytt.connect.DeyttUi.MINT
 import space.deytt.connect.DeyttUi.SKY
 import space.deytt.connect.DeyttUi.TEXT
+import space.deytt.connect.DeyttUi.cardSurface
+import space.deytt.connect.DeyttUi.dp
+import space.deytt.connect.DeyttUi.text
 import java.util.concurrent.Executors
 
 internal class RouteProbePresenter(
@@ -22,6 +25,7 @@ internal class RouteProbePresenter(
     val styling = RouteRankStyling(host, copy)
     private val diagnosticExecutor = Executors.newSingleThreadExecutor()
     private val pendingCountries = linkedMapOf<String, CountryProbeState>()
+    private val preemptedCountries = mutableSetOf<String>()
     private var awgMeasurementRunning = false
     private var activeAwgCountry: CountryProbeState? = null
     private var diagnosticForeground = true
@@ -30,7 +34,8 @@ internal class RouteProbePresenter(
     private val singleAwgProbeRows = mutableMapOf<String, ProbeRouteRow>()
     private val singleAwgProbeSamples = mutableMapOf<String, RouteProbeSample>()
     private val singleAwgProbeConfigurationKeys = mutableMapOf<String, String>()
-    private val probeSessions = mutableMapOf<String, String?>()
+    private var probeSessions = mutableMapOf<String, String?>()
+    private var measurementPromptOpen = false
     private var closed = false
 
     private val updateHandler = Handler(Looper.getMainLooper())
@@ -75,8 +80,101 @@ internal class RouteProbePresenter(
         else -> route.profileName ?: "AWG"
     }
 
+    fun showMeasurementModeDialog(cancelable: Boolean, onSaved: () -> Unit = {}) {
+        if (measurementPromptOpen || host.isFinishing || host.isDestroyed) return
+        measurementPromptOpen = true
+        var pingChecked = RouteProbePreferences.measurePing(host)
+        var speedChecked = RouteProbePreferences.measureSpeed(host)
+        val container = android.widget.LinearLayout(host).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(host.dp(4), host.dp(8), host.dp(4), host.dp(4))
+        }
+        fun addOption(title: String, subtitle: String, initial: Boolean, onToggle: (Boolean) -> Unit): android.widget.CheckBox {
+            val cb = android.widget.CheckBox(host).apply {
+                isChecked = initial
+                buttonTintList = android.content.res.ColorStateList.valueOf(MINT)
+            }
+            val row = android.widget.LinearLayout(host).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(host.dp(10), host.dp(10), host.dp(10), host.dp(10))
+                background = host.cardSurface(radius = 14f)
+                isClickable = true
+                isFocusable = true
+                addView(cb, android.widget.LinearLayout.LayoutParams(-2, -2))
+                addView(android.widget.LinearLayout(host).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    setPadding(host.dp(10), 0, 0, 0)
+                    addView(host.text(title, 14f, TEXT, android.graphics.Typeface.BOLD))
+                    addView(host.text(subtitle, 12f, DeyttUi.MUTED))
+                }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                setOnClickListener {
+                    cb.isChecked = !cb.isChecked
+                    onToggle(cb.isChecked)
+                }
+            }
+            cb.setOnCheckedChangeListener { _, checked -> onToggle(checked) }
+            container.addView(row, android.widget.LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = host.dp(8)
+            })
+            return cb
+        }
+        lateinit var pingBox: android.widget.CheckBox
+        lateinit var speedBox: android.widget.CheckBox
+        pingBox = addOption(
+            copy("Пинг (отклик)", "Ping (response)"),
+            copy("Параллельный быстрый замер", "Fast parallel check"),
+            pingChecked,
+        ) { checked ->
+            if (!checked && !speedChecked) {
+                pingBox.isChecked = true
+                pingChecked = true
+            } else pingChecked = checked
+        }
+        speedBox = addOption(
+            copy("Скорость загрузки", "Download speed"),
+            copy("По очереди для точных цифр", "Sequential for accuracy"),
+            speedChecked,
+        ) { checked ->
+            if (!checked && !pingChecked) {
+                speedBox.isChecked = true
+                speedChecked = true
+            } else speedChecked = checked
+        }
+        val builder = AppDialog.Builder(host)
+            .setTitle(copy("Замеры маршрутов", "Route measurements"))
+            .setMessage(copy(
+                "Выберите показатели для замера стран. На главной странице скорость измеряется всегда.",
+                "Choose metrics to measure for countries. Home screen speed is always measured.",
+            ))
+            .setView(container)
+            .setPositiveButton(copy("Сохранить", "Save")) { dialog, _ ->
+                measurementPromptOpen = false
+                RouteProbePreferences.saveMeasurementIndicators(host, pingChecked, speedChecked)
+                dialog.dismiss()
+                onSaved()
+            }
+            .setCancelable(cancelable)
+        if (cancelable) {
+            builder.setNegativeButton(host.uiCopy("Отмена")) { dialog, _ ->
+                measurementPromptOpen = false
+                dialog.dismiss()
+            }
+        }
+        builder.show()
+    }
+
+    fun ensureMeasurementModeChosen(onChosen: () -> Unit = {}): Boolean {
+        if (RouteProbePreferences.hasMeasureChoice(host)) return true
+        showMeasurementModeDialog(cancelable = false, onSaved = onChosen)
+        return false
+    }
+
     fun startCountryProbe(country: CountryProbeState) {
         if (country.routes.isEmpty() || closed || !diagnosticForeground) return
+        if (!ensureMeasurementModeChosen { if (!country.cancelled) startCountryProbe(country) }) return
+        val measurePing = RouteProbePreferences.measurePing(host)
+        val measureSpeed = RouteProbePreferences.measureSpeed(host)
         if (routeProbeStates.values.any { it === country } || activeAwgCountry === country) {
             if (country.cancelled) {
                 pendingCountries[country.code] = country
@@ -85,15 +183,61 @@ internal class RouteProbePresenter(
             return
         }
         country.cancelled = false
+        preemptedCountries.remove(country.code)
+        pendingCountries.remove(country.code)
         if (RouteProbeClient.isRunning(host) || routeProbeStates.isNotEmpty() || awgMeasurementRunning) {
-            pendingCountries[country.code] = country
-            country.isChecking = false
-            country.summary.text = copy("В очереди · дождитесь предыдущей проверки", "Queued · waiting for the current check")
-            country.summaryProgress.setLoading(false)
-            country.rows.values.forEach {
-                it.progress.setLoading(false)
-                it.status.text = copy("В очереди…", "Queued…")
+            val activeCountries = routeProbeStates.values.distinctBy { it.code }.filter { it !== country }
+            val reordered = linkedMapOf<String, CountryProbeState>()
+            reordered[country.code] = country
+            activeCountries.forEach { active ->
+                if (!active.cancelled) {
+                    val hasUnfinished = active.routes.any { route ->
+                        route.engine != TunnelEngine.OPENFLUX &&
+                            route.id !in active.errors &&
+                            active.samples[route.id]?.let { it.latencyMillis == null && it.downloadBytesPerSecond == null } != false
+                    }
+                    active.isChecking = false
+                    active.summaryProgress.setLoading(false)
+                    if (hasUnfinished) {
+                        preemptedCountries.add(active.code)
+                        active.summary.text = copy("В очереди · продолжится после новой проверки", "Queued · resumes after current check")
+                        active.summary.contentDescription = active.summary.text
+                        active.rows.values.forEach { row ->
+                            val s = active.samples[row.route.id]
+                            if (s?.latencyMillis == null && s?.downloadBytesPerSecond == null) {
+                                row.progress.setLoading(false)
+                                row.status.text = copy("В очереди…", "Queued…")
+                            }
+                        }
+                        reordered[active.code] = active
+                    }
+                }
             }
+            activeAwgCountry?.takeIf { it !== country && !it.cancelled }?.let { active ->
+                preemptedCountries.add(active.code)
+                active.isChecking = false
+                reordered.putIfAbsent(active.code, active)
+            }
+            pendingCountries.forEach { (k, v) -> reordered.putIfAbsent(k, v) }
+            pendingCountries.clear()
+            pendingCountries.putAll(reordered)
+            country.isChecking = true
+            country.summary.text = copy("Подготавливаем проверку…", "Preparing route check…")
+            country.summary.contentDescription = country.summary.text
+            country.summaryProgress.setLoading(true)
+            country.rows.values.forEach { row ->
+                if (row.route.engine != TunnelEngine.OPENFLUX) {
+                    row.status.text = styling.sampleLabel(
+                        RouteProbeSample(row.route.id, null, null),
+                        showPing = measurePing, showSpeed = measureSpeed,
+                    )
+                    row.status.setTextColor(SKY)
+                    row.status.setTypeface(null, android.graphics.Typeface.NORMAL)
+                    row.progress.setLoading(true)
+                }
+            }
+            routeProbeStates.keys.toList().forEach { RouteProbeClient.cancel(host, it) }
+            if (awgMeasurementRunning) host.cancelAwgMeasurement()
             launchNextCountry()
             return
         }
@@ -125,7 +269,8 @@ internal class RouteProbePresenter(
         country.routeConfigurationKeys.putAll(RouteQualityStore.configurationKeys(host, country.routes, profileFingerprint))
         val cachedSamples = RouteQualityStore.readAll(host, country.routeConfigurationKeys)
         val token = TelegramSessionStore.read(host)
-        country.speedCheckEnabled = !token.isNullOrBlank()
+        country.pingCheckEnabled = measurePing
+        country.speedCheckEnabled = measureSpeed && !token.isNullOrBlank()
         val selectedRouteId = SelectedRouteStore(host).read().id
         country.rows.values.forEach { row ->
             val isSelected = selectedRouteId == row.route.id
@@ -139,8 +284,10 @@ internal class RouteProbePresenter(
                 row.status.text = copy("Проверка после подключения", "Measure after connecting")
                 return@forEach
             }
-            row.status.text = styling.sampleLabel(cachedSamples[row.route.id]
-                ?: RouteProbeSample(row.route.id, null, null))
+            row.status.text = styling.sampleLabel(
+                RouteProbeSample(row.route.id, null, null),
+                showPing = measurePing, showSpeed = measureSpeed,
+            )
             row.status.setTextColor(SKY)
             row.status.setTypeface(null, android.graphics.Typeface.NORMAL)
             row.progress.setLoading(true)
@@ -156,6 +303,8 @@ internal class RouteProbePresenter(
                 networkRoutes.map(DeyttRoute::configTag),
                 RouteProbePreferences.method(host),
                 token,
+                latencyOnly = !measureSpeed,
+                measurePing = measurePing,
                 awgRouteIds = awgRoutes.map(DeyttRoute::id),
             )
         }.onSuccess { requestId ->
@@ -193,6 +342,10 @@ internal class RouteProbePresenter(
         if (event.getStringExtra(RouteProbeClient.EXTRA_STAGE) == "cancelled") {
             if (event.getBooleanExtra(RouteProbeClient.EXTRA_COMPLETE, false)) {
                 routeProbeStates.remove(requestId)
+                if (preemptedCountries.remove(country.code)) {
+                    launchNextCountry()
+                    return
+                }
                 country.cancelled = true
                 country.rows.values.filter { it.route.engine != TunnelEngine.OPENFLUX }.forEach { row ->
                     row.progress.setLoading(false)
@@ -239,31 +392,44 @@ internal class RouteProbePresenter(
                 val sample = RouteProbeSample(row.route.id, latency, speed)
                 country.samples[row.route.id] = sample
                 val configurationKey = country.routeConfigurationKeys[row.route.id]
-                val cached = cachedSample(row.route, configurationKey)
-                val shown = RouteQualityStore.merge(cached, sample)
                 val english = AppLanguage.current(host) == AppLanguage.EN
                 event.getStringExtra(RouteProbeClient.EXTRA_ERROR)?.takeIf(String::isNotBlank)
                     ?.let { country.errors[row.route.id] = it }
+                val measurePing = country.pingCheckEnabled
+                val measureSpeed = RouteProbePreferences.measureSpeed(host)
                 when (probeStage) {
                     "latency", "latency_sample", "latency_retry", "waiting_download" -> {
-                        row.status.text = styling.sampleLabel(RouteQualityStore.merge(cached, sample))
+                        row.status.text = styling.sampleLabel(sample, showPing = measurePing, showSpeed = measureSpeed)
                         row.status.setTextColor(TEXT)
                         row.status.setTypeface(null, android.graphics.Typeface.NORMAL)
                         row.progress.setLoading(true)
                     }
                     "download", "download_progress" -> {
-                        row.status.text = RouteProbePresentation.speedProgress(
-                            (latency ?: cached?.latencyMillis)?.let(styling::formatLatency),
-                            english,
-                            reportedSpeed ?: cached?.downloadBytesPerSecond,
-                        )
-                        row.status.setTextColor(SKY)
-                        row.progress.setLoading(true)
+                        if (measureSpeed) {
+                            row.status.text = if (!measurePing) {
+                                copy("Скорость: ↓ ", "Speed: ↓ ") + (reportedSpeed?.let(styling::formatSpeed) ?: "—")
+                            } else {
+                                RouteProbePresentation.speedProgress(
+                                    latency?.let(styling::formatLatency),
+                                    english,
+                                    reportedSpeed,
+                                )
+                            }
+                            row.status.setTextColor(SKY)
+                            row.progress.setLoading(true)
+                        }
                     }
                     "complete", "failed" -> {
                         row.progress.setLoading(false)
-                        val baseText = styling.sampleLabel(shown)
-                        if (speed == null) {
+                        val baseText = styling.sampleLabel(sample, showPing = measurePing, showSpeed = measureSpeed)
+                        val missingPing = measurePing && latency == null
+                        val missingSpeed = measureSpeed && speed == null
+                        if (missingPing && !measureSpeed) {
+                            val reason = country.errors[row.route.id]?.let {
+                                RouteProbePresentation.failureMessage(it, english)
+                            } ?: copy("Нет ответа", "No response")
+                            row.status.text = "$baseText · $reason"
+                        } else if (missingSpeed) {
                             val reason = country.errors[row.route.id]?.let {
                                 RouteProbePresentation.failureMessage(it, english)
                             } ?: if (!country.speedCheckEnabled) {
@@ -387,6 +553,7 @@ internal class RouteProbePresenter(
 
     fun cancelCountryProbe(country: CountryProbeState) {
         pendingCountries.remove(country.code)
+        preemptedCountries.remove(country.code)
         country.cancelled = true
         country.isChecking = false
         country.summaryProgress.setLoading(false)
@@ -456,6 +623,7 @@ internal class RouteProbePresenter(
     fun stopForegroundDiagnostics() {
         diagnosticForeground = false
         pendingCountries.clear()
+        preemptedCountries.clear()
         routeProbeStates.values.forEach { it.cancelled = true }
         singleAwgProbeRows.values.forEach { it.progress.setLoading(false) }
         singleAwgProbeRows.clear()
@@ -469,6 +637,7 @@ internal class RouteProbePresenter(
 
     fun cancelRouteDiagnosticsForSelection() {
         pendingCountries.clear()
+        preemptedCountries.clear()
         routeProbeStates.values.forEach { it.cancelled = true }
         singleAwgProbeRows.values.forEach { it.progress.setLoading(false) }
         singleAwgProbeRows.clear()

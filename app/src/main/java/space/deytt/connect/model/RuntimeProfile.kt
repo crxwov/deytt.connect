@@ -5,6 +5,15 @@ import org.json.JSONObject
 
 /** Adds Android-only paths without persisting device-specific data in the subscription. */
 object RuntimeProfile {
+    // Strip subscription listeners first. Only the app can add authenticated loopback listeners.
+    internal fun forTunnel(config: String, cachePath: String, health: RouteProbeSession? = null): String {
+        val sanitized = withPrivateCacheFile(pruneUnused(config), cachePath)
+        return if (health == null) sanitized else RouteProxyProbe.withHealthCheck(sanitized, health)
+    }
+
+    internal fun forProbes(config: String, cachePath: String, sessions: Map<String, RouteProbeSession>): String =
+        RouteProxyProbe.batchConfiguration(withPrivateCacheFile(config, cachePath), sessions)
+
     fun withPrivateCacheFile(config: String, absoluteCachePath: String): String {
         require(absoluteCachePath.startsWith('/')) { "Путь к cache-file должен быть абсолютным" }
         val root = try {
@@ -13,21 +22,25 @@ object RuntimeProfile {
             throw IllegalArgumentException("Сохранённый профиль повреждён", error)
         }
         root.remove("deytt")
-        val log = root.optJSONObject("log") ?: JSONObject().also { root.put("log", it) }
-        log.put("level", "warn")
-        val experimental = root.optJSONObject("experimental") ?: JSONObject().also {
-            root.put("experimental", it)
+        root.remove("certificate")
+        root.remove("services")
+        root.put("log", JSONObject().apply {
+            put("disabled", false)
+            put("level", "warn")
+        })
+        val cacheFile = JSONObject().apply {
+            put("enabled", true)
+            put("path", absoluteCachePath)
+            put("store_fakeip", false)
+            put("store_dns", false)
         }
-        val cacheFile = experimental.optJSONObject("cache_file") ?: JSONObject().also {
-            experimental.put("cache_file", it)
-        }
-        cacheFile.put("enabled", true)
-        cacheFile.put("path", absoluteCachePath)
-        cacheFile.put("store_fakeip", false)
-        cacheFile.put("store_dns", false)
+        root.put("experimental", JSONObject().apply {
+            put("cache_file", cacheFile)
+        })
 
         val inbounds = root.optJSONArray("inbounds")
             ?: throw IllegalArgumentException("В профиле отсутствуют входящие подключения")
+        val filteredInbounds = JSONArray()
         for (index in 0 until inbounds.length()) {
             val inbound = inbounds.optJSONObject(index) ?: continue
             if (inbound.optString("type") == "tun") {
@@ -43,8 +56,11 @@ object RuntimeProfile {
                 inbound.put("auto_route", true)
                 inbound.put("strict_route", true)
                 inbound.put("stack", "mixed")
+                filteredInbounds.put(inbound)
             }
         }
+        require(filteredInbounds.length() > 0) { "В профиле отсутствует TUN-подключение" }
+        root.put("inbounds", filteredInbounds)
 
         sanitizeOutbounds(root.optJSONArray("outbounds"))
         sanitizeOutbounds(root.optJSONArray("endpoints"))

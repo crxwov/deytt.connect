@@ -15,14 +15,26 @@ internal data class HomeRouteMetricKey(
     val activeAutoOutboundTag: String?,
     val connectionGeneration: Long,
     val configurationFingerprint: String = "",
+    val uplinkGeneration: Long = 0L,
 )
 
 internal object HomeMetricPresentation {
-    private const val SPEED_REFRESH_MILLIS = 60_000L
-    private const val FIRST_SPEED_RETRY_MILLIS = 5_000L
+    fun latencyColor(milliseconds: Long): Int = when {
+        milliseconds >= 1_000L -> DeyttUi.CORAL
+        milliseconds >= 350L -> DeyttUi.AMBER
+        else -> DeyttUi.MINT
+    }
 
-    fun speedRefreshDelayMillis(hasSample: Boolean): Long =
-        if (hasSample) SPEED_REFRESH_MILLIS else FIRST_SPEED_RETRY_MILLIS
+    // A cold or congested tunnel can give one slow pair that would otherwise last the entire session.
+    fun shouldConfirmSlowPair(latencyMs: Long?, bytesPerSecond: Long?, elapsedMs: Long, alreadyChecked: Boolean): Boolean =
+        !alreadyChecked && elapsedMs >= 5_000L && latencyMs != null && latencyMs >= 1_000L &&
+            bytesPerSecond != null && bytesPerSecond in 1L..250_000L
+
+    fun retryDelayMillis(failures: Int): Long = when {
+        failures <= 1 -> 5_000L
+        failures == 2 -> 15_000L
+        else -> 60_000L
+    }
 
     fun shouldRefresh(hasFreshValue: Boolean, inFlight: Boolean, force: Boolean,
         attemptedAt: Long, now: Long, retryMillis: Long): Boolean =

@@ -35,12 +35,12 @@ import space.deytt.connect.DeyttUi.mapPanel
 import space.deytt.connect.DeyttUi.rounded
 
 class ProtocolActivity : Activity() {
-    private var latencyGeneration = 0
-    private var selecting = false
-    private var pendingProbeRequestId: String? = null
+    internal var latencyGeneration = 0
+    internal var selecting = false
+    internal var pendingProbeRequestId: String? = null
     private var pendingProbeAuthorizationAction: (() -> Unit)? = null
-    private var chooseButton: TextView? = null
-    private var compareButton: TextView? = null
+    internal var chooseButton: TextView? = null
+    internal var compareButton: TextView? = null
     private val latencyViews = mutableMapOf<String, TextView>()
     private val routeProbeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -363,7 +363,7 @@ class ProtocolActivity : Activity() {
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()) &&
             !getSharedPreferences("profile_settings", MODE_PRIVATE).getBoolean("reduced_motion", false)
 
-    private fun requestProbeAuthorization(afterGrant: () -> Unit): Boolean {
+    internal fun requestProbeAuthorization(afterGrant: () -> Unit): Boolean {
         val permission = VpnService.prepare(this) ?: return false
         AppDialog.Builder(this)
             .setTitle("Разрешить диагностику?")
@@ -419,7 +419,16 @@ class ProtocolActivity : Activity() {
         }
     }
 
-    private fun measure(route: DeyttRoute, view: TextView) {
+    override fun onDestroy() {
+        latencyGeneration++
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val ROUTE_PROBE_PERMISSION_REQUEST = 704
+    }
+
+    internal fun measure(route: DeyttRoute, view: TextView) {
         if (RouteProbeClient.isRunning(this)) return
         val generation = ++latencyGeneration
         val config = SubscriptionStore(this).readCurrent() ?: return
@@ -466,7 +475,10 @@ class ProtocolActivity : Activity() {
 
         if (active) {
             LatencyExecutor.pool.execute {
-                val elapsed = runCatching { RouteProxyProbe.measureThroughSystemVpn(method) }.getOrNull()
+                val elapsed = runCatching {
+                    val network = checkNotNull(ConnectVpnService.measurementNetwork(this))
+                    RouteProxyProbe.measureThroughSystemVpn(method, network)
+                }.getOrNull()
                 runOnUiThread {
                     if (generation == latencyGeneration && !isFinishing && !isDestroyed) {
                         view.text = elapsed?.let { "$it мс" } ?: "нет ответа"
@@ -503,12 +515,7 @@ class ProtocolActivity : Activity() {
         }
     }
 
-    override fun onDestroy() {
-        latencyGeneration++
-        super.onDestroy()
-    }
-
-    private fun select(route: DeyttRoute) {
+    internal fun select(route: DeyttRoute) {
         if (SelectedRouteStore(this).read().id == route.id) {
             openHome()
             return
@@ -516,7 +523,7 @@ class ProtocolActivity : Activity() {
         applySelection(route)
     }
 
-    private fun applySelection(route: DeyttRoute) {
+    internal fun applySelection(route: DeyttRoute) {
         val config = if (route.engine == TunnelEngine.LIBBOX) SubscriptionStore(this).readCurrent() ?: return else null
         val reconnect = VpnControlDecision.shouldReconnectOnSelection(VpnRecoveryReceiver.enabled(this),
             ConnectVpnService.isRunning(), AwgTunnelController.isRunning())
@@ -536,7 +543,7 @@ class ProtocolActivity : Activity() {
         if (reconnect) reconnectSelection(route.id) else openHome()
     }
 
-    private fun reconnectSelection(routeId: String, attempt: Int = 0) {
+    internal fun reconnectSelection(routeId: String, attempt: Int = 0) {
         if (isFinishing || isDestroyed || SelectedRouteStore(this).read().id != routeId) return
         if (ConnectVpnService.isRunning() || AwgTunnelController.isRunning() ||
             AwgTunnelController.isStopping() || RouteProbeClient.isRunning(this)) {
@@ -553,12 +560,9 @@ class ProtocolActivity : Activity() {
         openHome()
     }
 
-    private fun openHome() {
+    internal fun openHome() {
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
     }
 
-    private companion object {
-        const val ROUTE_PROBE_PERMISSION_REQUEST = 704
-    }
 }

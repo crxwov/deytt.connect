@@ -29,16 +29,17 @@ internal object TelegramIdentityCache {
     }
 
     fun saveSnapshot(context: Context, snapshot: JSONObject) {
+        val encrypted = LocalSecretCipher.encrypt(snapshot.toString())
         context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_SNAPSHOT, snapshot.toString())
+            .putString(KEY_SNAPSHOT, encrypted)
             .apply()
     }
 
     fun readSnapshot(context: Context): JSONObject? {
         val raw = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
             .getString(KEY_SNAPSHOT, null) ?: return null
-        return runCatching { JSONObject(raw) }.getOrNull()
+        return runCatching { JSONObject(LocalSecretCipher.decryptOrPlaintext(raw)) }.getOrNull()
     }
 
     fun clearCache(context: Context) {

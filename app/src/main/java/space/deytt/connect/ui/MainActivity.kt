@@ -1,7 +1,6 @@
 package space.deytt.connect
 
 import android.Manifest
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -12,9 +11,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ImageSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -46,48 +42,49 @@ import space.deytt.connect.DeyttUi.text
 
 class MainActivity : Activity() {
     private lateinit var globe: RouteGlobeView
-    private lateinit var globeBackdrop: FrameLayout
-    private lateinit var globeStage: FrameLayout
-    private lateinit var daytiMascot: DaytiMascotView
+    internal lateinit var globeBackdrop: FrameLayout
+    internal lateinit var globeStage: FrameLayout
+    internal lateinit var daytiMascot: DaytiMascotView
     private lateinit var shellRoot: LinearLayout
-    private lateinit var pager: ViewPager2
+    internal lateinit var pager: ViewPager2
     private lateinit var navigationBar: LiquidGlassDock
-    private lateinit var pageAdapter: TopLevelViewPagerAdapter
-    private lateinit var primaryPages: PrimaryPages
+    internal lateinit var pageAdapter: TopLevelViewPagerAdapter
+    internal lateinit var primaryPages: PrimaryPages
     private lateinit var statusInset: View
-    private lateinit var homeDestinationTitle: TextView
-    private lateinit var homeDestinationFlag: TextView
-    private lateinit var action: TextView
-    private lateinit var routeTitleText: TextView
+    internal lateinit var homeDestinationTitle: TextView
+    internal lateinit var homeDestinationFlag: TextView
+    internal lateinit var action: TextView
+    internal lateinit var routeTitleText: TextView
 
-    private var homeMapSlot: FrameLayout? = null
-    private var pageMotionEnabled = true
+    internal var homeMapSlot: FrameLayout? = null
+    internal var pageMotionEnabled = true
+        private set
     private var pendingRoute: SelectedRoute? = null
     private var initialPage = 0
     private var cachedRouteCatalog: List<DeyttRoute>? = null
     private var cachedSubscriptionContent: String? = null
     private var cachedSelectedRoute: SelectedRoute? = null
 
-    private val floatingBannerPresenter: FloatingBannerPresenter by lazy {
+    internal val floatingBannerPresenter: FloatingBannerPresenter by lazy {
         FloatingBannerPresenter(this, { if (::globeStage.isInitialized) globeStage else null }, { if (::statusInset.isInitialized) statusInset else null })
     }
-    private val telegramIdentityBridge: TelegramIdentityBridge by lazy {
+    internal val telegramIdentityBridge: TelegramIdentityBridge by lazy {
         TelegramIdentityBridge(this, { if (::primaryPages.isInitialized) primaryPages.updateTelegramAvatar(it) }, { refreshAccountViews() })
     }
-    private val networkLocationCoordinator: NetworkLocationCoordinator by lazy {
+    internal val networkLocationCoordinator: NetworkLocationCoordinator by lazy {
         NetworkLocationCoordinator(this, ::isHomeApplicationRoutedByTunnel, { if (::pager.isInitialized) updatePrimaryPageMotion() }, { ::globe.isInitialized }, { if (::globe.isInitialized) globe else null }, { tunnelConnectionCoordinator.currentAutoRouteKey })
     }
     private val mapRoutePickerSheet: MapRoutePickerSheet by lazy {
         MapRoutePickerSheet(this, ::selectRoute, ::selectTab, { networkLocationCoordinator.currentNetworkLocation })
     }
-    private val homeMetricExplanationSheet: HomeMetricExplanationSheet by lazy {
+    internal val homeMetricExplanationSheet: HomeMetricExplanationSheet by lazy {
         HomeMetricExplanationSheet(this, { homeMetricsCoordinator.setMapTrafficActive(it) },
             { if (::globeStage.isInitialized) DeyttUi.setStarfieldMotion(globeStage, active = it) },
             { paused -> if (homeMetricsCoordinator.isQualityStripInitialized()) { homeMetricsCoordinator.pingValueProgress.setPaused(paused); homeMetricsCoordinator.speedValueProgress.setPaused(paused) } },
             { if (homeMetricsCoordinator.homeSpeedForeground && !isFinishing && !isDestroyed) { updatePrimaryPageMotion(); homeMetricsCoordinator.updateMapTraffic() } },
             { if (::globe.isInitialized) globe.selectTrafficFlow(it) })
     }
-    private val homeMetricsCoordinator: HomeMetricsCoordinator by lazy {
+    internal val homeMetricsCoordinator: HomeMetricsCoordinator by lazy {
         HomeMetricsCoordinator(this, ::getCachedSelectedRoute, ::getCachedRouteCatalog, ::getCachedSubscriptionContent,
             { tunnelConnectionCoordinator.renderedPhase }, { homeMetricExplanationSheet.showHomeMetricExplanation(it) },
             { homeMetricExplanationSheet.isTrafficExplanationShowing() }, { ::pager.isInitialized && pager.currentItem == 0 },
@@ -95,7 +92,7 @@ class MainActivity : Activity() {
             { if (::globe.isInitialized) globe.setTrafficActive(it) }, { tunnelConnectionCoordinator.currentAutoRouteKey },
             { tunnelConnectionCoordinator.currentAutoOutboundTag }, { if (::routeTitleText.isInitialized) routeTitleText else null })
     }
-    private val tunnelConnectionCoordinator: TunnelConnectionCoordinator by lazy {
+    internal val tunnelConnectionCoordinator: TunnelConnectionCoordinator by lazy {
         TunnelConnectionCoordinator(this,
             getActionButton = { if (::action.isInitialized) action else null }, getGlobe = { if (::globe.isInitialized) globe else null },
             getPrimaryPages = { if (::primaryPages.isInitialized) primaryPages else null }, refreshPageAdapter = { if (::pageAdapter.isInitialized) pageAdapter.refresh(it) },
@@ -104,20 +101,20 @@ class MainActivity : Activity() {
             scheduleHomeMeasurements = { homeMetricsCoordinator.scheduleHomeMeasurements() }, updateMapTraffic = { homeMetricsCoordinator.updateMapTraffic() },
             refreshNetworkLocation = ::refreshNetworkLocation, isTemporaryAwgMeasurement = { awgMeasurementCoordinator.temporaryAwgMeasurement },
             restoreAwgMeasurement = { awgMeasurementCoordinator.restoreAwgMeasurement?.invoke() },
-            cancelAwgMeasurementForSelection = { awgMeasurementCoordinator.cancelAwgMeasurementForSelection?.invoke() == true },
+            cancelAwgMeasurementForSelection = { awgMeasurementCoordinator.cancelAwgMeasurementForSelection?.invoke() },
             selectTab = ::selectTab, invalidateRouteCatalogCache = ::invalidateRouteCatalogCache, updateQualityStrip = { homeMetricsCoordinator.updateQualityStrip() },
             updateNetworkLocationViews = { networkLocationCoordinator.updateNetworkLocationViews() }, setSelectedDestination = ::setSelectedDestination,
             onConnectionGenerationIncremented = { homeMetricsCoordinator.homeConnectionGeneration++ },
             onRouteSelected = { cachedSelectedRoute = null; homeMetricsCoordinator.clearHomeMetricSamples() },
             migrateRemovedSelectedRouteDelegate = ::migrateRemovedSelectedRoute)
     }
-    private val awgMeasurementCoordinator: AwgMeasurementCoordinator by lazy {
+    internal val awgMeasurementCoordinator: AwgMeasurementCoordinator by lazy {
         AwgMeasurementCoordinator(this, { homeMetricsCoordinator.clearHomeMetricSamples() },
             { tunnelConnectionCoordinator.pendingRoute = null; pendingRoute = null }, { refreshNetworkLocation(force = true) },
             ::rebuildRouteRow, { tunnelConnectionCoordinator.renderStoredState() }, { tunnelConnectionCoordinator.isSystemTunnelActive() },
             { waitForDiag, onFail, act -> tunnelConnectionCoordinator.awaitEnginesStopped(act, waitForDiagnostics = waitForDiag, onFailure = onFail) })
     }
-    private val subscriptionRefreshCoordinator: SubscriptionRefreshCoordinator by lazy {
+    internal val subscriptionRefreshCoordinator: SubscriptionRefreshCoordinator by lazy {
         SubscriptionRefreshCoordinator(this, invalidateCache = ::invalidateRouteCatalogCache, rebuildRouteRow = ::rebuildRouteRow,
             onSetupRequested = ::openSetup, refreshPages = { if (::pageAdapter.isInitialized) { pageAdapter.refresh(1); pageAdapter.refresh(2) } })
     }
@@ -249,15 +246,9 @@ class MainActivity : Activity() {
         intent.getIntExtra(EXTRA_START_TAB, -1).takeIf { it in 0..3 }?.let { selectTab(it) }
     }
 
-    private fun openIncomingSubscription(incoming: Intent?): Boolean {
-        val url = SubscriptionImportLink.parse(incoming?.action, incoming?.dataString) ?: return false
-        startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_SUBSCRIPTION_URL, url))
-        return true
-    }
-
     @Deprecated("Back navigation is delegated to the selected primary tab")
     override fun onBackPressed() {
-        if (::pager.isInitialized && pager.currentItem != 0) pager.setCurrentItem(0, true) else super.onBackPressed()
+        if (::pager.isInitialized && pager.currentItem != 0) selectTab(0) else super.onBackPressed()
     }
 
     override fun onDestroy() {
@@ -309,7 +300,8 @@ class MainActivity : Activity() {
         primaryPages = PrimaryPages(this) { if (::pageAdapter.isInitialized) pageAdapter.flushDeferredRouteRefresh() }
         tunnelConnectionCoordinator.primaryPages = primaryPages
 
-        val dockHeight = dp(LiquidGlassDock.HEIGHT_DP + 8)
+        val dockBottomGap = dp(8)
+        val dockHeight = dp(LiquidGlassDock.HEIGHT_DP) + dockBottomGap
         var currentBottomInset = 0
         val pageBaseBottomPadding = java.util.WeakHashMap<View, Int>()
         fun applyPageBottomClearance(page: View) {
@@ -330,23 +322,18 @@ class MainActivity : Activity() {
         pager = ViewPager2(this).apply {
             orientation = ViewPager2.ORIENTATION_HORIZONTAL; offscreenPageLimit = 3; isUserInputEnabled = true; adapter = pageAdapter
             setPageTransformer { page, position ->
-                if (!pageMotionEnabled) {
-                    page.alpha = 1f
-                    page.scaleX = 1f
-                    page.scaleY = 1f
-                    return@setPageTransformer
-                }
-                val absPos = kotlin.math.abs(position).coerceIn(0f, 1f)
-                page.alpha = 1f - absPos * 0.14f
-                val scale = 1f - absPos * 0.025f
+                val depth = if (pageMotionEnabled) PageMotion.depth(position) else 0f
+                page.alpha = 1f - depth * .40f
+                page.translationY = page.height * .016f * depth
+                val scale = 1f - depth * .055f
                 page.scaleX = scale
                 page.scaleY = scale
             }
         }
         navigationBar = LiquidGlassDock(this, initialPage, { globeStage }, ::selectTab)
         val dock = FrameLayout(this).apply {
-            setPadding(dp(16), 0, dp(16), dp(8))
-            addView(navigationBar, FrameLayout.LayoutParams(-1, dp(LiquidGlassDock.HEIGHT_DP)))
+            setPadding(dp(16), 0, dp(16), dockBottomGap)
+            addView(navigationBar, FrameLayout.LayoutParams(dp(256), dp(LiquidGlassDock.HEIGHT_DP), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
         }
         val accountHeader = brandHeader().apply { tag = "shell-header"; setPadding(dp(20), dp(6), dp(20), dp(6)) }
         telegramIdentityBridge.bindViews(accountHeader.findViewWithTag("telegram-account-name"), accountHeader.findViewWithTag("telegram-avatar-fallback"), accountHeader.findViewWithTag("telegram-avatar-image"))
@@ -376,7 +363,7 @@ class MainActivity : Activity() {
             if (statusParams.height != status) { statusParams.height = status; statusInset.layoutParams = statusParams }
             val targetDockHeight = dockHeight + bottom
             val dockParams = dock.layoutParams as FrameLayout.LayoutParams
-            if (dockParams.height != targetDockHeight) { dock.setPadding(dp(16), 0, dp(16), dp(8) + bottom); dockParams.height = targetDockHeight; dock.layoutParams = dockParams }
+            if (dockParams.height != targetDockHeight) { dock.setPadding(dp(16), 0, dp(16), dockBottomGap + bottom); dockParams.height = targetDockHeight; dock.layoutParams = dockParams }
             if (currentBottomInset != bottom) {
                 currentBottomInset = bottom
                 pageAdapter.cachedPages().forEach { (_, page) -> applyPageBottomClearance(page) }
@@ -410,11 +397,12 @@ class MainActivity : Activity() {
                 } else {
                     (pos + off).coerceIn(0f, 1f)
                 }
-                globe.setBackdropProgress(if (pageMotionEnabled) progress else if (progress >= .5f) 1f else 0f)
+                setGlobeProgress(progress)
             }
             override fun onPageSelected(pos: Int) {
                 navigationBar.onPagerSelected(pos)
                 homeMetricsCoordinator.homeSpeedOnHome = pos == 0
+                if (pos == 1) primaryPages.ensureMeasurementModeChosen()
                 if (pos != 0) {
                     homeMetricsCoordinator.cancelHomeRouteDownload()
                     homeMetricsCoordinator.cancelSelectedRouteLatency()
@@ -461,7 +449,24 @@ class MainActivity : Activity() {
         shellRoot.post { syncGlobeHost(pager.currentItem); updatePrimaryPageMotion() }
     }
 
-    private fun buildHomePage(): View {
+    data class RouteMapLocation(val key: String) { override fun toString(): String = key }
+
+    companion object {
+        const val EXTRA_START_TAB = "space.deytt.connect.extra.START_TAB"
+        private const val UI_STATE_PREFS = "ui_state"
+        private const val STATE_SELECTED_TAB = "selected_primary_tab"
+        private const val VPN_PERMISSION_REQUEST = 701
+        private const val NOTIFICATION_REQUEST = 702
+        private const val ROUTE_PROBE_PERMISSION_REQUEST = 703
+    }
+
+    internal fun openIncomingSubscription(incoming: Intent?): Boolean {
+        val url = SubscriptionImportLink.parse(incoming?.action, incoming?.dataString) ?: return false
+        startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_SUBSCRIPTION_URL, url))
+        return true
+    }
+
+    internal fun buildHomePage(): View {
         val root = screen(withBackdrop = true)
         val mapSlot = FrameLayout(this).apply {
             tag = "home-map-gesture"; clipChildren = false; clipToPadding = false; minimumHeight = dp(128)
@@ -500,12 +505,9 @@ class MainActivity : Activity() {
             tag = "home-refresh"
             getDrawable(R.drawable.ic_sync)?.mutate()?.let { icon ->
                 icon.setBounds(0, 0, dp(16), dp(16))
-                icon.setTint(DeyttUi.TEXT)
-                val label = text.toString()
-                contentDescription = label
-                text = SpannableString("￼  $label").apply {
-                    setSpan(ImageSpan(icon, ImageSpan.ALIGN_CENTER), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
+                icon.setTint(DeyttUi.MUTED)
+                setCompoundDrawablesRelative(icon, null, null, null)
+                compoundDrawablePadding = dp(7)
             }
             setOnClickListener {
                 if (homeMetricsCoordinator.refreshHomeMeasurements(force = true) && ::daytiMascot.isInitialized) {
@@ -516,13 +518,23 @@ class MainActivity : Activity() {
         if (::daytiMascot.isInitialized) {
             daytiMascot.registerPlatform("action", action)
             daytiMascot.registerPlatform("measure", refreshBtn)
-            homeMetricsCoordinator.onQualityStripUpdated = {
-                if (!homeMetricsCoordinator.homeSpeedInFlight && !homeMetricsCoordinator.selectedRouteLatencyInFlight) {
-                    daytiMascot.onMeasureCompleted(
-                        homeMetricsCoordinator.downloadText.text?.toString(),
-                        homeMetricsCoordinator.latencyText.text?.toString()
-                    )
-                }
+        }
+        val refreshLabel = refreshBtn.text
+        val en = AppLanguage.current(this) == AppLanguage.EN
+        homeMetricsCoordinator.onQualityStripUpdated = {
+            val label = when {
+                homeMetricsCoordinator.selectedRouteLatencyInFlight -> if (en) "measuring ping…" else "измеряем пинг…"
+                homeMetricsCoordinator.homeSpeedInFlight -> if (en) "measuring speed…" else "измеряем скорость…"
+                else -> refreshLabel
+            }
+            if (refreshBtn.text != label) refreshBtn.text = label
+            val idle = !homeMetricsCoordinator.homeSpeedInFlight && !homeMetricsCoordinator.selectedRouteLatencyInFlight
+            refreshBtn.isEnabled = idle && tunnelConnectionCoordinator.renderedPhase == VpnPhase.CONNECTED
+            if (idle && ::daytiMascot.isInitialized) {
+                daytiMascot.onMeasureCompleted(
+                    homeMetricsCoordinator.downloadText.text?.toString(),
+                    homeMetricsCoordinator.latencyText.text?.toString()
+                )
             }
         }
         root.addView(refreshBtn, LinearLayout.LayoutParams(-2, dp(DeyttUi.CONTROL_HEIGHT)).apply {
@@ -565,34 +577,44 @@ class MainActivity : Activity() {
         return homeContainer
     }
 
-    private fun updateHomeMapAnchor() {
+    internal fun updateHomeMapAnchor() {
         val slot = homeMapSlot ?: return
         if (!::globe.isInitialized || !::pager.isInitialized || pager.currentItem != 0 || pager.scrollState != ViewPager2.SCROLL_STATE_IDLE || slot.width <= 0 || slot.height <= 0) return
         val sLoc = IntArray(2).also(slot::getLocationOnScreen); val gLoc = IntArray(2).also(globe::getLocationOnScreen)
         globe.setViewportAnchor(sLoc[0] - gLoc[0], sLoc[1] - gLoc[1], slot.width, slot.height)
     }
 
-    private fun syncGlobeHost(page: Int) {
+    internal fun setGlobeProgress(progress: Float) {
+        val depth = if (pageMotionEnabled) PageMotion.depth(progress) else if (progress >= .5f) 1f else 0f
+        globeBackdrop.translationX = if (pageMotionEnabled) -globeBackdrop.width * .12f * depth else 0f
+        globe.setBackdropProgress(depth)
+    }
+
+    internal fun syncGlobeHost(page: Int) {
         if (!::globe.isInitialized || !::globeBackdrop.isInitialized) return
         if (page == 0) homeMapSlot?.post { updateHomeMapAnchor() }
         globe.setBackdropStage(page != 0)
-        if (!::pager.isInitialized || pager.scrollState == ViewPager2.SCROLL_STATE_IDLE) globe.setBackdropProgress(if (page == 0) 0f else 1f)
+        if (!::pager.isInitialized || pager.scrollState == ViewPager2.SCROLL_STATE_IDLE) setGlobeProgress(if (page == 0) 0f else 1f)
         globe.importantForAccessibility = if (page == 0) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         if (::daytiMascot.isInitialized) {
             if (page == 0 && homeMetricsCoordinator.homeSpeedForeground && isDaytiEnabled()) daytiMascot.show() else daytiMascot.hide()
         }
     }
 
-    private fun showStartupAnimation() {
+    internal fun showStartupAnimation() {
         val startup = StartupAnimationView(this, isReducedMotionEnabled()); globeStage.addView(startup, FrameLayout.LayoutParams(-1, -1)); startup.start()
     }
 
     internal fun updatePrimaryPageMotion() {
         if (!::pageAdapter.isInitialized) return
-        val reducedInApp = isReducedMotionEnabled()
-        // Keep the map fade synchronized with the horizontal gesture.
-        pageMotionEnabled = !reducedInApp
-        val reduced = reducedInApp || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled())
+        val motion = with(DeyttUi) { motionAllowed() }
+        val reduced = !motion
+        if (pageMotionEnabled != motion) {
+            pageMotionEnabled = motion
+            pager.requestTransform()
+            primaryPages.updateRouteMotion()
+            setGlobeProgress(if (pager.currentItem == 0) 0f else 1f)
+        }
         if (::globe.isInitialized) globe.setReducedMotion(reduced)
         if (::daytiMascot.isInitialized) {
             daytiMascot.setMotionEnabled(!reduced)
@@ -606,7 +628,7 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun setSelectedDestination(label: String) {
+    internal fun setSelectedDestination(label: String) {
         val hasFlag = label.codePointAt(0) in 0x1F1E6..0x1F1FF
         val flag = if (hasFlag) label.substringBefore(' ') else "◎"; val title = if (hasFlag) label.substringAfter(' ') else label
         if (::homeDestinationTitle.isInitialized) {
@@ -629,10 +651,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun isHomeApplicationRoutedByTunnel(config: String): Boolean =
+    internal fun isHomeApplicationRoutedByTunnel(config: String): Boolean =
         UserSplitTunnelStore(this).let { RouteProxyProbe.isApplicationRoutedByTunnel(config, packageName, customPackages = it.readPackages(), splitMode = it.readMode()) }
 
-    private fun migrateRemovedSelectedRoute(): Boolean {
+    internal fun migrateRemovedSelectedRoute(): Boolean {
         if (ConnectVpnService.isRunning() || AwgTunnelController.isRunning() || tunnelConnectionCoordinator.isSystemTunnelActive()) return false
         val store = SelectedRouteStore(this); val selected = store.read()
         if (selected.id != "openflux:DE" && selected.engine != TunnelEngine.OPENFLUX) return false
@@ -641,7 +663,7 @@ class MainActivity : Activity() {
         store.save(automatic); return true
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
+    internal fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
     }
 
@@ -741,21 +763,11 @@ class MainActivity : Activity() {
 
     internal fun getGlobe(): RouteGlobeView = globe
 
-    data class RouteMapLocation(val key: String) { override fun toString(): String = key }
-
-    fun availableMapLocations(): List<RouteMapLocation> {
+    internal fun availableMapLocations(): List<RouteMapLocation> {
         return getCachedRouteCatalog().mapNotNull { route ->
             route.countryCode.takeIf { RouteCatalog.isCountryCode(it) && it != "EU" }
                 ?.let { RouteMapLocation(it.lowercase()) }
         }.distinct()
     }
 
-    companion object {
-        const val EXTRA_START_TAB = "space.deytt.connect.extra.START_TAB"
-        private const val UI_STATE_PREFS = "ui_state"
-        private const val STATE_SELECTED_TAB = "selected_primary_tab"
-        private const val VPN_PERMISSION_REQUEST = 701
-        private const val NOTIFICATION_REQUEST = 702
-        private const val ROUTE_PROBE_PERMISSION_REQUEST = 703
-    }
 }

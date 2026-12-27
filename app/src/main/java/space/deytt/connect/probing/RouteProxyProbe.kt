@@ -84,9 +84,11 @@ object RouteProxyProbe {
         method: RouteProbeMethod,
         deadline: Long,
         cancellation: RouteProbeCancellation?,
+        sampleCount: Int = LATENCY_SAMPLE_COUNT,
         onSample: (index: Int, milliseconds: Long?) -> Unit,
     ): Long {
-        val samples = ArrayList<Long>(LATENCY_SAMPLE_COUNT)
+        val count = sampleCount.coerceAtLeast(1)
+        val samples = ArrayList<Long>(count)
         var lastFailure: Exception? = null
         var tls: SSLSocket? = null
         var input: BufferedInputStream? = null
@@ -97,7 +99,7 @@ object RouteProxyProbe {
             input = null
         }
         try {
-            for (index in 1..LATENCY_SAMPLE_COUNT) {
+            for (index in 1..count) {
                 cancellation?.check()
                 if (SystemClock.elapsedRealtime() >= deadline) break
                 try {
@@ -109,7 +111,7 @@ object RouteProxyProbe {
                         }
                     }
                     val activeInput = input ?: BufferedInputStream(activeTls.inputStream, 8 * 1024).also { input = it }
-                    val isLast = index == LATENCY_SAMPLE_COUNT
+                    val isLast = index == count
                     val sample = measureProbeHttpRoundTrip(
                         activeTls,
                         activeInput,
@@ -636,19 +638,20 @@ object RouteProxyProbe {
         method: RouteProbeMethod,
         timeoutMillis: Int = TIMEOUT_MILLIS,
         cancellation: RouteProbeCancellation? = null,
+        sampleCount: Int = LATENCY_SAMPLE_COUNT,
         onSample: (index: Int, milliseconds: Long?) -> Unit = { _, _ -> },
     ): Long {
         val deadline = SystemClock.elapsedRealtime() + timeoutMillis
         val primaryDeadline = SystemClock.elapsedRealtime() + (timeoutMillis * .65).toLong()
         val primary = LATENCY_ENDPOINTS[0]
         return try {
-            measureProxyOnEndpoint(session, primary, method, primaryDeadline, cancellation) { index, sample ->
+            measureProxyOnEndpoint(session, primary, method, primaryDeadline, cancellation, sampleCount) { index, sample ->
                 if (sample != null) onSample(index, sample)
             }
         } catch (failure: IOException) {
             cancellation?.check()
             if (Thread.currentThread().isInterrupted || SystemClock.elapsedRealtime() >= deadline) throw failure
-            measureProxyOnEndpoint(session, LATENCY_ENDPOINTS[1], method, deadline, cancellation, onSample)
+            measureProxyOnEndpoint(session, LATENCY_ENDPOINTS[1], method, deadline, cancellation, sampleCount, onSample)
         }
     }
 

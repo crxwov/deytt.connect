@@ -12,6 +12,7 @@ data class ProfileSummary(
 object ProfileValidator {
     private val networkProtocols = setOf("hysteria2", "tuic", "vless", "trojan", "wireguard", "shadowsocks", "anytls")
     private val nonNetworkTypes = setOf("urltest", "selector", "direct", "block", "dns")
+    private val allowedTypes = networkProtocols + nonNetworkTypes + setOf("socks", "awg")
     private val legacyTunFields = setOf(
         "inet4_address",
         "inet6_address",
@@ -57,9 +58,11 @@ object ProfileValidator {
                     "В подписке отсутствует или повторяется имя сетевого выхода"
                 }
                 val type = outbound.optString("type").lowercase()
+                require(type in allowedTypes) {
+                    "Подписка содержит неподдерживаемый тип сетевого выхода"
+                }
                 if (type in networkProtocols) protocols += type
-                // Keep compatibility with future engine protocols. A group,
-                // direct or blocked route alone cannot provide a VPN connection.
+                // A group, direct or blocked route alone cannot provide a VPN connection.
                 if (type.isNotBlank() && type !in nonNetworkTypes) hasNetworkOutbound = true
             }
         }

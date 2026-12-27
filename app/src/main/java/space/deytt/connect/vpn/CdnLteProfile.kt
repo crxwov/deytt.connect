@@ -2,6 +2,8 @@ package space.deytt.connect
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.UUID
 
@@ -58,22 +60,23 @@ internal object CdnLteProfile {
         it.localPort
     }
 
-    fun resolveIps(profile: String): List<String> {
+    fun resolveIps(profile: String, resolve: (String) -> Array<InetAddress>): List<String> {
         val outbound = readOutbound(profile)
         val server = outbound.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
         val host = server.optString("address").ifBlank { HOST }
         return runCatching {
-            java.net.InetAddress.getAllByName(host)
+            // The TUN rejects IPv6. An AAAA result must not displace a usable IPv4 front.
+            resolve(host).filterIsInstance<Inet4Address>()
                 .mapNotNull { it.hostAddress?.takeIf(String::isNotBlank) }
                 .distinct()
         }.getOrNull()?.takeIf { it.isNotEmpty() } ?: listOf("188.72.103.4")
     }
 
-    fun buildXrayConfig(profile: String, socksPort: Int, resolvedIps: List<String>? = null): String {
+    fun buildXrayConfig(profile: String, socksPort: Int, resolvedIps: List<String>): String {
         require(socksPort in 1..65535)
         val outbound = readOutbound(profile)
         val server = outbound.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
-        val resolvedIp = (resolvedIps ?: resolveIps(profile)).firstOrNull() ?: "188.72.103.4"
+        val resolvedIp = resolvedIps.first()
         server.put("address", resolvedIp)
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
@@ -92,7 +95,7 @@ internal object CdnLteProfile {
             .toString()
     }
 
-    fun useSocksPort(profile: String, socksPort: Int, resolvedIps: List<String>? = null): String {
+    fun useSocksPort(profile: String, socksPort: Int, resolvedIps: List<String>): String {
         require(socksPort in 1..65535)
         val root = JSONObject(profile)
         val outbounds = root.getJSONArray("outbounds")
@@ -116,14 +119,14 @@ internal object CdnLteProfile {
                 "77.88.8.8/32",
                 "8.8.8.8/32",
             )
-            (resolvedIps ?: resolveIps(profile)).forEach { ip ->
+            resolvedIps.forEach { ip ->
                 val prefix = if (ip.contains(':')) 128 else 32
                 directCidrSet.add("$ip/$prefix")
             }
             val directIps = JSONArray(directCidrSet.toList())
             val directDomainRule = JSONObject()
                 .put("domain", JSONArray().put(lteHost))
-                .put("domain_suffix", JSONArray().put(".yccdn.ru").put(".deytt.space"))
+                .put("domain_suffix", JSONArray().put(".yccdn.ru"))
                 .put("outbound", "direct")
             val directIpRule = JSONObject()
                 .put("ip_cidr", directIps)
@@ -140,7 +143,7 @@ internal object CdnLteProfile {
         if (dnsRules != null) {
             val localDnsRule = JSONObject()
                 .put("domain", JSONArray().put(lteHost))
-                .put("domain_suffix", JSONArray().put(".yccdn.ru").put(".deytt.space"))
+                .put("domain_suffix", JSONArray().put(".yccdn.ru"))
                 .put("action", "route")
                 .put("server", "local-dns")
             val updatedDnsRules = JSONArray().put(localDnsRule)

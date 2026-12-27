@@ -35,6 +35,9 @@ internal class RoutePageView(
     private val copy: (String, String) -> String,
     private val presenter: RouteProbePresenter,
 ) {
+    var updateScrollMotion: (() -> Unit)? = null
+        private set
+
     fun build(
         expandedCountryCodes: MutableSet<String>,
         onScrollChanged: (Int) -> Unit,
@@ -178,6 +181,7 @@ internal class RoutePageView(
 
         root.addView(spacer(24, host))
         root.addView(host.sectionLabel(copy("Страны", "Countries")))
+        val countryCards = ArrayList<View>(countryGroups.size)
         countryGroups.forEach { (code, countryRoutes) ->
             val networkRoutes = countryRoutes.filter { it.engine == TunnelEngine.LIBBOX }
                 .sortedBy { presenter.routeProtocolOrder(it.protocol) }
@@ -273,9 +277,13 @@ internal class RoutePageView(
                         cached?.latencyMillis != null -> RouteGrade.MEDIUM
                         else -> RouteGrade.UNRATED
                     }
+                    val showPing = RouteProbePreferences.measurePing(host)
+                    val showSpeed = RouteProbePreferences.measureSpeed(host)
                     val metric = host.text(
-                        cached?.let { presenter.styling.sampleLabel(it, isBest, isWorst) }
-                            ?: copy("Отклик: — · Скорость: —", "Response: — · Speed: —"),
+                        presenter.styling.sampleLabel(
+                            cached ?: RouteProbeSample(route.id, null, null),
+                            isBest, isWorst, showPing = showPing, showSpeed = showSpeed,
+                        ),
                         11f,
                         presenter.styling.gradeColor(grade),
                     ).apply {
@@ -317,8 +325,10 @@ internal class RoutePageView(
                     item.setOnClickListener { host.selectRoute(route) }
                     val probeRow = ProbeRouteRow(route, metric, progress, item)
                     if (isAwg) {
-                        metric.text = cached?.let { presenter.styling.sampleLabel(it, isBest, isWorst) }
-                            ?: copy("отклик: — · скорость: —", "response: — · speed: —")
+                        metric.text = presenter.styling.sampleLabel(
+                            cached ?: RouteProbeSample(route.id, null, null),
+                            isBest, isWorst, showPing = showPing, showSpeed = showSpeed,
+                        )
                         metric.setOnClickListener { presenter.startAwgProbe(probeRow) }
                     }
                     rowById[route.id] = probeRow
@@ -395,6 +405,7 @@ internal class RoutePageView(
                 }
             }
             val countryGroup = routeGroup()
+            countryCards.add(countryGroup)
             val countrySelected = countryRoutes.any { it.id == selectedId }
             countryGroup.background = host.rowSurface(countrySelected, 22f)
             countryGroup.clipToOutline = true
@@ -414,12 +425,34 @@ internal class RoutePageView(
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(root)
-            setOnScrollChangeListener { _, _, scrollY, _, _ -> onScrollChanged(scrollY) }
+            val distance = host.dp(64)
+            val travel = host.dp(8)
+            val dock = host.dp(LiquidGlassDock.HEIGHT_DP + 12)
+            val applyMotion = {
+                val viewport = height - dock
+                for (i in countryCards.indices) {
+                    val card = countryCards[i]
+                    val edge = if (host.pageMotionEnabled && viewport > distance * 2) {
+                        PageMotion.edge(card.top - scrollY, card.bottom - scrollY, viewport, distance)
+                    } else 0f
+                    val amount = kotlin.math.abs(edge)
+                    card.translationY = edge * travel
+                    card.alpha = 1f - .42f * amount
+                    card.scaleX = 1f - .045f * amount
+                    card.scaleY = card.scaleX
+                }
+            }
+            updateScrollMotion = applyMotion
+            root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyMotion() }
+            setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                onScrollChanged(scrollY)
+                applyMotion()
+            }
             post { scrollTo(0, initialScrollY) }
         }
     }
 
-    private fun buildLteWhitelistRow(route: DeyttRoute, selected: Boolean): View {
+    internal fun buildLteWhitelistRow(route: DeyttRoute, selected: Boolean): View {
         val root = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -501,7 +534,7 @@ internal class RoutePageView(
         return root
     }
 
-    private fun lteRenewalText(meta: SubscriptionMetadata): String {
+    internal fun lteRenewalText(meta: SubscriptionMetadata): String {
         val cal = java.util.Calendar.getInstance()
         cal.add(java.util.Calendar.MONTH, 1)
         val ruMonth = when (cal.get(java.util.Calendar.MONTH)) {
@@ -544,15 +577,16 @@ internal class RoutePageView(
         return copy("обход белых списков · до 1 $ruMonth", "whitelist bypass · until $enMonth")
     }
 
-    private fun routeGroup(): LinearLayout = LinearLayout(host).apply {
+    internal fun routeGroup(): LinearLayout = LinearLayout(host).apply {
         orientation = LinearLayout.VERTICAL
         clipChildren = false
         clipToPadding = false
     }
 
-    private fun appendToGroup(group: LinearLayout, item: View) {
+    internal fun appendToGroup(group: LinearLayout, item: View) {
         group.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             if (group.childCount > 0) topMargin = host.dp(7)
         })
     }
+
 }
