@@ -12,4 +12,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="native\win-x64\deytt_core.dll" Link="deytt_core.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('native\win-x64\deytt_core.dll')" />
+  </ItemGroup>
+  <Target Name="BuildRustCore" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT' And !Exists('native\win-x64\deytt_core.dll')">
+    <Exec Command="powershell -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\scripts\build-rust-core.ps1&quot;" />
+  </Target>
 </Project>

@@ -1,21 +1,23 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace DeyttConnect.Protocol;
 
 public static class RouteRegion
 {
-    private static readonly Regex NetworkTag = new(@"\Aroute:([A-Z]{2}):(VLESS|TROJAN|HYSTERIA2|TUIC|ANYTLS)\z",
-        RegexOptions.CultureInvariant);
-
-    public static bool IsCountryCode(string? code) => code is [>= 'A' and <= 'Z', >= 'A' and <= 'Z'];
+    public static bool IsCountryCode(string? code) => NativeCore.IsCountryCode(code);
 
     public static bool TryParseTag(string tag, out string country, out string protocol)
     {
-        var match = NetworkTag.Match(tag);
-        country = match.Groups[1].Value;
-        protocol = match.Groups[2].Value;
-        return match.Success;
+        var parsed = NativeCore.ParseTag(tag);
+        if (parsed is null)
+        {
+            country = "";
+            protocol = "";
+            return false;
+        }
+        country = parsed.Country;
+        protocol = parsed.Protocol;
+        return true;
     }
 
     public static string Name(string code, bool english = false)
@@ -31,7 +33,5 @@ public static class RouteRegion
         }
     }
 
-    public static string Flag(string code) => IsCountryCode(code)
-        ? string.Concat(char.ConvertFromUtf32(0x1F1E6 + code[0] - 'A'), char.ConvertFromUtf32(0x1F1E6 + code[1] - 'A'))
-        : "\u25c9";
+    public static string Flag(string code) => NativeCore.Flag(code);
 }

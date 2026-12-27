@@ -26,3 +26,5 @@ app/src/main/jniLibs/
 
 # Local agent instructions
 AGENTS.md
+rust/deytt-core/target/
+windows/DeyttConnect.Protocol/native/

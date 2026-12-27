@@ -37,9 +37,6 @@ public static class LocalBypass
         ("google dns 2", "ping:8.8.4.4"),
     ];
 
-    public static string? Recommend(IEnumerable<LocalStrategyResult> results, string current) => results
-        .Where(result => result.State == "complete" && result.PrimarySuccesses > 0)
-        .OrderByDescending(result => result.PrimarySuccesses).ThenByDescending(result => result.ServiceSuccesses)
-        .ThenByDescending(result => result.Successes).ThenBy(result => result.ResponseTime)
-        .ThenByDescending(result => result.Strategy == current).Select(result => result.Strategy).FirstOrDefault();
+    public static string? Recommend(IEnumerable<LocalStrategyResult> results, string current) =>
+        NativeCore.RecommendLocalStrategy(results, current);
 }

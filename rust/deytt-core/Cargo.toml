@@ -1,0 +1,20 @@
+[package]
+name = "deytt-core"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Deytt"
+
+[lib]
+name = "deytt_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
