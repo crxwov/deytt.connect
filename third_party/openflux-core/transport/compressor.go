@@ -38,10 +38,7 @@ func (c *CompressedTransport) Receive(callback func([]byte)) {
 
 func compress(data []byte) []byte {
 	if len(data) <= MinCompressSize {
-		out := make([]byte, 1, len(data)+1)
-		out[0] = 0x00
-		out = append(out, data...)
-		return out
+		return append([]byte{0x00}, data...)
 	}
 
 	var buf bytes.Buffer
@@ -51,11 +48,8 @@ func compress(data []byte) []byte {
 	w.Write(data)
 	w.Close()
 
-	if buf.Len() >= len(data)+1 {
-		out := make([]byte, 1, len(data)+1)
-		out[0] = 0x00
-		out = append(out, data...)
-		return out
+	if buf.Len() > len(data) {
+		return append([]byte{0x00}, data...)
 	}
 
 	return buf.Bytes()

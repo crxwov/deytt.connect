@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -448,7 +449,12 @@ func (e *EncryptedTransport) Send(data []byte) error {
 		e.sendErr.Add(1)
 		return fmt.Errorf("create packet nonce: %w", err)
 	}
-	packet := make([]byte, 0, len(header)+len(nonce)+len(data)+keys.send.Overhead())
+	overhead := len(header) + len(nonce) + keys.send.Overhead()
+	if len(data) > math.MaxInt-overhead {
+		e.sendErr.Add(1)
+		return errors.New("encrypted packet too large")
+	}
+	packet := make([]byte, 0, len(data)+overhead)
 	packet = append(packet, header...)
 	packet = append(packet, nonce...)
 	packet = keys.send.Seal(packet, nonce, data, header)

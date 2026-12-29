@@ -9,6 +9,8 @@ Only the shared Session/framing/encryption/stripe layers, Cups carrier, protecte
 
 Local patches:
 
+- Transport framing avoids unchecked capacity additions for raw and encrypted packets. Wire formats are unchanged.
+
 - `netbind/protector.go`: install a fail-closed socket control callback, drain callbacks on close before JNI reference release, reject late callbacks. Defaults use a fresh HTTP pool without environment proxies. Pure Go DNS exposes UDP/TCP sockets to protection and accepts physical-network IPv4 resolver addresses.
 - `transport/cupsonline/cupsonline.go`: bounded HTTP response bodies, 128 send records per room, 16 KiB socket buffers and 128 KiB WebSocket frames; remove CLI room-list banners; fail when saved rooms disappear instead of silently changing a managed profile.
 - `transport/striped.go`: retain the upstream Cups sequence/reorder/ARQ wire layer; use a 4096-piece window and 256-piece delivery queue, reject oversized pre-authentication pieces, bound frame reassembly to approximately 1 MiB, and stop the delivery goroutine with the session. Wire headers and cryptography are unchanged.
