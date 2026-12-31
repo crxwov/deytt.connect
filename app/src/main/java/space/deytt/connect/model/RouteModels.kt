@@ -5,7 +5,7 @@ import androidx.core.content.edit
 import org.json.JSONObject
 import java.util.Locale
 
-enum class TunnelEngine { LIBBOX, AMNEZIAWG, OPENFLUX, LOCAL }
+enum class TunnelEngine { LIBBOX, AMNEZIAWG, OPENFLUX, LOCAL, L3AP }
 
 enum class RouteProtocol(val title: String, val detail: String) {
     LOCAL("byedpi", "локальный обход dpi · без смены ip"),
@@ -19,7 +19,8 @@ enum class RouteProtocol(val title: String, val detail: String) {
     LTE("lte", "обход белых списков"),
     AWG15("amneziawg 1.5", "маскировка трафика"),
     AWG31("amneziawg 3.1", "новая маскировка трафика"),
-    OPENFLUX("обход · германия", "через cups → германию");
+    OPENFLUX("обход · германия", "через cups → германию"),
+    L3AP("l3ap/2", "h3/h2/split + uTLS");
 
     val bypassNotificationLabel: String
         get() = when (this) {
@@ -35,6 +36,7 @@ enum class RouteProtocol(val title: String, val detail: String) {
             AWG15 -> "awg 1.5"
             AWG31 -> "awg 3.1"
             OPENFLUX -> "openflux"
+            L3AP -> "l3ap"
         }
 }
 
@@ -133,6 +135,7 @@ class SelectedRouteStore(context: Context) {
                         "HYSTERIA2" -> RouteProtocol.HYSTERIA2
                         "TUIC" -> RouteProtocol.TUIC
                         "ANYTLS" -> RouteProtocol.ANYTLS
+                        "L3AP" -> RouteProtocol.L3AP
                         else -> protocol
                     }
                 }
@@ -140,6 +143,15 @@ class SelectedRouteStore(context: Context) {
                 countryCode = "DE"
                 flag = RouteCatalog.flag("DE")
                 protocol = RouteProtocol.OPENFLUX
+            } else if (engine == TunnelEngine.L3AP) {
+                val mark = Regex("^route:([A-Z]{2}):L3AP$", RegexOption.IGNORE_CASE)
+                    .find(configTag)?.groupValues?.get(1)?.uppercase()
+                    ?: Regex("^l3ap:([A-Z]{2})$", RegexOption.IGNORE_CASE)
+                        .find(id)?.groupValues?.get(1)?.uppercase()
+                    ?: "FI"
+                countryCode = mark
+                flag = RouteCatalog.flag(mark)
+                protocol = RouteProtocol.L3AP
             } else if (engine == TunnelEngine.AMNEZIAWG) {
                 val mark = Regex("^([A-Z]{2})(?:$|[-_\\s:])", RegexOption.IGNORE_CASE)
                     .find(id)?.groupValues?.get(1)?.uppercase()
@@ -194,7 +206,7 @@ object RouteCatalog {
         .find(profile.shortLabel.trim())?.groupValues?.get(1)?.uppercase(Locale.ROOT)
 
     @Suppress("UNUSED_PARAMETER")
-    fun from(config: String, awgProfiles: List<AwgProfile>, openFluxProfiles: List<OpenFluxProfile> = emptyList()): List<DeyttRoute> {
+    fun from(config: String, awgProfiles: List<AwgProfile>, openFluxProfiles: List<OpenFluxProfile> = emptyList(), hasL3apProfile: Boolean = false): List<DeyttRoute> {
         val automaticTag = autoTag(config)
         require(automaticTag.isNotBlank()) { "В подписке отсутствует автоподбор" }
         val routes = mutableListOf(
@@ -257,6 +269,38 @@ object RouteCatalog {
                 TunnelEngine.AMNEZIAWG,
                 profileName = profile.label,
                 isCascade = isAwgCascadeConfig(profile.config, country),
+            )
+        }
+        val l3apRoutes = space.deytt.connect.storage.L3apProfileStore.parseSubscriptionRoutes(config)
+        for (tag in l3apRoutes.keys) {
+            val parts = tag.split(':')
+            if (parts.size != 3 || parts[0] != "route" || parts[2] != "L3AP") continue
+            val country = parts[1].takeIf(::isCountryCode) ?: continue
+            routes += DeyttRoute(
+                tag,
+                country,
+                countryName(country),
+                flag(country),
+                RouteProtocol.L3AP,
+                TunnelEngine.L3AP,
+                tag,
+                profileName = null,
+                transportLabel = "l3ap",
+                isCascade = false,
+            )
+        }
+        if (hasL3apProfile && l3apRoutes.isEmpty()) {
+            routes += DeyttRoute(
+                "route:FI:L3AP",
+                "FI",
+                countryName("FI"),
+                flag("FI"),
+                RouteProtocol.L3AP,
+                TunnelEngine.L3AP,
+                "route:FI:L3AP",
+                profileName = null,
+                transportLabel = "l3ap",
+                isCascade = false,
             )
         }
         return routes

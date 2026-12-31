@@ -177,7 +177,8 @@ internal static partial class TunnelProfileBuilder
         IReadOnlyList<string>? customBypassProcesses,
         bool isVpnOnly,
         string engineTag,
-        string? geoDirectory = null)
+        string? geoDirectory = null,
+        bool usesLocalXray = false)
     {
         var routeRules = route["rules"] as JsonArray
                          ?? throw new InvalidDataException("Subscription route rules are invalid.");
@@ -259,14 +260,20 @@ internal static partial class TunnelProfileBuilder
             ["action"] = "reject",
         };
 
-        const string clientProcess = "DeyttConnect.Windows.exe";
-        var customRuleNodes = new JsonArray
+        var clientProcess = GetClientProcessName(OperatingSystem.IsWindows());
+        var xrayProcess = GetXrayProcessName(OperatingSystem.IsWindows());
+        var customRuleNodes = new JsonArray();
+        if (usesLocalXray)
+            customRuleNodes.Add(new JsonObject { ["process_name"] = new JsonArray(xrayProcess), ["outbound"] = "direct" });
+        customRuleNodes.Add(new JsonObject { ["process_name"] = new JsonArray(clientProcess), ["outbound"] = engineTag });
+        customRuleNodes.Add(new JsonObject { ["domain_suffix"] = new JsonArray("deytt.space"), ["outbound"] = engineTag });
+        // The embedded map runs in a shared WebView2 executable.
+        customRuleNodes.Add(new JsonObject { ["domain"] = new JsonArray("photon.komoot.io"), ["outbound"] = engineTag });
+        customRuleNodes.Add(new JsonObject
         {
-            new JsonObject { ["process_name"] = new JsonArray(clientProcess), ["outbound"] = engineTag },
-            new JsonObject { ["domain_suffix"] = new JsonArray("deytt.space"), ["outbound"] = engineTag },
-            // The embedded map runs in a shared WebView2 executable.
-            new JsonObject { ["domain"] = new JsonArray("photon.komoot.io"), ["outbound"] = engineTag },
-        };
+            ["process_name"] = new JsonArray(OperatingSystem.IsWindows() ? "l3ap.exe" : "l3ap"),
+            ["outbound"] = "direct",
+        });
         foreach (var pr in processRules)
             customRuleNodes.Add(pr);
 
@@ -311,7 +318,8 @@ internal static partial class TunnelProfileBuilder
         foreach (var rule in routeRules)
         {
             if (!inserted && rule is JsonObject obj &&
-                ReadString(obj, "action") is not ("sniff" or "hijack-dns"))
+                ReadString(obj, "action") is not ("sniff" or "hijack-dns") &&
+                !IsBootstrapDirectRule(obj))
             {
                 if (!hasIpv6Rule)
                     merged.Add(ipv6Reject.DeepClone());
@@ -423,7 +431,36 @@ internal static partial class TunnelProfileBuilder
                     "api.ipify.org", "ipinfo.io", "photon.komoot.io"),
                 ["action"] = "route", ["server"] = "remote-dns",
             });
+            if (resolvers.OfType<JsonObject>().Any(s => ReadString(s, "tag") == "local-dns"))
+            {
+                if (usesLocalXray)
+                {
+                    rules.Insert(0, new JsonObject
+                    {
+                        ["process_name"] = new JsonArray(xrayProcess),
+                        ["action"] = "route",
+                        ["server"] = "local-dns",
+                    });
+                }
+                rules.Add(new JsonObject
+                {
+                    ["process_name"] = new JsonArray(OperatingSystem.IsWindows() ? "l3ap.exe" : "l3ap"),
+                    ["action"] = "route",
+                    ["server"] = "local-dns",
+                });
+            }
         }
     }
+
+    private static bool IsBootstrapDirectRule(JsonObject rule) =>
+        ReadString(rule, "outbound") == "direct" &&
+        ((rule["ip_is_private"] is JsonValue isPrivate && isPrivate.TryGetValue<bool>(out var flag) && flag) ||
+         rule.ContainsKey("ip_cidr"));
+
+    internal static string GetClientProcessName(bool isWindows) =>
+        isWindows ? "DeyttConnect.Windows.exe" : "DeyttConnect.Windows";
+
+    internal static string GetXrayProcessName(bool isWindows) =>
+        isWindows ? "xray.exe" : "xray";
 
 }

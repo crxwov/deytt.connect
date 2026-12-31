@@ -116,6 +116,8 @@ def inspect_apk(apk, qa=False, expected_version=None, expected_version_code=None
                 raise ValueError("amneziawg domain-routing backend missing")
             if not any(name.endswith("/libopenflux_jni.so") for name in names):
                 raise ValueError("OpenFlux transport backend missing")
+            if not any(name.endswith("/libl3ap_jni.so") for name in names):
+                raise ValueError("l3ap/2 transport backend missing")
         run(tool("zipalign"), "-c", "-P", "16", "4", str(inspect_path))
         return identity
     finally:

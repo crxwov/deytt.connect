@@ -65,6 +65,7 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.HttpsURLConnection
 import org.amnezia.awg.config.Config
 import space.deytt.awg.AwgProxyBackend
+import space.deytt.connect.storage.L3apProfileStore
 import space.deytt.openflux.OpenFluxProxyBackend
 import java.io.BufferedReader
 import java.io.StringReader
@@ -170,8 +171,11 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     internal var tunnel: ParcelFileDescriptor? = null
     internal var awgProxy: AwgProxyBackend? = null
     internal val probeAwgProxies = java.util.Collections.synchronizedList(mutableListOf<AwgProxyBackend>())
+    internal val probeL3apSessionIds = java.util.Collections.synchronizedList(mutableListOf<String>())
     internal var openFluxProxy: OpenFluxProxyBackend? = null
     internal var openFluxExpiry: Long? = null
+    internal var l3apConnection: ServiceConnection? = null
+    @Volatile internal var l3apRunning = false
     @Volatile private var activeCanary: HttpsURLConnection? = null
     @Volatile private var previousVpnNetworks: Set<Pair<Network, String>> = emptySet()
     internal var activeRuntimeConfig: String? = null
@@ -208,6 +212,24 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (BuildConfig.DEBUG && intent?.action == ACTION_START) {
+            intent.getStringExtra("debug_l3ap_profile_json")?.takeIf { it.isNotBlank() }?.let { json ->
+                L3apProfileStore.save(this, json)
+                SelectedRouteStore(this).save(
+                    DeyttRoute(
+                        "l3ap:FI",
+                        "FI",
+                        RouteCatalog.countryName("FI"),
+                        RouteCatalog.flag("FI"),
+                        RouteProtocol.L3AP,
+                        TunnelEngine.L3AP,
+                        "l3ap:FI",
+                        profileName = "fi · l3ap/2",
+                        transportLabel = "l3ap/2",
+                    ),
+                )
+            }
+        }
         if (intent?.action == ACTION_START && intent.getBooleanExtra("local_measure", false) != true && LocalStrategyProbe.running) {
             operation.incrementAndGet()
             stopTunnel()
@@ -363,6 +385,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         config: String,
         routeTags: List<String>,
         awgRouteIds: List<String>,
+        l3apRouteTags: List<String>,
         method: RouteProbeMethod,
         token: String,
         measurePing: Boolean,
@@ -373,7 +396,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
     ) {
         var stage = "profile validation"
         var probeXrayStarted = false
-        val allTags = (routeTags + awgRouteIds).distinct()
+        val allTags = (routeTags + awgRouteIds + l3apRouteTags).distinct()
         try {
             val sessions = linkedMapOf<String, RouteProbeSession>()
             val distinctLibboxTags = routeTags.distinct()
@@ -452,6 +475,31 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                         Log.w(TAG, "AWG proxy setup failed for ${safeRouteLogLabel(awgId)} (${probeFailureKind(error)})")
                         if (operation.get() == operationId && routeProbeOnly) {
                             sendRouteProbeResult(requestId, awgId, null, routeProbeError(error), stage = "failed")
+                        }
+                    }
+                }
+            }
+            val distinctL3apTags = l3apRouteTags.distinct()
+            if (distinctL3apTags.isNotEmpty()) {
+                stage = "l3ap proxy setup"
+                val subL3ap = L3apProfileStore.parseSubscriptionRoutes(config)
+                val fallbackL3ap = if (subL3ap.isEmpty()) L3apProfileStore.load(this) else null
+                distinctL3apTags.forEach { l3Tag ->
+                    if (operation.get() != operationId || !routeProbeOnly) return
+                    runCatching {
+                        val profileJson = subL3ap[l3Tag] ?: fallbackL3ap
+                            ?: throw IllegalStateException("Профиль l3ap/2 не найден")
+                        val username = UUID.randomUUID().toString()
+                        val password = UUID.randomUUID().toString()
+                        val sessionId = "probe-${UUID.randomUUID()}"
+                        val protector = createL3apProtector(bindUnderlying = true)
+                        probeL3apSessionIds.add(sessionId)
+                        val port = L3apTunnelController.startProbe(this, sessionId, profileJson, username, password, protector)
+                        sessions[l3Tag] = RouteProbeSession(port, username, password, socks5 = true)
+                    }.onFailure { error ->
+                        Log.w(TAG, "L3AP proxy setup failed for ${safeRouteLogLabel(l3Tag)} (${probeFailureKind(error)})")
+                        if (operation.get() == operationId && routeProbeOnly) {
+                            sendRouteProbeResult(requestId, l3Tag, null, routeProbeError(error), stage = "failed")
                         }
                     }
                 }
@@ -916,6 +964,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         val measurePing = intent.getBooleanExtra(RouteProbeClient.EXTRA_MEASURE_PING, true)
         val routeTags = intent.getStringArrayListExtra("route_tags").orEmpty()
         val awgRouteIds = intent.getStringArrayListExtra(RouteProbeClient.EXTRA_AWG_ROUTE_IDS).orEmpty()
+        val l3apRouteTags = intent.getStringArrayListExtra(RouteProbeClient.EXTRA_L3AP_ROUTE_TAGS).orEmpty()
         val method = runCatching {
             RouteProbeMethod.valueOf(intent.getStringExtra("method") ?: RouteProbeMethod.HEAD.name)
         }.getOrDefault(RouteProbeMethod.HEAD)
@@ -929,7 +978,8 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             stopSelf(startId)
             return
         }
-        if (requestId.isBlank() || (routeTags.isEmpty() && awgRouteIds.isEmpty()) || (routeTags.isNotEmpty() && config.isNullOrBlank())) {
+        if (requestId.isBlank() || (routeTags.isEmpty() && awgRouteIds.isEmpty() && l3apRouteTags.isEmpty()) ||
+            ((routeTags.isNotEmpty() || l3apRouteTags.isNotEmpty()) && config.isNullOrBlank())) {
             sendRouteProbeResult(requestId, "", null, "Не удалось подготовить проверку", complete = true)
             stopSelf(startId)
             return
@@ -945,7 +995,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         try {
             startForegroundCompat("Проверяем маршрут через прокси…")
             reportRouteProbeStage(requestId, "accepted", requestStartedAt)
-            executor.execute { runRouteProbe(requestId, config.orEmpty(), routeTags, awgRouteIds, method, token, measurePing, operationId, startId, requestStartedAt, cancellation) }
+            executor.execute { runRouteProbe(requestId, config.orEmpty(), routeTags, awgRouteIds, l3apRouteTags, method, token, measurePing, operationId, startId, requestStartedAt, cancellation) }
         } catch (error: Throwable) {
             if (activeRouteProbeRequestId == requestId) {
                 sendRouteProbeResult(requestId, "", null, "Не удалось запустить проверку", complete = true)
@@ -984,6 +1034,12 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 isDaemon = true
                 start()
             }
+        }
+        val l3apIds = synchronized(probeL3apSessionIds) {
+            probeL3apSessionIds.toList().also { probeL3apSessionIds.clear() }
+        }
+        if (l3apIds.isNotEmpty()) {
+            l3apIds.forEach { sid -> runCatching { L3apTunnelController.stopProbe(this, sid) } }
         }
         runCatching { tunnel?.close() }
         tunnel = null
@@ -1119,6 +1175,57 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         CdnLteXrayController.stop(this)
     }
 
+    @Synchronized
+    internal fun bindL3apToTunnel(operationId: Long) {
+        ensureCurrent(operationId)
+        check(l3apConnection == null)
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, service: IBinder) = Unit
+            override fun onServiceDisconnected(name: ComponentName) {
+                if (operation.get() == operationId && runtimeRunning && l3apConnection === this) {
+                    Log.w(TAG, "L3ap service disconnected")
+                }
+            }
+        }
+        check(L3apTunnelController.bindForTunnel(this, connection)) { "Не удалось привязать процесс l3ap/2" }
+        l3apConnection = connection
+    }
+
+    private fun createL3apProtector(bindUnderlying: Boolean = true): android.os.Binder =
+        object : android.os.Binder() {
+            override fun onTransact(
+                code: Int,
+                data: android.os.Parcel,
+                reply: android.os.Parcel?,
+                flags: Int,
+            ): Boolean {
+                if (code != L3apTunnelController.TRANSACT_PROTECT_FD) {
+                    return super.onTransact(code, data, reply, flags)
+                }
+                val pfd = data.readFileDescriptor() ?: return false
+                val ok = pfd.use {
+                    val protected = this@ConnectVpnService.protect(it.fd)
+                    if (bindUnderlying) {
+                        runCatching { networkBridge.bindSocketToUnderlying(it.fd) }
+                    }
+                    protected
+                }
+                reply?.writeInt(if (ok) 1 else 0)
+                return true
+            }
+        }
+
+    internal fun stopTunnelL3ap() {
+        val connection = l3apConnection
+        l3apConnection = null
+        l3apRunning = false
+        if (connection != null) {
+            runCatching { unbindService(connection) }
+                .onFailure { Log.w(TAG, "Failed to release l3ap service binding", it) }
+        }
+        L3apTunnelController.stop(this)
+    }
+
     internal fun startTunnel(operationId: Long, recoveryRoute: SelectedRoute? = null) {
         val startedAt = android.os.SystemClock.elapsedRealtime()
         var pendingOpenFlux: OpenFluxProxyBackend? = null
@@ -1139,7 +1246,14 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             } else null
             val config = SubscriptionStore(this).readCurrent()
                 ?: if (parsedAwg != null) defaultAwgBaseConfig() else null
-            checkNotNull(config) { "Нет сохранённой подписки" }
+            val l3apProfile = if (selected.engine == TunnelEngine.L3AP) {
+                val subL3ap = config?.let(L3apProfileStore::parseSubscriptionRoutes).orEmpty()
+                val fallback = if (subL3ap.isEmpty()) L3apProfileStore.load(this) else null
+                subL3ap[selected.configTag] ?: fallback ?: error("Профиль l3ap/2 отсутствует")
+            } else null
+            val resolvedConfig = config ?: if (l3apProfile != null) defaultAwgBaseConfig() else null
+            checkNotNull(resolvedConfig) { "Нет сохранённой подписки" }
+            val effectiveConfig = resolvedConfig
             // Endpoint hostname resolution must not hold the lifecycle lock:
             // Android calls stop/revoke on its main thread.
             val awgUserspace = parsedAwg?.toAwgUserspaceString()?.let(RuntimeProfile::clampAwgKeepalive)
@@ -1160,10 +1274,12 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             } else null
             val openFluxUsername = UUID.randomUUID().toString()
             val openFluxPassword = UUID.randomUUID().toString()
-            val xrayOnlyTags: Set<String>? = if (parsedAwg == null && openFluxProfile == null &&
+            val l3apUsername = UUID.randomUUID().toString()
+            val l3apPassword = UUID.randomUUID().toString()
+            val xrayOnlyTags: Set<String>? = if (parsedAwg == null && openFluxProfile == null && l3apProfile == null &&
                 selected.configTag != CdnLteProfile.ROUTE_TAG
             ) {
-                val availableXrayTags = XrayRouteProfile.routeTags(config)
+                val availableXrayTags = XrayRouteProfile.routeTags(effectiveConfig)
                 when {
                     availableXrayTags.isEmpty() -> emptySet()
                     selected.id == "auto" -> null
@@ -1183,7 +1299,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 }
             } else emptySet()
             val xrayRoutes = if (xrayOnlyTags == null || xrayOnlyTags.isNotEmpty()) {
-                XrayRouteProfile.prepare(config, onlyTags = xrayOnlyTags, resolve = ::resolveXrayHost)
+                XrayRouteProfile.prepare(effectiveConfig, onlyTags = xrayOnlyTags, resolve = ::resolveXrayHost)
             } else null
             if (xrayRoutes != null) {
                 ensureCurrent(operationId)
@@ -1193,10 +1309,10 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             }
             val cdnLteConfig = if (selected.configTag == CdnLteProfile.ROUTE_TAG) {
                 val port = CdnLteProfile.allocateSocksPort()
-                val resolvedIps = CdnLteProfile.resolveIps(config, networkBridge::resolveHost)
+                val resolvedIps = CdnLteProfile.resolveIps(effectiveConfig, networkBridge::resolveHost)
                 ensureCurrent(operationId)
                 bindXrayToTunnel(operationId)
-                CdnLteXrayController.start(this, CdnLteProfile.buildXrayConfig(config, port, resolvedIps))
+                CdnLteXrayController.start(this, CdnLteProfile.buildXrayConfig(effectiveConfig, port, resolvedIps))
                 ensureCurrent(operationId)
                 port to resolvedIps
             } else null
@@ -1209,6 +1325,15 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                         override fun dnsServers(): Array<String> = physicalDnsServers()
                     })
             }
+            val l3apPort: Int? = if (l3apProfile != null) {
+                ensureCurrent(operationId)
+                bindL3apToTunnel(operationId)
+                val l3apProtector = createL3apProtector(bindUnderlying = true)
+                val port = L3apTunnelController.start(this, l3apProfile, l3apUsername, l3apPassword, l3apProtector)
+                l3apRunning = true
+                ensureCurrent(operationId)
+                port
+            } else null
             var autoGroupTag: String? = null
             synchronized(this) {
                 ensureCurrent(operationId)
@@ -1218,14 +1343,16 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 val customPackages = userSplitStore.readPackages()
                 val splitMode = userSplitStore.readMode()
                 val geoRuleSets = ensureLocalGeoRuleSets()
-                val routed = if (pendingOpenFlux != null) {
+                val routed = if (l3apPort != null) {
+                    SplitTunnelProfile.forL3ap(effectiveConfig, l3apPort, l3apUsername, l3apPassword, customDomains, customPackages, splitMode, geoRuleSets)
+                } else if (pendingOpenFlux != null) {
                     check(openFluxOwner != null && OpenFluxProfileStore.owner(this) == openFluxOwner) { "Аккаунт изменён" }
                     val proxy = pendingOpenFlux!!
                     openFluxProxy = proxy
                     pendingOpenFlux = null
                     openFluxExpiry = openFluxProfile!!.expiresAt
                     check(proxy.isConnected()) { "Маршрут обхода ещё не подтвердил защищённое соединение" }
-                    SplitTunnelProfile.forOpenFlux(config, proxy.port(), openFluxUsername, openFluxPassword, customDomains, customPackages, splitMode, geoRuleSets)
+                    SplitTunnelProfile.forOpenFlux(effectiveConfig, proxy.port(), openFluxUsername, openFluxPassword, customDomains, customPackages, splitMode, geoRuleSets)
                 } else if (parsedAwg != null) {
                     val local = parsedAwg.`interface`
                     val username = UUID.randomUUID().toString()
@@ -1239,9 +1366,9 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                         local.mtu.orElse(1280), username, password, this::protect,
                     )
                     awgProxy = proxy
-                    SplitTunnelProfile.forAwg(config, proxy.port, username, password, customDomains, customPackages, splitMode, geoRuleSets)
+                    SplitTunnelProfile.forAwg(effectiveConfig, proxy.port, username, password, customDomains, customPackages, splitMode, geoRuleSets)
                 } else {
-                    val source = xrayRoutes?.profile ?: config
+                    val source = xrayRoutes?.profile ?: effectiveConfig
                     val selectedTag = if (selected.id == "auto") {
                         RouteCatalog.autoTag(source).ifBlank { selected.configTag }
                     } else selected.configTag
@@ -1275,7 +1402,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
                 cdnLteConfig?.let { (port, addresses) ->
                     if (addresses.size > 1) {
                         ensureCurrent(operationId)
-                        CdnLteXrayController.start(this, CdnLteProfile.buildXrayConfig(config, port, addresses.drop(1)))
+                        CdnLteXrayController.start(this, CdnLteProfile.buildXrayConfig(effectiveConfig, port, addresses.drop(1)))
                     }
                 }
             })
@@ -1320,6 +1447,9 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
             }
         } catch (error: Throwable) {
             runCatching { pendingOpenFlux?.close() }
+            if (l3apRunning || l3apConnection != null) {
+                runCatching { stopTunnelL3ap() }
+            }
             if (operation.get() != operationId) return
             if (recoveryRoute != null) throw error
             Log.w(TAG, "Unable to start VPN: ${safeNetworkFailure(error)}")
@@ -1955,7 +2085,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
 
     @Synchronized
     internal fun stopTunnel() {
-        if (!started && commandServer == null && tunnel == null && awgProxy == null && openFluxProxy == null) {
+        if (!started && commandServer == null && tunnel == null && awgProxy == null && openFluxProxy == null && !l3apRunning) {
             runtimeRunning = false
             releaseWakeLock()
             stopForegroundCompat()
@@ -2001,6 +2131,7 @@ open class ConnectVpnService : VpnService(), CommandServerHandler, PlatformInter
         runCatching { openFluxProxy?.close() }
         openFluxProxy = null
         openFluxExpiry = null
+        stopTunnelL3ap()
         activeRuntimeConfig = null
     }
 

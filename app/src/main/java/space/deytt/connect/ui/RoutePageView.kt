@@ -51,11 +51,12 @@ internal class RoutePageView(
         val selectedId = host.getCachedSelectedRoute().id
         val countryGroups = RouteCatalog.countryGroups(routes)
         val material = DeyttUi.style == InterfaceStyle.MATERIAL
+        val compactRu = material && AppLanguage.current(host) == AppLanguage.RU
         expandedCountryCodes.retainAll(countryGroups.mapTo(mutableSetOf()) { it.first })
         val root = host.screen(withBackdrop = true)
         root.addView(host.header("", "Маршруты"))
         root.addView(spacer(8, host))
-        root.addView(host.text(
+        if (!material) root.addView(host.text(
             copy(
                 "Откройте страну — проверим отклик её маршрутов и скорость по очереди. Дождитесь результата.",
                 "Open a country to check its routes. Response checks start together; speed tests follow one by one.",
@@ -72,7 +73,16 @@ internal class RoutePageView(
         val labels = (subscriptionRow as? ViewGroup)?.getChildAt(1) as? LinearLayout
         val subtitleView = labels?.getChildAt(1) as? TextView
 
+        fun showRefreshIdle() {
+            if (material) subtitleView?.visibility = View.GONE
+            else {
+                subtitleView?.text = host.uiCopy(copy("Загрузить доступные маршруты", "Load available routes"))
+                subtitleView?.setTextColor(MUTED)
+            }
+        }
+
         fun applyRefreshState(animateSuccess: Boolean = false) {
+            subtitleView?.visibility = View.VISIBLE
             if (SubscriptionRefreshState.inFlight) {
                 val phaseText = SubscriptionRefreshState.phaseDescription.ifBlank {
                     copy("Обновляем подписку и маршруты…", "Refreshing subscription and routes…")
@@ -107,8 +117,7 @@ internal class RoutePageView(
                     if (!SubscriptionRefreshState.inFlight &&
                         (android.os.SystemClock.elapsedRealtime() - SubscriptionRefreshState.lastSuccessTimestamp >= 3900L)
                     ) {
-                        subtitleView?.text = host.uiCopy(copy("Загрузить доступные маршруты", "Load available routes"))
-                        subtitleView?.setTextColor(MUTED)
+                        showRefreshIdle()
                     }
                 }, (4000L - elapsedSinceSuccess).coerceAtLeast(100L))
                 return
@@ -122,8 +131,7 @@ internal class RoutePageView(
                 return
             }
 
-            subtitleView?.text = host.uiCopy(copy("Загрузить доступные маршруты", "Load available routes"))
-            subtitleView?.setTextColor(MUTED)
+            showRefreshIdle()
         }
 
         subscriptionRow.setOnClickListener {
@@ -158,10 +166,9 @@ internal class RoutePageView(
         root.addView(subscriptionRow)
         root.addView(spacer(14, host))
 
-        root.addView(host.sectionLabel("быстрый выбор"))
         val quickGroup = routeGroup()
         routes.firstOrNull { it.protocol == RouteProtocol.LOCAL }?.let { route ->
-            appendToGroup(quickGroup, host.row("byedpi", copy("без смены ip · автоматический подбор", "keeps ip · automatic strategy"), "ROUTE_AUTO",
+            appendToGroup(quickGroup, host.row("byedpi", if (compactRu) "без смены ip" else copy("без смены ip · автоматический подбор", "keeps ip · automatic strategy"), "ROUTE_AUTO",
                 copy("подобрать", "check"), emphasis = selectedId == route.id)
                 .apply { setOnClickListener {
                     LocalStrategyDialog.show(host)
@@ -170,8 +177,9 @@ internal class RoutePageView(
         routes.firstOrNull { it.protocol == RouteProtocol.AUTO }?.let { route ->
             val isSelected = selectedId == route.id
             val actionText = if (isSelected) copy("выбрано", "selected") else copy("выбрать", "select")
-            val autoRow = host.row("Автоподбор", "Выберем доступный узел", "ROUTE_AUTO", actionText, emphasis = isSelected)
+            val autoRow = host.row("Автоподбор", if (compactRu) "" else "Выберем доступный узел", "ROUTE_AUTO", actionText, emphasis = isSelected)
                 .apply {
+                    if (compactRu) (getChildAt(1) as LinearLayout).getChildAt(1).visibility = View.GONE
                     setOnClickListener { host.selectRoute(route) }
                 }
             appendToGroup(quickGroup, autoRow)
@@ -179,7 +187,10 @@ internal class RoutePageView(
         routes.firstOrNull { it.protocol == RouteProtocol.RU_DE || it.protocol == RouteProtocol.LTE }?.let { route ->
             appendToGroup(quickGroup, buildLteWhitelistRow(route, selectedId == route.id))
         }
-        if (quickGroup.childCount > 0) root.addView(quickGroup)
+        if (quickGroup.childCount > 0) {
+            if (!compactRu) root.addView(host.sectionLabel("быстрый выбор"))
+            root.addView(quickGroup)
+        }
 
         root.addView(spacer(24, host))
         root.addView(host.sectionLabel(copy("Страны", "Countries")))
@@ -210,6 +221,7 @@ internal class RoutePageView(
                         TunnelEngine.AMNEZIAWG -> route.protocol.title
                         TunnelEngine.OPENFLUX -> route.protocol.title
                         TunnelEngine.LOCAL -> route.protocol.title
+                        TunnelEngine.L3AP -> route.protocol.title
                     }
                 }
             }.distinct().joinToString(" · ")
@@ -258,6 +270,7 @@ internal class RoutePageView(
                         RouteProtocol.TROJAN -> "trojan"
                         RouteProtocol.HYSTERIA2 -> "hysteria"
                         RouteProtocol.TUIC -> "tuic"
+                        RouteProtocol.L3AP -> "l3ap"
                         RouteProtocol.AWG15 -> "amneziawg 1.5"
                         RouteProtocol.AWG31 -> "amneziawg 3.1"
                         else -> route.profileName ?: route.protocol.title.lowercase()
@@ -272,8 +285,10 @@ internal class RoutePageView(
                         if (isDirect) copy("прямой · amneziawg", "direct · amneziawg") else copy("каскадный · amneziawg", "cascade · amneziawg")
                     } else when (route.protocol) {
                         RouteProtocol.VLESS, RouteProtocol.TROJAN,
-                        RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS ->
-                            if (isDirect) copy("прямой маршрут", "direct route") else copy("каскадный маршрут", "cascade route")
+                        RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS,
+                        RouteProtocol.L3AP ->
+                            if (compactRu) { if (isDirect) "напрямую" else "каскад" }
+                            else if (isDirect) copy("прямой маршрут", "direct route") else copy("каскадный маршрут", "cascade route")
                         else -> route.protocol.detail
                     }
                     val cached = storedSamples[route.id]
@@ -310,13 +325,22 @@ internal class RoutePageView(
                     if (material) {
                         item.setPadding(host.dp(10), host.dp(8), host.dp(10), host.dp(8))
                     }
+                    val materialLight = DeyttUi.materialLight
                     val protocolDrawable = when (route.protocol) {
-                        RouteProtocol.AWG15, RouteProtocol.AWG31 -> R.drawable.ic_amneziawg
-                        RouteProtocol.VLESS -> R.drawable.ic_xray
-                        RouteProtocol.TROJAN -> R.drawable.ic_trojan
-                        RouteProtocol.HYSTERIA2 -> R.drawable.ic_hysteria
-                        RouteProtocol.TUIC -> R.drawable.ic_tuic
-                        RouteProtocol.ANYTLS -> R.drawable.ic_anytls
+                        RouteProtocol.AWG15, RouteProtocol.AWG31 ->
+                            if (materialLight) R.drawable.ic_amneziawg_material_light else R.drawable.ic_amneziawg
+                        RouteProtocol.VLESS ->
+                            if (materialLight) R.drawable.ic_xray_material_light else R.drawable.ic_xray
+                        RouteProtocol.TROJAN ->
+                            if (materialLight) R.drawable.ic_trojan_material_light else R.drawable.ic_trojan
+                        RouteProtocol.HYSTERIA2 ->
+                            if (materialLight) R.drawable.ic_hysteria_material_light else R.drawable.ic_hysteria
+                        RouteProtocol.TUIC ->
+                            if (materialLight) R.drawable.ic_tuic_material_light else R.drawable.ic_tuic
+                        RouteProtocol.ANYTLS ->
+                            if (materialLight) R.drawable.ic_anytls_material_light else R.drawable.ic_anytls
+                        RouteProtocol.L3AP ->
+                            if (materialLight) R.drawable.ic_l3ap_material_light else R.drawable.ic_l3ap
                         else -> null
                     }
                     protocolDrawable?.let { resource ->
@@ -364,7 +388,7 @@ internal class RoutePageView(
                         })
                     } else detail.addView(item)
                 }
-                CountryProbeState(code, networkRoutes + awgRoutes, rowById, summary, summaryProgress)
+                CountryProbeState(code, networkRoutes + awgRoutes + countryRoutes.filter { it.engine == TunnelEngine.L3AP }, rowById, summary, summaryProgress)
             }
             if (code in expandedCountryCodes) countryState.value
             val countryTitle = if (RouteCatalog.isCountryCode(code)) AppLanguage.countryName(host, code) else first.country
@@ -427,6 +451,7 @@ internal class RoutePageView(
                     if (material) {
                         countryGroup.background = countrySurface(expanded)
                         getChildAt(0).background = flagSurface(expanded)
+                        host.animateBadge(getChildAt(0))
                     }
                     val chevron = findViewWithTag<android.widget.ImageView>("country-chevron")
                     val targetRotation = if (expanded) 270f else 90f

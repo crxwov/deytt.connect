@@ -31,7 +31,8 @@ internal sealed partial class EngineController
         {
             if (generation != Volatile.Read(ref _localGeneration))
                 return ProbeError("проверка отменена сменой режима");
-            var connected = OperatingSystem.IsWindows() && Snapshot.State == "connected" &&
+            var connected = (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) &&
+                Snapshot.State == "connected" &&
                 _engine is { HasExited: false };
             if (!connected && (Snapshot.State is "connected" or "starting" or "checking" ||
                 _engine is { HasExited: false }))
@@ -53,52 +54,103 @@ internal sealed partial class EngineController
                 gateHeld = false;
             }
 
-            var endpoints = CreateProbeEndpoints(routeTags, awgProfiles);
-            var requestedEndpoints = endpoints;
+            var requestedEndpoints = CreateProbeEndpoints(routeTags, awgProfiles);
+            var l3apTagSet = routeTags.Where(L3apRouteProfile.IsL3apTag).ToHashSet(StringComparer.Ordinal);
+            var singboxRouteTags = routeTags.Where(tag => !l3apTagSet.Contains(tag)).ToArray();
+            var l3apRequestedTags = routeTags.Where(l3apTagSet.Contains).ToArray();
+            IReadOnlyList<ProbeRouteEndpoint> endpoints = requestedEndpoints
+                .Where(endpoint => !l3apTagSet.Contains(endpoint.RouteTag)).ToArray();
+            var l3apEndpoints = new List<ProbeRouteEndpoint>();
+            var l3apFailed = new List<ServiceProbeResult>();
             lock (_probeProgressLock)
             {
                 _probeProgress.Clear();
-                foreach (var endpoint in endpoints)
+                foreach (var endpoint in requestedEndpoints)
                     _probeProgress[endpoint.RouteTag] = new ServiceProbeResult(endpoint.RouteTag, null, null, null,
                         "latency", 1);
             }
-            var xrayRoutes = await XrayRouteProfile.PrepareAsync(profile, ResolveDnsAddressesAsync, probeToken)
-                .ConfigureAwait(false);
-            var probeProfile = TunnelProfileBuilder.BuildProbeProfile(xrayRoutes?.Profile ?? profile, endpoints,
-                connected ? FindXrayDialer(null).InterfaceName : FindActiveHappTunnel(), xrayRoutes?.LocalPorts);
-            var resolvedProbe = await ResolveProbeAwgHostsAsync(probeProfile, endpoints,
-                ResolveDnsAddressesAsync, probeToken).ConfigureAwait(false);
+            if (l3apRequestedTags.Length > 0)
+            {
+                var l3apProfiles = L3apRouteProfile.ParseAll(profile);
+                var sidecarPath = L3apRouteProfile.GetExecutablePath();
+                foreach (var l3Tag in l3apRequestedTags)
+                {
+                    if (!l3apProfiles.TryGetValue(l3Tag, out var l3Profile))
+                    {
+                        var failed = new ServiceProbeResult(l3Tag, null, null, "Профиль l3ap/2 отсутствует.", "error");
+                        l3apFailed.Add(failed);
+                        PublishProbeProgress(failed);
+                        continue;
+                    }
+                    try
+                    {
+                        var sidecar = new L3apSidecarController();
+                        diagnostics._probeL3apSidecars.Add(sidecar);
+                        await sidecar.StartAsync(sidecarPath, l3Profile, probeToken).ConfigureAwait(false);
+                        l3apEndpoints.Add(new ProbeRouteEndpoint(l3Tag, $"l3ap-{Guid.NewGuid():N}", sidecar.Port, sidecar.Username, sidecar.Password, null));
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        var failed = new ServiceProbeResult(l3Tag, null, null, $"Не удалось запустить l3ap/2: {ex.Message}", "error");
+                        l3apFailed.Add(failed);
+                        PublishProbeProgress(failed);
+                    }
+                }
+            }
+            var xrayRoutes = singboxRouteTags.Length > 0
+                ? await XrayRouteProfile.PrepareAsync(profile, ResolveDnsAddressesAsync, probeToken)
+                    .ConfigureAwait(false)
+                : null;
+            var probeProfile = singboxRouteTags.Length > 0
+                ? TunnelProfileBuilder.BuildProbeProfile(xrayRoutes?.Profile ?? profile, endpoints,
+                    connected ? FindXrayDialer(null).InterfaceName : FindActiveHappTunnel(), xrayRoutes?.LocalPorts)
+                : null;
+            var resolvedProbe = probeProfile is not null
+                ? await ResolveProbeAwgHostsAsync(probeProfile, endpoints,
+                    ResolveDnsAddressesAsync, probeToken).ConfigureAwait(false)
+                : new ProbeAwgResolution("", Array.Empty<ProbeRouteEndpoint>(), Array.Empty<ServiceProbeResult>());
             endpoints = resolvedProbe.Endpoints;
             foreach (var failed in resolvedProbe.FailedResults)
                 PublishProbeProgress(failed);
-            if (endpoints.Count == 0)
+            var combinedEndpoints = endpoints.Concat(l3apEndpoints).ToArray();
+            var combinedFailed = resolvedProbe.FailedResults.Concat(l3apFailed).ToArray();
+            if (combinedEndpoints.Length == 0)
             {
                 var noRoutes = SnapshotProbeProgress();
                 return new ServiceSnapshot("probe_complete", "Проверка маршрутов завершена.",
                     ProbeResults: noRoutes.ProbeResults);
             }
-            probeProfile = resolvedProbe.Profile;
-            var resolvedOutbounds = await ResolveOutboundServerHostsAsync(probeProfile,
-                ResolveDnsAddressesAsync, probeToken).ConfigureAwait(false);
-            probeProfile = resolvedOutbounds.Profile;
-            diagnostics._profilePath = WritePrivateProfile(probeProfile);
-            var enginePath = GetEnginePath();
-            if (!File.Exists(enginePath))
-                return ProbeError("Не найдено ядро VPN. Переустановите приложение.");
-
-            if (xrayRoutes is not null)
-                await diagnostics.StartProfileXrayAsync(xrayRoutes.Xray, xrayRoutes.Ports, probeToken).ConfigureAwait(false);
-
+            Process? process = null;
             var runtimeDiagnostic = new EngineRuntimeDiagnostic();
-            var process = diagnostics.StartOwnedEngine(enginePath, diagnostics._profilePath, runtimeDiagnostic);
+            if (endpoints.Count > 0 && probeProfile is not null)
+            {
+                probeProfile = resolvedProbe.Profile;
+                var resolvedOutbounds = await ResolveOutboundServerHostsAsync(probeProfile,
+                    ResolveDnsAddressesAsync, probeToken).ConfigureAwait(false);
+                probeProfile = resolvedOutbounds.Profile;
+                diagnostics._profilePath = WritePrivateProfile(probeProfile);
+                var enginePath = GetEnginePath();
+                if (!File.Exists(enginePath))
+                    return ProbeError("Не найдено ядро VPN. Переустановите приложение.");
+
+                if (xrayRoutes is not null)
+                    await diagnostics.StartProfileXrayAsync(xrayRoutes.Xray, xrayRoutes.Ports, probeToken).ConfigureAwait(false);
+
+                process = diagnostics.StartOwnedEngine(enginePath, diagnostics._profilePath, runtimeDiagnostic);
+            }
             using var measurementCancellation = CancellationTokenSource.CreateLinkedTokenSource(probeToken);
             using var monitorCancellation = new CancellationTokenSource();
-            var engineMonitor = WatchProbeEngineAsync(process, measurementCancellation, monitorCancellation.Token);
+            var engineMonitor = process is not null
+                ? WatchProbeEngineAsync(process, measurementCancellation, monitorCancellation.Token)
+                : Task.CompletedTask;
             IReadOnlyList<ServiceProbeResult> results;
             try
             {
-                await ProbeListenerReadiness.WaitAsync(endpoints.Select(endpoint => endpoint.Port).ToArray(),
-                    () => process.HasExited, measurementCancellation.Token).ConfigureAwait(false);
+                if (process is not null)
+                {
+                    await ProbeListenerReadiness.WaitAsync(endpoints.Select(endpoint => endpoint.Port).ToArray(),
+                        () => process.HasExited, measurementCancellation.Token).ConfigureAwait(false);
+                }
                 var canMeasureSpeed = CanMeasureSpeedToken(token);
                 var failures = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
                 var sharedClients = new ConcurrentDictionary<string, HttpClient>(StringComparer.Ordinal);
@@ -151,7 +203,7 @@ internal sealed partial class EngineController
 
                 try
                 {
-                    results = await MeasureRoutesAsync(endpoints, method, token, measurementCancellation.Token,
+                    results = await MeasureRoutesAsync(combinedEndpoints, method, token, measurementCancellation.Token,
                         PublishProbeProgress, Measure, MeasureDownloadWithReuseAsync,
                         endpoint => failures.GetValueOrDefault(endpoint.RouteTag)).ConfigureAwait(false);
                 }
@@ -165,12 +217,12 @@ internal sealed partial class EngineController
             {
                 return ProbeError("Ядро VPN не открыло локальные порты диагностики вовремя.");
             }
-            catch (OperationCanceledException) when (!probeToken.IsCancellationRequested && process.HasExited)
+            catch (OperationCanceledException) when (!probeToken.IsCancellationRequested && process is { HasExited: true })
             {
                 await runtimeDiagnostic.WaitForDrainAsync().ConfigureAwait(false);
                 return ProbeError(FormatProbeStartupFailure(process.ExitCode, runtimeDiagnostic.ExitReason ?? ""));
             }
-            catch (InvalidOperationException) when (process.HasExited)
+            catch (InvalidOperationException) when (process is { HasExited: true })
             {
                 await runtimeDiagnostic.WaitForDrainAsync().ConfigureAwait(false);
                 return ProbeError(FormatProbeStartupFailure(process.ExitCode, runtimeDiagnostic.ExitReason ?? ""));
@@ -180,7 +232,7 @@ internal sealed partial class EngineController
                 monitorCancellation.Cancel();
                 await engineMonitor.ConfigureAwait(false);
             }
-            if (process.HasExited && !probeToken.IsCancellationRequested)
+            if (process is { HasExited: true } && !probeToken.IsCancellationRequested)
             {
                 var failure = runtimeDiagnostic.LatestError is { } reason
                     ? $"Ядро VPN остановилось: {reason}"
@@ -191,7 +243,7 @@ internal sealed partial class EngineController
                     PublishProbeProgress(result);
             }
             var allResults = OrderProbeResults(requestedEndpoints,
-                results.Concat(resolvedProbe.FailedResults).ToArray());
+                results.Concat(combinedFailed).ToArray());
             lock (_probeProgressLock)
                 _probeProgress.Clear();
             if (probeToken.IsCancellationRequested)
@@ -219,7 +271,7 @@ internal sealed partial class EngineController
         }
         finally
         {
-            if (diagnostics._profilePath is not null)
+            if (diagnostics._profilePath is not null || diagnostics._probeL3apSidecars.Count > 0)
                 diagnostics.StopCore();
             if (probeRequestInitialized)
             {

@@ -1,0 +1,1 @@
+-keep class space.deytt.l3ap.** { *; }

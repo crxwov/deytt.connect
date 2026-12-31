@@ -31,6 +31,10 @@
              Link="Service\EngineController.cs" />
     <Compile Include="..\DeyttConnect.Windows.Service\EngineController.Part*.cs"
              Link="Service\%(Filename)%(Extension)" />
+    <Compile Include="..\DeyttConnect.Windows.Service\L3apSidecarController.cs"
+             Link="Service\L3apSidecarController.cs" />
+    <Compile Include="..\DeyttConnect.Windows.Service\L3apRouteProfile.cs"
+             Link="Service\L3apRouteProfile.cs" />
     <Compile Include="..\DeyttConnect.Windows.Service\ActiveRouteTelemetry.cs"
              Link="Service\ActiveRouteTelemetry.cs" />
     <Compile Include="..\DeyttConnect.Windows.Service\ProbeListenerReadiness.cs"

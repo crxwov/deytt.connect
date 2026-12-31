@@ -59,7 +59,9 @@ internal class RouteProbePresenter(
         RouteProtocol.TROJAN -> 1
         RouteProtocol.HYSTERIA2 -> 2
         RouteProtocol.TUIC -> 3
-        else -> 3
+        RouteProtocol.ANYTLS -> 4
+        RouteProtocol.L3AP -> 5
+        else -> 6
     }
 
     fun protocolMark(protocol: RouteProtocol, countryCode: String = ""): String = when (protocol) {
@@ -67,6 +69,7 @@ internal class RouteProbePresenter(
         RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS,
         RouteProtocol.AWG15, RouteProtocol.AWG31 ->
             if (countryCode.equals("DE", ignoreCase = true)) "🛰️" else "⚡"
+        RouteProtocol.L3AP -> "⚡"
         RouteProtocol.LTE -> "LTE"
         RouteProtocol.OPENFLUX -> "DE"
         else -> "·"
@@ -295,7 +298,8 @@ internal class RouteProbePresenter(
         }
         val networkRoutes = country.routes.filter { it.engine == TunnelEngine.LIBBOX }
         val awgRoutes = country.routes.filter { it.engine == TunnelEngine.AMNEZIAWG }
-        if (networkRoutes.isEmpty() && awgRoutes.isEmpty()) { finishCountryProbe(country); return }
+        val l3apRoutes = country.routes.filter { it.engine == TunnelEngine.L3AP }
+        if (networkRoutes.isEmpty() && awgRoutes.isEmpty() && l3apRoutes.isEmpty()) { finishCountryProbe(country); return }
         runCatching {
             RouteProbeClient.start(
                 host,
@@ -306,6 +310,7 @@ internal class RouteProbePresenter(
                 latencyOnly = !measureSpeed,
                 measurePing = measurePing,
                 awgRouteIds = awgRoutes.map(DeyttRoute::id),
+                l3apRouteTags = l3apRoutes.map(DeyttRoute::configTag),
             )
         }.onSuccess { requestId ->
             routeProbeStates[requestId] = country

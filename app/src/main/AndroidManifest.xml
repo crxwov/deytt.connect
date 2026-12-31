@@ -87,6 +87,10 @@
             android:process=":xray"
             android:exported="false" />
         <service
+            android:name=".L3apTunnelService"
+            android:process=":l3ap"
+            android:exported="false" />
+        <service
             android:name=".RouteProbeXrayService"
             android:process=":probe_xray"
             android:exported="false" />

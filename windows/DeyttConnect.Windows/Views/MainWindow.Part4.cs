@@ -413,7 +413,9 @@ public partial class MainWindow : Window
         "TROJAN" => 1,
         "HYSTERIA2" => 2,
         "TUIC" => 3,
-        "AWG15" or "AWG31" => 4,
+        "ANYTLS" => 4,
+        "L3AP" => 5,
+        "AWG15" or "AWG31" => 6,
         _ => 5,
     };
 

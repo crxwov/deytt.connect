@@ -27,6 +27,7 @@ public static class WindowsRouteCatalog
         ("HYSTERIA2", "Hysteria 2"),
         ("TUIC", "TUIC"),
         ("ANYTLS", "anytls"),
+        ("L3AP", "l3ap"),
     ];
 
     private static readonly Regex RegionPrefix = new("^([A-Z]{2})(?:$|[-_\\s])",
@@ -101,6 +102,7 @@ public static class WindowsRouteCatalog
             "TROJAN" => "trojan",
             "HYSTERIA2" => "hysteria",
             "TUIC" => "tuic",
+            "L3AP" => "l3ap",
             _ => route.ProtocolName.ToLowerInvariant(),
         };
         return $"{mark}  {cc} • {proto} {mode}";
@@ -123,7 +125,7 @@ public static class WindowsRouteCatalog
         {
             "AUTO" => english ? "Select an available exit automatically" : "Выбрать доступный выход автоматически",
             "LTE" => english ? "Whitelist LTE" : "Белые списки LTE",
-            "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC" or "ANYTLS" or "AWG31" or "AWG15" => IsCascadeRoute(route)
+            "VLESS" or "TROJAN" or "HYSTERIA2" or "TUIC" or "ANYTLS" or "L3AP" or "AWG31" or "AWG15" => IsCascadeRoute(route)
                 ? (english ? "cascade route" : "каскадный маршрут")
                 : (english ? "direct route" : "прямой маршрут"),
             _ => route.ProtocolName,
@@ -132,7 +134,8 @@ public static class WindowsRouteCatalog
 
     public static IReadOnlyList<WindowsRoute> Parse(
         JsonElement profile,
-        IReadOnlyList<WindowsAwgProfile>? awgProfiles = null)
+        IReadOnlyList<WindowsAwgProfile>? awgProfiles = null,
+        bool? includeLocalBypass = null)
     {
         if (profile.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("The subscription root is not an object.");
@@ -187,8 +190,9 @@ public static class WindowsRouteCatalog
         var routes = new List<WindowsRoute>
         {
             new("auto", autoTag, "AUTO", "Автоподбор", "✦", "AUTO", "Автоподбор"),
-            new(LocalBypass.RouteId, LocalBypass.RouteId, "LOCAL", "запрет", "", "LOCAL", "запрет", Detail: "локальный обход dpi · без смены ip"),
         };
+        if (includeLocalBypass ?? OperatingSystem.IsWindows())
+            routes.Add(new(LocalBypass.RouteId, LocalBypass.RouteId, "LOCAL", "запрет", "", "LOCAL", "запрет", Detail: "локальный обход dpi · без смены ip"));
         if (outboundTags.Contains(CdnLteProfile.RouteTag) &&
             CdnLteProfile.HasValidMetadata(profile.GetRawText()))
             routes.Add(new WindowsRoute(CdnLteProfile.RouteTag, CdnLteProfile.RouteTag,
@@ -215,6 +219,23 @@ public static class WindowsRouteCatalog
             if (outboundTags.Contains(tag))
                 routes.Add(new WindowsRoute(tag, tag, "DE", "Германия", "🇩🇪",
                     protocol.Code, protocol.Name, ProfileName: "de-2 · trial"));
+        }
+
+        if (profile.TryGetProperty("deytt", out var deyttMeta) && deyttMeta.ValueKind == JsonValueKind.Object &&
+            deyttMeta.TryGetProperty("l3ap_routes", out var l3apMap) && l3apMap.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in l3apMap.EnumerateObject())
+            {
+                if (!RouteRegion.TryParseTag(prop.Name, out var l3Country, out var l3Proto) || l3Proto != "L3AP")
+                    continue;
+                if (prop.Value.ValueKind != JsonValueKind.Object ||
+                    string.IsNullOrWhiteSpace(ReadString(prop.Value, "server_addr")) ||
+                    string.IsNullOrWhiteSpace(ReadString(prop.Value, "psk_hex")))
+                    continue;
+                routes.Add(new WindowsRoute(
+                    prop.Name, prop.Name, l3Country, CountryName(l3Country), RouteRegion.Flag(l3Country),
+                    "L3AP", "l3ap", Detail: "l3ap", IsCascade: false));
+            }
         }
 
         foreach (var awgProfile in (awgProfiles ?? []).Take(32))

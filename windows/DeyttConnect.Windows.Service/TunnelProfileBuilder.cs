@@ -65,7 +65,7 @@ internal static partial class TunnelProfileBuilder
 
     private static readonly HashSet<string> AllowedOutboundTypes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "vless", "trojan", "hysteria2", "tuic", "anytls", "direct", "urltest", "selector", "socks",
+        "vless", "trojan", "hysteria2", "tuic", "anytls", "direct", "block", "urltest", "selector", "socks",
     };
 
     private static readonly HashSet<string> ForbiddenPathKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -74,14 +74,41 @@ internal static partial class TunnelProfileBuilder
         "certificate_path", "key_path", "private_key_path", "path",
     };
 
-    private static void StripForbiddenPathKeys(JsonNode? node)
+    private static readonly HashSet<string> HttpTransportTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ws", "http", "httpupgrade",
+    };
+
+    private static bool IsSafeHttpTransportPath(JsonNode? value)
+    {
+        if (value is not JsonValue jsonValue || !jsonValue.TryGetValue<string>(out var path))
+            return false;
+        return path.Length is > 0 and <= 256 &&
+               path[0] == '/' &&
+               !path.Contains('\\') &&
+               !path.Contains("..", StringComparison.Ordinal) &&
+               !path.Any(char.IsControl);
+    }
+
+    private static void StripForbiddenPathKeys(JsonNode? node, bool allowHttpTransportPath = false)
     {
         if (node is JsonObject obj)
         {
+            var keepTransportPath = allowHttpTransportPath &&
+                                    HttpTransportTypes.Contains(ReadString(obj, "type") ?? string.Empty) &&
+                                    IsSafeHttpTransportPath(obj["path"]);
             foreach (var key in ForbiddenPathKeys)
+            {
+                if (keepTransportPath && string.Equals(key, "path", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 obj.Remove(key);
+            }
             foreach (var kv in obj)
-                StripForbiddenPathKeys(kv.Value);
+            {
+                var isOutboundTransport = allowHttpTransportPath == false &&
+                                          string.Equals(kv.Key, "transport", StringComparison.OrdinalIgnoreCase);
+                StripForbiddenPathKeys(kv.Value, isOutboundTransport);
+            }
         }
         else if (node is JsonArray arr)
         {
@@ -109,7 +136,8 @@ internal static partial class TunnelProfileBuilder
         IReadOnlyList<string>? customBypassProcesses = null,
         string? splitTunnelMode = null, bool pruneUnusedDependencies = true,
         int? cdnLteSocksPort = null, IReadOnlyDictionary<string, int>? localPorts = null,
-        string? geoDirectory = null)
+        string? geoDirectory = null, bool deferSocksValidationForProbe = false,
+        int? l3apSocksPort = null, string? l3apUsername = null, string? l3apPassword = null)
     {
         if (selectedTag == CdnLteProfile.RouteTag)
         {
@@ -177,6 +205,8 @@ internal static partial class TunnelProfileBuilder
         var outboundArray = root["outbounds"] as JsonArray
                             ?? throw new InvalidDataException("Subscription has no outbounds.");
         var allowedSocksPorts = AllowedLocalSocksPorts(cdnLteSocksPort, localPorts);
+        if (l3apSocksPort is int l3Port)
+            allowedSocksPorts.Add(l3Port);
         var tags = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in outboundArray)
         {
@@ -187,14 +217,6 @@ internal static partial class TunnelProfileBuilder
             var outboundType = ReadString(outbound, "type");
             if (string.IsNullOrEmpty(outboundType) || !AllowedOutboundTypes.Contains(outboundType))
                 throw new InvalidDataException($"Unsupported outbound type: {outboundType ?? "<empty>"}.");
-            if (string.Equals(outboundType, "socks", StringComparison.OrdinalIgnoreCase))
-            {
-                var server = ReadString(outbound, "server");
-                var port = outbound["server_port"] is JsonValue pv && pv.TryGetValue<int>(out var p) ? p : -1;
-                if (!string.Equals(server, "127.0.0.1", StringComparison.Ordinal) ||
-                    !allowedSocksPorts.Contains(port))
-                    throw new InvalidDataException("Subscription SOCKS outbound must target an approved local port.");
-            }
             StripForbiddenPathKeys(outbound);
 
             SanitizeHysteriaOutbound(outbound);
@@ -238,6 +260,24 @@ internal static partial class TunnelProfileBuilder
                 }
                 awgRoute["rules"] = retainedRules;
             }
+        }
+        else if (L3apRouteProfile.IsL3apTag(selectedTag))
+        {
+            if (l3apSocksPort is not int port || string.IsNullOrEmpty(l3apUsername) || string.IsNullOrEmpty(l3apPassword))
+                throw new InvalidDataException("The selected l3ap/2 loopback proxy is unavailable.");
+            if (tags.Contains(selectedTag))
+                throw new InvalidDataException("The l3ap/2 route tag conflicts with the subscription.");
+            outboundArray.Add(new JsonObject
+            {
+                ["type"] = "socks",
+                ["tag"] = selectedTag,
+                ["server"] = "127.0.0.1",
+                ["server_port"] = port,
+                ["username"] = l3apUsername,
+                ["password"] = l3apPassword,
+            });
+            tags.Add(selectedTag);
+            engineTag = selectedTag;
         }
         else
         {
@@ -286,7 +326,8 @@ internal static partial class TunnelProfileBuilder
             }
         }
 
-        ApplyDomainBypass(root, route, customBypassDomains, customBypassProcesses, isVpnOnly, engineTag, geoDirectory);
+        var usesLocalXray = cdnLteSocksPort.HasValue || (localPorts is { Count: > 0 });
+        ApplyDomainBypass(root, route, customBypassDomains, customBypassProcesses, isVpnOnly, engineTag, geoDirectory, usesLocalXray);
         if (awgConfig is not null)
         {
             var rules = route["rules"] as JsonArray ?? new JsonArray();
@@ -297,8 +338,27 @@ internal static partial class TunnelProfileBuilder
         // The core starts unused endpoints too; their bootstrap failures must not abort the selected route.
         if (pruneUnusedDependencies)
             PruneRouteDependencies(root, [engineTag]);
+        if (!deferSocksValidationForProbe)
+            ValidateLocalSocksOutbounds(root["outbounds"] as JsonArray
+                ?? throw new InvalidDataException("Subscription has no outbounds."), allowedSocksPorts);
         root.Remove("deytt");
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
+    }
+
+    private static void ValidateLocalSocksOutbounds(JsonArray outbounds, HashSet<int> allowedPorts)
+    {
+        foreach (var outbound in outbounds.OfType<JsonObject>())
+        {
+            if (!string.Equals(ReadString(outbound, "type"), "socks", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var server = ReadString(outbound, "server");
+            var port = outbound["server_port"] is JsonValue value && value.TryGetValue<int>(out var parsedPort)
+                ? parsedPort
+                : -1;
+            if (!string.Equals(server, "127.0.0.1", StringComparison.Ordinal) || !allowedPorts.Contains(port))
+                throw new InvalidDataException("Subscription SOCKS outbound must target an approved local port.");
+        }
     }
 
     public static string BuildProbeProfile(string profileJson, IReadOnlyList<ProbeRouteEndpoint> endpoints,
@@ -318,7 +378,8 @@ internal static partial class TunnelProfileBuilder
         }
 
         var root = JsonNode.Parse(Build(profileJson, endpoints[0].RouteTag,
-            endpoints[0].AwgConfig, upstreamInterface, pruneUnusedDependencies: false, localPorts: localPorts)) as JsonObject
+            endpoints[0].AwgConfig, upstreamInterface, pruneUnusedDependencies: false, localPorts: localPorts,
+            deferSocksValidationForProbe: true)) as JsonObject
                    ?? throw new InvalidDataException("Subscription JSON is invalid.");
         var endpointArray = root["endpoints"] as JsonArray ?? new JsonArray();
         var endpointTags = new HashSet<string>(StringComparer.Ordinal);
@@ -380,6 +441,15 @@ internal static partial class TunnelProfileBuilder
         }
 
         PruneProbeDependencies(root, endpoints);
+        var probeAllowedPorts = new HashSet<int>();
+        if (localPorts is not null)
+        {
+            foreach (var port in localPorts.Values)
+                if (port is >= 1 and <= 65535)
+                    probeAllowedPorts.Add(port);
+        }
+        ValidateLocalSocksOutbounds(root["outbounds"] as JsonArray
+            ?? throw new InvalidDataException("Subscription has no outbounds."), probeAllowedPorts);
 
         root.Remove("deytt");
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = false });

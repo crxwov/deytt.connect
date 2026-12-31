@@ -45,6 +45,8 @@ internal sealed partial class EngineController
     private EngineProcessLifetime? _engineLifetime;
     private Process? _xray;
     private EngineProcessLifetime? _xrayLifetime;
+    private L3apSidecarController? _l3apSidecar;
+    private readonly List<L3apSidecarController> _probeL3apSidecars = [];
     private volatile CancellationTokenSource? _verification;
     private CancellationTokenSource? _probeCancellation;
     private TunnelHealthMonitorLifetime? _healthMonitor;
@@ -204,7 +206,24 @@ internal sealed partial class EngineController
             cancellationToken.ThrowIfCancellationRequested();
 
             var lteSocksPort = routeTag == CdnLteProfile.RouteTag ? AllocateLoopbackPort() : (int?)null;
-            var xrayRoutes = lteSocksPort is null && awgConfig is null
+            L3apProfile? l3apProfile = null;
+            int? l3apSocksPort = null;
+            string? l3apUser = null;
+            string? l3apPass = null;
+            if (L3apRouteProfile.IsL3apTag(routeTag))
+            {
+                var l3apRoutes = L3apRouteProfile.ParseAll(profile);
+                if (!l3apRoutes.TryGetValue(routeTag, out l3apProfile))
+                    throw new InvalidDataException("Профиль l3ap/2 отсутствует в подписке.");
+                var sidecarPath = L3apRouteProfile.GetExecutablePath();
+                var sidecar = new L3apSidecarController();
+                _l3apSidecar = sidecar;
+                await sidecar.StartAsync(sidecarPath, l3apProfile, cancellationToken).ConfigureAwait(false);
+                l3apSocksPort = sidecar.Port;
+                l3apUser = sidecar.Username;
+                l3apPass = sidecar.Password;
+            }
+            var xrayRoutes = lteSocksPort is null && awgConfig is null && l3apProfile is null
                 ? await XrayRouteProfile.PrepareAsync(profile, _resolveConnectionAddress, cancellationToken, routeTag)
                     .ConfigureAwait(false)
                 : null;
@@ -212,7 +231,8 @@ internal sealed partial class EngineController
             var runtimeProfile = TunnelProfileBuilder.Build(xrayRoutes?.Profile ?? profile, routeTag, awgConfig,
                 null, customBypassDomains, customBypassProcesses, splitTunnelMode,
                 cdnLteSocksPort: lteSocksPort, localPorts: xrayRoutes?.LocalPorts,
-                geoDirectory: Path.Combine(AppContext.BaseDirectory, "geo"));
+                geoDirectory: Path.Combine(AppContext.BaseDirectory, "geo"),
+                l3apSocksPort: l3apSocksPort, l3apUsername: l3apUser, l3apPassword: l3apPass);
             var connectionHosts = await ResolveConnectionHostsAsync(runtimeProfile, awgConfig is not null,
                 _resolveConnectionAddress, cancellationToken).ConfigureAwait(false);
             runtimeProfile = connectionHosts.Profile;

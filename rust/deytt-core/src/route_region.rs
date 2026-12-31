@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-const SUPPORTED_PROTOCOLS: &[&str] = &["VLESS", "TROJAN", "HYSTERIA2", "TUIC", "ANYTLS"];
+const SUPPORTED_PROTOCOLS: &[&str] = &["VLESS", "TROJAN", "HYSTERIA2", "TUIC", "ANYTLS", "L3AP"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ParsedRouteTag {

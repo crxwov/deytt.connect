@@ -47,6 +47,7 @@ object RouteProbeClient {
     const val EXTRA_TOKEN = "session_token"
     const val EXTRA_MEASURE_PING = "measure_ping"
     const val EXTRA_AWG_ROUTE_IDS = "awg_route_ids"
+    const val EXTRA_L3AP_ROUTE_TAGS = "l3ap_route_tags"
     const val EXTRA_REQUEST_STARTED_AT = "request_started_at_elapsed_ms"
     const val EXTRA_ELAPSED_MILLIS = "elapsed_millis"
     @Volatile
@@ -85,8 +86,9 @@ object RouteProbeClient {
         latencyOnly: Boolean = false,
         measurePing: Boolean = true,
         awgRouteIds: List<String> = emptyList(),
+        l3apRouteTags: List<String> = emptyList(),
     ): String {
-        require(routeTags.isNotEmpty() || awgRouteIds.isNotEmpty()) { "Не выбраны маршруты для проверки" }
+        require(routeTags.isNotEmpty() || awgRouteIds.isNotEmpty() || l3apRouteTags.isNotEmpty()) { "Не выбраны маршруты для проверки" }
         require(token == null || token.length in 32..256) { "Invalid Telegram session" }
         check(VpnService.prepare(context) == null) { "Нужно системное разрешение VPN для диагностики маршрутов" }
         check(activeRequestId == null) { "Проверка маршрутов уже выполняется" }
@@ -98,6 +100,7 @@ object RouteProbeClient {
             .putExtra("config", config)
             .putStringArrayListExtra("route_tags", ArrayList(routeTags))
             .putStringArrayListExtra(EXTRA_AWG_ROUTE_IDS, ArrayList(awgRouteIds))
+            .putStringArrayListExtra(EXTRA_L3AP_ROUTE_TAGS, ArrayList(l3apRouteTags))
             .putExtra("method", method.name)
             .putExtra(EXTRA_TOKEN, if (latencyOnly) "" else token.orEmpty())
             .putExtra(EXTRA_MEASURE_PING, measurePing)

@@ -7,6 +7,7 @@ import org.json.JSONObject
 object SplitTunnelProfile {
     const val AWG_OUTBOUND = "deytt-awg"
     const val OPENFLUX_OUTBOUND = "deytt-openflux"
+    const val L3AP_OUTBOUND = "deytt-l3ap"
     private const val GOOGLE_OUTBOUND = "route:DE"
     private const val DEYTT_DOMAIN = "deytt.space"
     private val defaultDirectSuffixes = listOf("ru", "su", "рф", "xn--p1ai", "yccdn.ru")
@@ -317,6 +318,40 @@ object SplitTunnelProfile {
         return forLocalProxy(config, port, username, password, AWG_OUTBOUND, customDomains, customPackages, mode, geoRuleSets, ownPackage)
     }
 
+    fun forL3ap(
+        config: String,
+        port: Int,
+        username: String,
+        password: String,
+        customDomains: Collection<String> = emptyList(),
+        customPackages: Collection<String> = emptyList(),
+        mode: String = UserSplitTunnelStore.MODE_BYPASS,
+        geoRuleSets: LocalGeoRuleSets? = null,
+        ownPackage: String? = BuildConfig.APPLICATION_ID,
+    ): String {
+        val root = JSONObject(forLocalProxy(config, port, username, password, L3AP_OUTBOUND, customDomains, customPackages, mode, geoRuleSets, ownPackage))
+        val dns = root.optJSONObject("dns") ?: JSONObject().also { root.put("dns", it) }
+        val servers = dns.optJSONArray("servers") ?: JSONArray().also { dns.put("servers", it) }
+        for (i in 0 until servers.length()) {
+            val server = servers.optJSONObject(i) ?: continue
+            val tag = server.optString("tag")
+            if (tag == "local-dns") continue
+            if (server.optString("type") == "udp") {
+                val addr = server.optString("server").ifBlank { "1.1.1.1" }
+                servers.put(i, JSONObject().put("type", "https").put("tag", tag)
+                    .put("server", addr).put("server_port", 443).put("path", "/dns-query")
+                    .put("detour", L3AP_OUTBOUND))
+            }
+        }
+        if ((0 until servers.length()).none { servers.optJSONObject(it)?.optString("tag") != "local-dns" }) {
+            servers.put(JSONObject().put("type", "https").put("tag", "remote-dns")
+                .put("server", "1.1.1.1").put("server_port", 443).put("path", "/dns-query")
+                .put("detour", L3AP_OUTBOUND))
+            dns.put("final", "remote-dns")
+        }
+        return root.toString()
+    }
+
     fun forOpenFlux(
         config: String,
         port: Int,
@@ -456,7 +491,7 @@ object SplitTunnelProfile {
         tag.equals("route:RU", ignoreCase = true) || tag.startsWith("route:RU:", ignoreCase = true)
 
     private fun isBypassRoute(tag: String): Boolean =
-        tag == CdnLteProfile.ROUTE_TAG || tag == OPENFLUX_OUTBOUND
+        tag == CdnLteProfile.ROUTE_TAG || tag == OPENFLUX_OUTBOUND || tag == L3AP_OUTBOUND
 
     private fun hasGermanyRoute(root: JSONObject): Boolean {
         val source = root.optJSONArray("outbounds") ?: return false

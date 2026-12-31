@@ -41,6 +41,7 @@ internal sealed partial class EngineController
 
         StopOwnedEngineProcess();
         StopOwnedXrayProcess();
+        StopOwnedL3apSidecars();
 
         if (_profilePath is { } path)
         {
@@ -58,6 +59,19 @@ internal sealed partial class EngineController
         _tunAddresses = null;
         _canaryAddresses = null;
         _tunStartupCollisionRetries = 0;
+    }
+
+    private void StopOwnedL3apSidecars()
+    {
+        try { _l3apSidecar?.Dispose(); }
+        catch { }
+        _l3apSidecar = null;
+        foreach (var sidecar in _probeL3apSidecars)
+        {
+            try { sidecar.Dispose(); }
+            catch { }
+        }
+        _probeL3apSidecars.Clear();
     }
 
     private static int AllocateLoopbackPort()
@@ -163,8 +177,25 @@ internal sealed partial class EngineController
         {
             var profile = JsonNode.Parse(config)!.AsObject();
             // The upstream addresses were resolved before TUN starts. Keep their sockets on the uplink.
-            foreach (var outbound in profile["outbounds"]!.AsArray())
-                outbound!["streamSettings"]!["sockopt"] = new JsonObject { ["interface"] = dialer.InterfaceName };
+            if (profile["outbounds"] is JsonArray outbounds)
+            {
+                foreach (var node in outbounds)
+                {
+                    if (node is not JsonObject outbound)
+                        continue;
+                    if (outbound["streamSettings"] is not JsonObject streamSettings)
+                    {
+                        streamSettings = new JsonObject();
+                        outbound["streamSettings"] = streamSettings;
+                    }
+                    if (streamSettings["sockopt"] is not JsonObject sockopt)
+                    {
+                        sockopt = new JsonObject();
+                        streamSettings["sockopt"] = sockopt;
+                    }
+                    sockopt["interface"] = dialer.InterfaceName;
+                }
+            }
             config = profile.ToJsonString();
         }
         _xrayProfilePath = WritePrivateProfile(config);

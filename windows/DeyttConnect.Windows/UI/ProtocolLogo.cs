@@ -20,6 +20,9 @@ internal sealed class ProtocolLogo(string protocol) : Control
     private static readonly Geometry AnyTlsGeometry = Geometry.Parse("M12,1 L22,6 V13 L18,20 L12,23 L6,20 L2,13 V6 Z M12,4 L5,8 V12 L8,17 L12,20 L16,17 L19,12 V8 Z M8,9 H16 V12 H13.5 V17 H10.5 V12 H8 Z");
     private static readonly Lazy<IReadOnlyList<(Geometry Geometry, bool Accent)>> HysteriaGeometries =
         new(() => LoadHysteriaGeometries());
+    private static readonly Lazy<IReadOnlyList<(Geometry Geometry, bool Accent)>> L3apGeometries =
+        new(() => LoadPathGeometries("l3ap-symbol.svg"));
+    private static readonly Color L3apAccentColor = Color.Parse("#E52B20");
     private readonly string _protocol = protocol.ToUpperInvariant();
 
     public override void Render(DrawingContext context)
@@ -39,11 +42,29 @@ internal sealed class ProtocolLogo(string protocol) : Control
                 case "ANYTLS":
                     DrawMark(context, AnyTlsGeometry, TrojanColor);
                     break;
+                case "L3AP":
+                    DrawL3apMark(context);
+                    break;
                 case "AWG15":
                 case "AWG31":
                     DrawMark(context, AmneziaGeometry.Value, DeyttTheme.Text);
                     break;
             }
+        }
+    }
+
+    private void DrawL3apMark(DrawingContext context)
+    {
+        const double sourceWidth = 192;
+        const double sourceHeight = 160;
+        var scale = Math.Min(Bounds.Width / sourceWidth, Bounds.Height / sourceHeight);
+        var offsetX = (Bounds.Width - sourceWidth * scale) / 2;
+        var offsetY = (Bounds.Height - sourceHeight * scale) / 2;
+        foreach (var (geometry, accent) in L3apGeometries.Value)
+        {
+            var color = accent ? L3apAccentColor : DeyttTheme.Text;
+            DrawScaledGeometry(context, geometry, sourceWidth, sourceHeight, scale,
+                offsetX, offsetY, DeyttTheme.Brush(color));
         }
     }
 
@@ -120,6 +141,20 @@ internal sealed class ProtocolLogo(string protocol) : Control
         if (polygons.Length == 0)
             throw new InvalidDataException("The Hysteria vector mark has no polygons.");
         return polygons;
+    }
+
+    private static IReadOnlyList<(Geometry Geometry, bool Accent)> LoadPathGeometries(string fileName)
+    {
+        using var stream = OpenMark(fileName);
+        var document = XDocument.Load(stream);
+        var paths = document.Descendants(SvgNamespace + "path")
+            .Select(path => ((Geometry)Geometry.Parse((string?)path.Attribute("d")
+                    ?? throw new InvalidDataException($"The protocol mark {fileName} has an empty path.")),
+                string.Equals((string?)path.Attribute("class"), "accent", StringComparison.Ordinal)))
+            .ToArray();
+        if (paths.Length == 0)
+            throw new InvalidDataException($"The protocol mark {fileName} has no paths.");
+        return paths;
     }
 
     private static Geometry LoadProtocolGeometry(string fileName)
