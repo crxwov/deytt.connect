@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="106" viewBox="0 0 320 106" fill="none">
+  <rect x="0.5" y="0.5" width="319" height="105" rx="16" fill="#121214" stroke="#28282d" stroke-width="1"/>
+  <g transform="translate(286, 16)" stroke="#a1a1aa" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M2 5h12M2 8h8M2 11h12"/>
+  </g>
+  <text x="18" y="30" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="600" fill="#f4f4f6">протоколы подключения</text>
+  <rect x="18" y="45" width="46" height="21" rx="6" fill="#1d1d21" stroke="#2f2f35" stroke-width="1"/>
+  <text x="41.0" y="59" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="10.5" font-weight="500" fill="#e4e4e7">vless</text>
+  <rect x="70" y="45" width="50" height="21" rx="6" fill="#1d1d21" stroke="#2f2f35" stroke-width="1"/>
+  <text x="95.0" y="59" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="10.5" font-weight="500" fill="#e4e4e7">trojan</text>
+  <rect x="126" y="45" width="68" height="21" rx="6" fill="#1d1d21" stroke="#2f2f35" stroke-width="1"/>
+  <text x="160.0" y="59" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="10.5" font-weight="500" fill="#e4e4e7">hysteria 2</text>
+  <rect x="200" y="45" width="40" height="21" rx="6" fill="#1d1d21" stroke="#2f2f35" stroke-width="1"/>
+  <text x="220.0" y="59" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="10.5" font-weight="500" fill="#e4e4e7">tuic</text>
+  <rect x="18" y="72" width="120" height="21" rx="6" fill="#1d1d21" stroke="#2f2f35" stroke-width="1"/>
+  <text x="78.0" y="86" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="10.5" font-weight="500" fill="#e4e4e7">amneziawg 1.5 / 3.1</text>
+  <rect x="144" y="72" width="52" height="21" rx="6" fill="#1d1d21" stroke="#2f2f35" stroke-width="1"/>
+  <text x="170.0" y="86" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="10.5" font-weight="500" fill="#e4e4e7">l3ap/2</text>
+  <rect x="202" y="72" width="52" height="21" rx="6" fill="#1d1d21" stroke="#2f2f35" stroke-width="1"/>
+  <text x="228.0" y="86" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="10.5" font-weight="500" fill="#e4e4e7">anytls</text>
+</svg>

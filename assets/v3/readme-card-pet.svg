@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="106" viewBox="0 0 320 106" fill="none">
+  <rect x="0.5" y="0.5" width="319" height="105" rx="16" fill="#121214" stroke="#28282d" stroke-width="1"/>
+  <g transform="translate(286, 16)" stroke="#a1a1aa" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/>
+    <path d="M5.5 7.5h1M9.5 7.5h1M6 10.5c1 .8 3 .8 4 0"/>
+  </g>
+  <text x="18" y="30" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="600" fill="#f4f4f6">темы, языки и дейтти</text>
+  <text x="18" y="52.0" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="400" fill="#94949c">светлая и тёмная темы, русский и</text>
+  <text x="18" y="68.0" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="400" fill="#94949c">английский интерфейс, пиксельный</text>
+  <text x="18" y="84.0" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="400" fill="#94949c">динозавр.</text>
+</svg>

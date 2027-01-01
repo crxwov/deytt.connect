@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="106" viewBox="0 0 220 106" fill="none">
+  <rect x="0.5" y="0.5" width="219" height="105" rx="16" fill="#121214" stroke="#28282d" stroke-width="1"/>
+  <rect x="16" y="16" width="28" height="18" rx="9" fill="#f4f4f6"/>
+  <text x="30" y="28.5" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="10.5" font-weight="700" fill="#111113">01</text>
+  <text x="52" y="29.5" font-family="Segoe UI,Arial,sans-serif" font-size="13.5" font-weight="600" fill="#f4f4f6">вход</text>
+  <text x="16" y="54.0" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="400" fill="#94949c">оформи доступ в telegram и</text>
+  <text x="16" y="70.5" font-family="Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="400" fill="#94949c">войди в клиент.</text>
+</svg>

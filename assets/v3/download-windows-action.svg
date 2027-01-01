@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="270" height="72" viewBox="0 0 270 72" fill="none">
+  <rect x="0.5" y="0.5" width="269" height="71" rx="16" fill="#141416" stroke="#323238" stroke-width="1"/>
+  <g transform="translate(18, 25)" stroke="#a1a1aa" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <rect x="2" y="3" width="8" height="7" rx="1"/>
+    <rect x="12" y="3" width="8" height="7" rx="1"/>
+    <rect x="2" y="12" width="8" height="7" rx="1"/>
+    <rect x="12" y="12" width="8" height="7" rx="1"/>
+  </g>
+  <text x="52" y="32" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="600" fill="#f4f4f6">скачать для windows</text>
+  <text x="52" y="49" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="400" fill="#94949c">windows 10 1809+ · x64 · msi</text>
+  <circle cx="240" cy="36" r="15" fill="#f4f4f6"/>
+  <path d="M240 30v9m-4-3.5 4 4 4-4m-7 5.5h6" stroke="#111113" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
