@@ -30,7 +30,10 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     private var backdropProgress = 0f
     private var overviewModeActive = false
     private var connected = false
-    private var gestureStartedInsideGlobe = false
+    @Volatile private var radiusFraction = 0f
+
+    internal fun containsTouch(x: Float, y: Float, slot: View): Boolean =
+        !backdropStageActive && isTouchInsideGlobe(x, y, slot.width, slot.height, radiusFraction * slot.width)
     private var reducedMotionActive = false
     private var availableLocations = setOf("nl", "de", "fi", "ru")
     private var routeHops: List<String> = emptyList()
@@ -42,6 +45,11 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
     var onTrafficTapped: ((String) -> Unit)? = null
 
     private val nodeTapBridge = object {
+        @JavascriptInterface
+        fun onGlobeRadius(fraction: Double) {
+            if (fraction.isFinite() && fraction > 0) radiusFraction = fraction.toFloat()
+        }
+
         @JavascriptInterface
         fun onNodeTap(code: String) {
             val node = code.lowercase()
@@ -120,21 +128,6 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
                     applyConnectionPhase()
                     applyBackdropStage()
                 }
-            }
-            setOnTouchListener { view, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    gestureStartedInsideGlobe = !backdropStageActive && isTouchInsideViewport(
-                        event.x, event.y, view.width, view.height,
-                    )
-                }
-                val allowGlobeGesture = gestureStartedInsideGlobe && !backdropStageActive
-                parentInterceptPolicy(event.actionMasked, allowGlobeGesture)?.let { disallow ->
-                    view.parent?.requestDisallowInterceptTouchEvent(disallow)
-                }
-                if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                    gestureStartedInsideGlobe = false
-                }
-                false
             }
         }
         atlas = view
@@ -291,14 +284,26 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         onResume()
     }
 
+    private var paletteRevision = 0L
     private var pendingMaterialPalette: Boolean? = null
     private var pendingDarkTheme: Boolean = false
 
     fun applyPalette(material: Boolean, dark: Boolean) {
+        if (material == pendingMaterialPalette && dark == pendingDarkTheme) return
         pendingMaterialPalette = material
         pendingDarkTheme = dark
         if (!pageLoaded) return
-        atlas?.evaluateJavascript("window.deyttSetMapTheme && window.deyttSetMapTheme($material, $dark)", null)
+        val view = atlas ?: return
+        val revision = ++paletteRevision
+        if (material && backdropStageActive) view.onResume()
+        view.evaluateJavascript("window.deyttSetMapTheme && window.deyttSetMapTheme($material, $dark)") {
+            if (!material || revision != paletteRevision || atlas !== view || !view.isAttachedToWindow) return@evaluateJavascript
+            view.postVisualStateCallback(revision, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    if (requestId == paletteRevision && atlas === view && view.visibility != View.VISIBLE) view.onPause()
+                }
+            })
+        }
     }
 
     private fun applyPendingPalette() {
@@ -338,7 +343,7 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
         if (view !== atlas) return
         atlas = null
         pageLoaded = false
-        gestureStartedInsideGlobe = false
+        radiusFraction = 0f
         removeView(view)
         view.destroy()
     }
@@ -356,6 +361,11 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
             "window.deyttSetMapRoute && window.deyttSetMapRoute('$route')",
             null,
         )
+    }
+
+    internal fun refreshLanguage() {
+        applyMapLanguage()
+        if (networkLocation != null) applyUserLocation()
     }
 
     private fun applyMapLanguage() {
@@ -566,13 +576,11 @@ class RouteGlobeView(context: Context) : FrameLayout(context) {
             else -> null
         }
 
-        internal fun isTouchInsideViewport(
-            x: Float,
-            y: Float,
-            width: Int,
-            height: Int,
-        ): Boolean {
-            return width > 0 && height > 0 && x >= 0f && x < width && y >= 0f && y < height
+        internal fun isTouchInsideGlobe(x: Float, y: Float, width: Int, height: Int, radius: Float): Boolean {
+            val dx = x - width * .5f
+            val dy = y - height * .5f
+            return radius > 0 && x >= 0 && x < width && y >= 0 && y < height &&
+                dx * dx + dy * dy <= radius * radius
         }
 
         internal fun routeHopsFor(profileJson: String?, routeId: String): List<String> {

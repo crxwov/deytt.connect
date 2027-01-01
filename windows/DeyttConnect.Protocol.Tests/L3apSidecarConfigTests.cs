@@ -24,6 +24,7 @@ public sealed class L3apSidecarConfigTests
         Assert.DoesNotContain("--socks-user", args);
         Assert.DoesNotContain("--socks-pass", args);
         Assert.Contains("127.0.0.1:41234", args);
+        Assert.Contains("adaptive", args);
         Assert.Contains("18443,18450,18451", args);
     }
 
@@ -45,22 +46,49 @@ public sealed class L3apSidecarConfigTests
                 {"type":"hysteria2","tag":"route:FI:HYSTERIA2","server":"fl.deytt.space","server_port":8443}
               ],
               "route":{"final":"автоподбор","rules":[]},
-              "dns":{"servers":[]}
+              "dns":{"servers":[{"type":"local","tag":"local-dns"},{"type":"https","tag":"remote-dns"}],"rules":[]}
             }
             """;
 
         var result = JsonNode.Parse(TunnelProfileBuilder.Build(baseProfile, "route:FI:L3AP",
-            l3apSocksPort: 41234, l3apUsername: "u1", l3apPassword: "p1"))!;
+            l3apSocksPort: 41234, l3apUsername: "u1", l3apPassword: "p1", l3apServerIp: "198.51.100.10"))!;
 
         Assert.Contains(result["outbounds"]!.AsArray(), outbound =>
             outbound?["tag"]?.GetValue<string>() == "route:FI:L3AP" &&
             outbound?["type"]?.GetValue<string>() == "socks" &&
             outbound?["server_port"]?.GetValue<int>() == 41234 &&
             outbound?["username"]?.GetValue<string>() == "u1");
-        Assert.Contains(result["route"]!["rules"]!.AsArray(), rule =>
-            rule?["outbound"]?.GetValue<string>() == "direct" &&
-            rule?["process_name"] is JsonArray procs &&
-            procs.Any(p => p?.GetValue<string>() == "l3ap.exe"));
+        var rules = result["route"]!["rules"]!.AsArray();
+        var l3apIpIndex = -1;
+        var l3apDirectIndex = -1;
+        var deyttSpaceIndex = -1;
+        for (var i = 0; i < rules.Count; i++)
+        {
+            if (rules[i] is not JsonObject rule) continue;
+            if (l3apIpIndex < 0 &&
+                rule["outbound"]?.GetValue<string>() == "direct" &&
+                rule["ip_cidr"] is JsonArray cidrs &&
+                cidrs.Any(c => c?.GetValue<string>() == "198.51.100.10/32"))
+                l3apIpIndex = i;
+            if (l3apDirectIndex < 0 &&
+                rule["outbound"]?.GetValue<string>() == "direct" &&
+                rule["process_name"] is JsonArray procs &&
+                procs.Any(p => p?.GetValue<string>() == "l3ap.exe"))
+                l3apDirectIndex = i;
+            if (deyttSpaceIndex < 0 &&
+                rule["outbound"]?.GetValue<string>() == "route:FI:L3AP" &&
+                rule["domain_suffix"] is JsonArray suffixes &&
+                suffixes.Any(s => s?.GetValue<string>() == "deytt.space"))
+                deyttSpaceIndex = i;
+        }
+        Assert.True(l3apIpIndex >= 0, "Expected l3ap server IP direct rule.");
+        Assert.True(l3apDirectIndex >= 0, "Expected l3ap.exe direct rule.");
+        Assert.True(deyttSpaceIndex >= 0, "Expected deytt.space route rule.");
+        Assert.True(l3apIpIndex < deyttSpaceIndex, "l3ap server IP direct rule must precede deytt.space routing rule.");
+        Assert.True(l3apDirectIndex < deyttSpaceIndex, "l3ap.exe direct rule must precede deytt.space routing rule.");
+        var dnsRule0 = result["dns"]!["rules"]![0]!.AsObject();
+        Assert.Equal("local-dns", dnsRule0["server"]?.GetValue<string>());
+        Assert.Contains(dnsRule0["process_name"]!.AsArray(), p => p?.GetValue<string>() == "l3ap.exe");
     }
 
     [Fact]

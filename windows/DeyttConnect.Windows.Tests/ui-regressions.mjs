@@ -81,6 +81,119 @@ try {
   await waitFor('Boolean(window.deyttMapAtlas && window.deyttSetProfileData)');
   await waitFor('Boolean(window.deyttOpenLocalStrategiesModal)');
   await evaluate("window.qaMessages=[];window.invokeCSharpAction=value=>window.qaMessages.push(value);");
+  const materialIconsSource = fs.readFileSync(path.join(assets, 'route-map/material-icons.js'), 'utf8');
+  assert.ok(materialIconsSource.includes('"0 -960 960 960"'), 'material-icons.js must use negative-Y Material Symbols viewBox');
+  assert.ok(!materialIconsSource.includes('"0 0 960 960"'), 'material-icons.js must not use 0 0 960 960 viewBox');
+  for (const theme of ['dark', 'light']) {
+    await evaluate(`window.deyttSetMapTheme('${theme}', true)`);
+    assert.equal(await evaluate('document.documentElement.hasAttribute("data-material")'), true);
+    assert.equal(await evaluate('window.deyttMapAtlas.colors().sphereLight'), theme === 'dark' ? '#655B79' : '#E8D4F8');
+    assert.equal(await evaluate('document.querySelector("#interface-style").value'), 'material');
+    assert.equal(await evaluate('document.querySelector("#interface-theme").value'), theme);
+    await delay(400);
+    await screenshot('expressive-' + theme);
+    assert.ok(await evaluate(`(() => {
+      const css = selector => getComputedStyle(document.querySelector(selector));
+      return css('#stars-canvas').display === 'none' && window.deyttMapAtlas.colors().routeFocus &&
+        document.documentElement.dataset.atlasMaterialPalette === 'true' &&
+        (!CSS.supports('appearance: base-select') || css('#interface-style').appearance === 'base-select');
+    })()`));
+    const header = () => evaluate(`(() => {
+      const style = getComputedStyle(document.querySelector('.desktop-header'));
+      return [style.backgroundColor, style.borderBottomWidth];
+    })()`);
+    const homeHeader = await header();
+    await evaluate("document.querySelector('#tab-routes').click()");
+    await delay(450);
+    assert.deepEqual(await header(), homeHeader);
+    assert.ok(await evaluate(`Math.abs(document.querySelector('.md-nav-indicator').getBoundingClientRect().left -
+      document.querySelector('#tab-routes').getBoundingClientRect().left) < 1`));
+    assert.ok(await evaluate(`(() => {
+      const country = document.querySelector('.country-accordion:not([hidden])');
+      const body = country.querySelector('.country-accordion-body');
+      const indicator = document.createElement('span');
+      window.showMetricSpinner(indicator, 16);
+      return body.getBoundingClientRect().height === 0 &&
+        !!indicator.querySelector('progress.route-probe-indicator:indeterminate');
+    })()`));
+    await evaluate("document.querySelector('#tab-home').click()");
+    await delay(450);
+  }
+  await evaluate("window.deyttSetMapTheme('dark', false)");
+  assert.equal(await evaluate('document.documentElement.hasAttribute("data-material")'), false);
+  await evaluate("window.deyttSetMapTheme('dark', true);window.deyttOnboarding()");
+  for (let step=0;step<4;step++) {
+    assert.equal(await evaluate('document.querySelector("#welcome-flow").dataset.step'), String(step));
+    await delay(450);
+    await screenshot('onboarding-' + step);
+    if(step < 3) await evaluate('document.querySelector("#welcome-next").click()');
+  }
+  await evaluate('document.querySelector("#welcome-close").click()');
+  assert.equal(await evaluate('document.querySelector("#welcome-flow").open'),false);
+  for (const width of [550, 980, 1240]) {
+    await cdp('Emulation.setDeviceMetricsOverride',{width,height:720,deviceScaleFactor:1,mobile:false});
+    for (const layout of ['horizon','classic']) for (const material of [true,false]) {
+      await evaluate(`window.deyttSetMapTheme('dark',${material},'${layout}')`);
+      await waitFor('Math.abs(window.deyttMapAtlas.centerX-window.deyttMapAtlas.targetCenterX)<1 && Math.abs(window.deyttMapAtlas.centerY-window.deyttMapAtlas.targetCenterY)<1');
+      assert.equal(await evaluate('document.querySelector("#interface-layout").value'),layout);
+      if (width < 780) continue;
+      assert.ok(await evaluate(`(() => {
+        const panel = document.querySelector('.home-panel-shell').getBoundingClientRect();
+        const atlas = window.deyttMapAtlas;
+        const button = document.querySelector('#home-action').getBoundingClientRect();
+        const city = document.querySelector('#home-city').getBoundingClientRect();
+        if (document.documentElement.matches('[data-material][data-layout="classic"]') &&
+            (Math.abs(button.width - panel.width) > 4 || button.height > 60 ||
+             city.height > 50 || document.querySelector('#home-measure').getBoundingClientRect().top <
+             document.querySelector('.home-metrics').getBoundingClientRect().bottom - 1)) return false;
+        return panel.left >= 12 && panel.right <= innerWidth - 12 && button.width > 0 &&
+          (document.documentElement.dataset.layout === 'horizon'
+            ? Math.abs(atlas.centerX - innerWidth/2) < 3 && city.right < button.left &&
+              button.bottom < atlas.centerY - atlas.radius * atlas.zoom
+            : panel.left > atlas.centerX + atlas.radius * atlas.zoom);
+      })()`), 'Layout geometry at ' + [width,layout,material]);
+    }
+  }
+  await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:820,deviceScaleFactor:1,mobile:false});
+  for (const layout of ['classic', 'horizon']) {
+    await evaluate(`window.deyttSetMapTheme('dark', true, '${layout}')`);
+    await delay(450);
+    const sizes = await evaluate(`(async () => {
+      const button = document.querySelector('#home-action');
+      const sizes = [];
+      for (const tone of ['idle','connecting','connected','error']) {
+        window.deyttSetHomePresentation({country:'germany',city:'frankfurt',countryCode:'DE',protocol:'hysteria2',
+          actionLabel:tone,actionTone:tone,actionEnabled:true,statusTone:tone==='connected'?'good':'normal'});
+        for (const ms of [0,70,120,240]) {
+          await new Promise(resolve=>setTimeout(resolve,ms));
+          const {width,height}=button.getBoundingClientRect();
+          sizes.push([width,height]);
+        }
+      }
+      return sizes;
+    })()`);
+    assert.ok(sizes[0][0]>0 && sizes.every(([w,h]) => Math.abs(w-sizes[0][0])<1 && Math.abs(h-sizes[0][1])<1),
+      'Stable action dimensions ' + layout + JSON.stringify(sizes));
+  }
+  await evaluate("window.deyttSetMapLocations(['de']);window.deyttSetMapUserLocation(54.74,55.97,{city:'ufa',country:'RU'});window.deyttSetMapRoute('de')");
+  await waitFor('Boolean(window.deyttMapAtlas.projectedNodes.de)');
+  await cdp('Input.dispatchMouseEvent',{type:'mouseWheel', x:600,y:620,deltaX:0,deltaY:-960});
+  await waitFor('window.deyttMapAtlas.zoom > 1.1');
+  for(let n=0;n<3;n++) await cdp('Input.dispatchMouseEvent',{type:'mouseWheel',x:600,y:620,deltaX:0,deltaY:-240});
+  await waitFor('window.deyttMapAtlas.zoom > 3 && Math.abs(window.deyttMapAtlas.zoom-window.deyttMapAtlas.targetZoom)<.01');
+  assert.ok(await evaluate(`['de','user'].every(key => {
+    const p=window.deyttMapAtlas.projectedNodes[key];
+    return p.y>65 && p.y<innerHeight-90;
+  })`), 'Horizon wheel zoom keeps the route above the compact controls');
+  await evaluate("window.deyttResetMapView()");
+  await waitFor("!document.querySelector('#stage-home').classList.contains('is-zoomed')");
+  await cdp('Emulation.setDeviceMetricsOverride',{width:780,height:460,deviceScaleFactor:1,mobile:false});
+  await evaluate("window.deyttSetHomePresentation({...window.deyttHomePresentation,message:'Subscription profile error: Subscription SOCKS outbound must target an approved local port.'})");
+  await delay(500);
+  assert.ok(await evaluate(`document.querySelector('.home-panel-shell').getBoundingClientRect().bottom+8 <=
+    window.deyttMapAtlas.centerY-window.deyttMapAtlas.radius*window.deyttMapAtlas.zoom`),'Horizon reserves space for errors');
+  await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:820,deviceScaleFactor:1,mobile:false});
+  await evaluate("window.deyttSetMapTheme('dark', false);window.qaMessages=[]");
   const strategyIds = Array.from({length: 22}, (_, index) => 'ALT' + (index + 1));
   const idleFinder = {
     language: 'ru', activeStrategy: 'ALT1', selectedStrategy: 'ALT1', totalCount: strategyIds.length,

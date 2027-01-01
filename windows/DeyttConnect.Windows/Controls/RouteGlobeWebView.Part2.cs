@@ -27,6 +27,17 @@ public sealed partial class RouteGlobeWebView : ContentControl
         }
     }
 
+    public bool MaterialTheme
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            QueueStateUpdate();
+        }
+    }
+
     public bool LegacyTheme
     {
         get => _legacyTheme;
@@ -290,6 +301,9 @@ public sealed partial class RouteGlobeWebView : ContentControl
         try
         {
             _webViewGeneration++;
+            var styleParam = MaterialTheme ? "material" : "classic";
+            var themeParam = _legacyTheme ? "legacy" : _darkTheme ? "dark" : "light";
+            var initialQuery = $"&style={styleParam}&theme={themeParam}";
             if (OperatingSystem.IsLinux())
             {
                 var gtk = WebViewAdapterInfo.GetAdapterInfo(WebViewAdapterType.WebKitGtk);
@@ -301,11 +315,11 @@ public sealed partial class RouteGlobeWebView : ContentControl
                 }
 
                 _linuxAssetHost ??= AtlasLoopbackAssetHost.Start(AtlasAssetDirectory);
-                _atlasUri = _linuxAssetHost.AtlasUri;
+                _atlasUri = new Uri(_linuxAssetHost.AtlasUri.AbsoluteUri + initialQuery);
             }
             else if (OperatingSystem.IsWindows())
             {
-                _atlasUri = WindowsAtlasUri;
+                _atlasUri = new Uri(WindowsAtlasUri.AbsoluteUri + initialQuery);
             }
             else
             {
@@ -394,9 +408,12 @@ var qaUserDataFolder = Environment.GetEnvironmentVariable("DEYTT_QA_WEBVIEW2_USE
                 var coreWebView2 = CoreWebView2.CreateFromComICoreWebView2(handle.CoreWebView2);
                 _coreWebView2 = coreWebView2;
                 coreWebView2.Settings.AreHostObjectsAllowed = false;
+                coreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+                coreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false;
+                coreWebView2.Settings.IsStatusBarEnabled = false;
+                coreWebView2.Settings.IsZoomControlEnabled = false;
 #if !DEBUG
                 coreWebView2.Settings.AreDevToolsEnabled = false;
-                coreWebView2.Settings.AreDefaultContextMenusEnabled = false;
 #endif
                 coreWebView2.ProcessFailed += (s, e) =>
                 {

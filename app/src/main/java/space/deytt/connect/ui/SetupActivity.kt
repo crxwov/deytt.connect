@@ -42,6 +42,7 @@ class SetupActivity : Activity() {
     private var lastFailureMessage: String? = null
     private var deviceSlotConflict = false
     private var transferRequestSent = false
+    private var completedPairingOrRegistration = false
     private var pairingDialog: Dialog? = null
     @Volatile private var loadingStage = "account"
 
@@ -56,6 +57,7 @@ class SetupActivity : Activity() {
         )
         deviceSlotConflict = savedInstanceState?.getBoolean("device_slot_conflict") == true
         transferRequestSent = savedInstanceState?.getBoolean("transfer_request_sent") == true
+        completedPairingOrRegistration = savedInstanceState?.getBoolean("completed_pairing_or_registration") ?: !updating
         val root = screen().apply { background = DeyttUi.starfieldBackground(this@SetupActivity, allowMotion = false) }
         root.tag = "setup-content"
         val pageTitle = when {
@@ -240,9 +242,18 @@ class SetupActivity : Activity() {
                     }
                     state.animate().alpha(1f).setDuration(220).withEndAction {
                         if (isFinishing || isDestroyed) return@withEndAction
-                        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                        val mainIntent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        if (completedPairingOrRegistration) {
+                            OnboardingPreferences.resetForReplay(this)
+                            mainIntent.putExtra(MainActivity.EXTRA_START_ONBOARDING, true)
+                        }
+                        startActivity(mainIntent)
                         finish()
-                        applyFadeTransition()
+                        if (completedPairingOrRegistration) {
+                            applyNoTransition()
+                        } else {
+                            applyFadeTransition()
+                        }
                     }.start()
                 }}
                 .onFailure { error -> runOnUiThread {
@@ -340,6 +351,7 @@ class SetupActivity : Activity() {
         outState.putString("failure_message", lastFailureMessage)
         outState.putBoolean("device_slot_conflict", deviceSlotConflict)
         outState.putBoolean("transfer_request_sent", transferRequestSent)
+        outState.putBoolean("completed_pairing_or_registration", completedPairingOrRegistration)
         super.onSaveInstanceState(outState)
     }
 
@@ -548,6 +560,7 @@ class SetupActivity : Activity() {
                         if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
                         primary.isEnabled = true
                         result.onSuccess { (session, subscriptionResult) ->
+                            completedPairingOrRegistration = true
                             dialog.dismiss()
                             loadingStage = "account"
                             val subscription = subscriptionResult.getOrNull()
@@ -616,6 +629,15 @@ class SetupActivity : Activity() {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
         } else {
             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyNoTransition() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+        } else {
+            overridePendingTransition(0, 0)
         }
     }
 

@@ -134,7 +134,8 @@ public partial class MainWindow
             12, DeyttTheme.Muted));
 
         var continueSurface = DeyttTheme.DialogPrimaryButton(
-            DeyttTheme.TextBlock(Copy("Продолжить с текущим подключением", "Continue with current connection"), 14, Colors.White, FontWeight.SemiBold), static () => { });
+            DeyttTheme.TextBlock(Copy("Продолжить с текущим подключением", "Continue with current connection"),
+                14, DeyttTheme.Text, FontWeight.SemiBold), static () => { });
         continueSurface.Height = 46;
         var continueButton = continueSurface.Child as Button
             ?? throw new InvalidOperationException("The primary button did not contain a Button control.");

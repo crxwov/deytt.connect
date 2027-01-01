@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import space.deytt.connect.DeyttUi.dp
+import space.deytt.connect.DeyttUi.motionAllowed
 
 internal object BottomSheetHelper {
     fun show(host: MainActivity, dialog: Dialog, content: View) {
@@ -34,5 +35,20 @@ internal object BottomSheetHelper {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        if (with(DeyttUi) { host.motionAllowed() }) {
+            content.animate().cancel()
+            content.alpha = 0f
+            content.translationY = host.dp(110).toFloat()
+            content.scaleX = 0.93f
+            content.scaleY = 0.93f
+            content.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(380L)
+                .setInterpolator(DeyttUi.appleSpring)
+                .start()
+        }
     }
 }

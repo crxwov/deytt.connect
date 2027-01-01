@@ -155,9 +155,6 @@ internal class HomeMetricsCoordinator(
             })
             value.minHeight = dp(29)
             value.fontFeatureSettings = "tnum"
-            if (DeyttUi.style == InterfaceStyle.SIGNAL) {
-                value.typeface = with(DeyttUi) { host.typeface(DeyttUi.FontFamily.JETBRAINS_MONO, 650) }
-            }
             value.gravity = Gravity.START or Gravity.CENTER_VERTICAL
             var showingNumber = true
             value.doAfterTextChanged { editable ->
@@ -218,6 +215,9 @@ internal class HomeMetricsCoordinator(
                 RouteProtocol.LTE -> if (AppLanguage.current(host) == AppLanguage.EN) "./whitelist" else "./белые списки"
                 RouteProtocol.VLESS, RouteProtocol.TROJAN -> ActiveRouteSelection.autoRouteLabel(route)
                 else -> route?.let { "${it.countryCode.lowercase()}./${uiCopy(it.protocol.title).replace(" ", "")}" } ?: uiCopy(selected.title)
+            }
+            if (DeyttUi.style == InterfaceStyle.MATERIAL && AppLanguage.current(host) == AppLanguage.RU) {
+                titleView.visibility = if (label == "auto") View.GONE else View.VISIBLE
             }
             if (titleView.text.toString() != label) titleView.text = label
         }

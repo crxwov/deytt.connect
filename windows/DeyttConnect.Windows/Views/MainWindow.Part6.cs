@@ -30,10 +30,12 @@ public partial class MainWindow : Window
             (_keysSnapshot is null && _profileLoadIssue is null));
         var accountError = signedIn && !loading &&
             (account is null || (_keysSnapshot is null && _profileLoadIssue is not null));
+        var wideProfile = DeyttTheme.IsMaterial && !_mediumLayout;
         var columns = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*"),
-            RowDefinitions = new RowDefinitions("Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions(wideProfile ? "1.25*,*" : "*"),
+            RowDefinitions = new RowDefinitions(wideProfile ? "Auto" : "Auto,Auto"),
+            ColumnSpacing = wideProfile ? 16 : 0,
         };
         var accountColumn = new StackPanel
         {
@@ -43,7 +45,7 @@ public partial class MainWindow : Window
         var managementColumn = new StackPanel
         {
             Spacing = 10,
-            Margin = new Thickness(0, 16, 0, 0),
+            Margin = new Thickness(0, wideProfile ? 0 : 16, 0, 0),
         };
 
         accountColumn.Children.Add(BuildProfileIdentityCard(account, signedIn, loading));
@@ -179,7 +181,7 @@ public partial class MainWindow : Window
         if (_paymentFlow.PendingPaymentId is not null)
         {
             accountColumn.Children.Add(DeyttTheme.Spacer(6));
-            accountColumn.Children.Add(SettingsEntry("↻", Copy("Проверить платёж", "Check payment"),
+            accountColumn.Children.Add(SettingsEntry(NavigationIconKind.Profile, "↻", Copy("Проверить платёж", "Check payment"),
                 Copy("Счёт ожидает подтверждения", "Payment is awaiting confirmation"),
                 Copy("проверить", "check"), () => _ = CheckPaymentStatusAsync()));
         }
@@ -215,13 +217,16 @@ public partial class MainWindow : Window
             Copy("Поддержка, условия и конфиденциальность", "Support, terms and privacy"),
             _profileHelpExpanded,
             () => { _profileHelpExpanded = !_profileHelpExpanded; RenderActiveTabPreservingScroll(); },
-            _profileHelpExpanded ? SettingsEntry("?", Copy("Центр помощи", "Help center"),
+            _profileHelpExpanded ? SettingsEntry(NavigationIconKind.Help, "?", Copy("Центр помощи", "Help center"),
                 Copy("Поддержка, условия использования и политика конфиденциальности",
                     "Support, terms of use, and privacy policy"), "›",
                 () => _ = ShowHelpAndDocumentsAsync()) : null));
 
         columns.Children.Add(accountColumn);
-        Grid.SetRow(managementColumn, 1);
+        if (wideProfile)
+            Grid.SetColumn(managementColumn, 1);
+        else
+            Grid.SetRow(managementColumn, 1);
         columns.Children.Add(managementColumn);
         page.Children.Add(columns);
         return page;
@@ -252,7 +257,8 @@ public partial class MainWindow : Window
         }
         var labels = new StackPanel { Spacing = 3, Margin = new Thickness(14, 0, 6, 0),
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-        labels.Children.Add(DeyttTheme.RawTextBlock(AccountDisplayName(account, signedIn), 22,
+        labels.Children.Add(DeyttTheme.RawTextBlock(AccountDisplayName(account, signedIn),
+            DeyttTheme.IsMaterial ? 21 : 22,
             DeyttTheme.Text, FontWeight.SemiBold));
         var subtitle = !signedIn
             ? Copy("Войти в аккаунт", "Sign in to your account")
@@ -263,7 +269,8 @@ public partial class MainWindow : Window
                     : string.IsNullOrWhiteSpace(account.Username)
                         ? Copy("Telegram подключён", "Telegram connected")
                         : $"@{account.Username}";
-        labels.Children.Add(DeyttTheme.RawTextBlock(subtitle, 16, DeyttTheme.Muted));
+        labels.Children.Add(DeyttTheme.RawTextBlock(subtitle,
+            DeyttTheme.IsMaterial ? 14 : 16, DeyttTheme.Muted));
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), MinHeight = 60 };
         row.Children.Add(avatar);
         Grid.SetColumn(labels, 1);
@@ -303,7 +310,8 @@ public partial class MainWindow : Window
         var labels = new StackPanel { Spacing = 4,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
         labels.Children.Add(DeyttTheme.TextBlock(title, 16, DeyttTheme.Text, FontWeight.SemiBold));
-        labels.Children.Add(DeyttTheme.TextBlock(subtitle, 11, DeyttTheme.Muted));
+        labels.Children.Add(DeyttTheme.TextBlock(subtitle,
+            DeyttTheme.IsMaterial ? 12 : 11, DeyttTheme.Muted));
         Grid.SetColumn(labels, 1);
         header.Children.Add(labels);
         var indicator = DeyttTheme.TextBlock(expanded ? "−" : "+", 20,
@@ -351,18 +359,18 @@ public partial class MainWindow : Window
                 var state = device.Blocked
                     ? Copy("обновления заблокированы", "updates blocked")
                     : Copy("доступ разрешён", "access allowed");
-                content.Children.Add(SettingsEntry("H", deviceName,
+                content.Children.Add(SettingsEntry(NavigationIconKind.Devices, "H", deviceName,
                     $"{state} · {FormatLastSeen(device.LastSeen)}", Copy("подробнее", "details"),
                     () => ShowHappDeviceDetails(device), preserveCase: true));
             }
         }
-        content.Children.Add(SettingsEntry("+", Copy("Обновить список", "Refresh list"),
+        content.Children.Add(SettingsEntry(NavigationIconKind.Devices, "+", Copy("Обновить список", "Refresh list"),
             Copy("Заново загрузить устройства и доступ", "Reload devices and access"), "↻", () =>
             {
                 if (signedIn) _ = RefreshSignedInAccountAsync();
                 else ShowSignInDialog();
             }));
-        content.Children.Add(SettingsEntry("↻", Copy("Сбросить ключи", "Reset keys"),
+        content.Children.Add(SettingsEntry(NavigationIconKind.Devices, "↻", Copy("Сбросить ключи", "Reset keys"),
             Copy("Отозвать текущие ключи выбранного типа", "Revoke current keys by type"),
             Copy("управлять", "manage"), () => _ = ShowResetChoicesAsync()));
         return DeyttTheme.Card(content, DeyttTheme.Surface2, DeyttTheme.Line,

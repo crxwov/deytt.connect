@@ -178,7 +178,9 @@ internal static partial class TunnelProfileBuilder
         bool isVpnOnly,
         string engineTag,
         string? geoDirectory = null,
-        bool usesLocalXray = false)
+        bool usesLocalXray = false,
+        bool usesLocalL3ap = false,
+        string? l3apServerIp = null)
     {
         var routeRules = route["rules"] as JsonArray
                          ?? throw new InvalidDataException("Subscription route rules are invalid.");
@@ -263,17 +265,26 @@ internal static partial class TunnelProfileBuilder
         var clientProcess = GetClientProcessName(OperatingSystem.IsWindows());
         var xrayProcess = GetXrayProcessName(OperatingSystem.IsWindows());
         var customRuleNodes = new JsonArray();
+        if (!string.IsNullOrWhiteSpace(l3apServerIp) && System.Net.IPAddress.TryParse(l3apServerIp, out var parsedL3apIp))
+        {
+            var prefix = parsedL3apIp.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? 128 : 32;
+            customRuleNodes.Add(new JsonObject
+            {
+                ["ip_cidr"] = new JsonArray($"{parsedL3apIp}/{prefix}"),
+                ["outbound"] = "direct",
+            });
+        }
         if (usesLocalXray)
             customRuleNodes.Add(new JsonObject { ["process_name"] = new JsonArray(xrayProcess), ["outbound"] = "direct" });
         customRuleNodes.Add(new JsonObject { ["process_name"] = new JsonArray(clientProcess), ["outbound"] = engineTag });
-        customRuleNodes.Add(new JsonObject { ["domain_suffix"] = new JsonArray("deytt.space"), ["outbound"] = engineTag });
-        // The embedded map runs in a shared WebView2 executable.
-        customRuleNodes.Add(new JsonObject { ["domain"] = new JsonArray("photon.komoot.io"), ["outbound"] = engineTag });
         customRuleNodes.Add(new JsonObject
         {
             ["process_name"] = new JsonArray(OperatingSystem.IsWindows() ? "l3ap.exe" : "l3ap"),
             ["outbound"] = "direct",
         });
+        customRuleNodes.Add(new JsonObject { ["domain_suffix"] = new JsonArray("deytt.space"), ["outbound"] = engineTag });
+        // The embedded map runs in a shared WebView2 executable.
+        customRuleNodes.Add(new JsonObject { ["domain"] = new JsonArray("photon.komoot.io"), ["outbound"] = engineTag });
         foreach (var pr in processRules)
             customRuleNodes.Add(pr);
 
@@ -442,12 +453,15 @@ internal static partial class TunnelProfileBuilder
                         ["server"] = "local-dns",
                     });
                 }
-                rules.Add(new JsonObject
+                if (usesLocalL3ap)
                 {
-                    ["process_name"] = new JsonArray(OperatingSystem.IsWindows() ? "l3ap.exe" : "l3ap"),
-                    ["action"] = "route",
-                    ["server"] = "local-dns",
-                });
+                    rules.Insert(0, new JsonObject
+                    {
+                        ["process_name"] = new JsonArray(OperatingSystem.IsWindows() ? "l3ap.exe" : "l3ap"),
+                        ["action"] = "route",
+                        ["server"] = "local-dns",
+                    });
+                }
             }
         }
     }

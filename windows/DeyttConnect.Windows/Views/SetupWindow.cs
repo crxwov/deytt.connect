@@ -40,6 +40,8 @@ public sealed record SetupWindowOptions
     public SetupImportCommitHandler? CommitImportAsync { get; init; }
     /// <summary>Host-owned confirmation callback: title, message, and primary-button label.</summary>
     public Func<string, string, string, Task<bool>>? ConfirmAsync { get; init; }
+    /// <summary>Notifies the host when the user selects "material" or "classic" interface style.</summary>
+    public Action<string>? InterfaceStyleChanged { get; init; }
 }
 
 public sealed record SetupSubscriptionPayload(
@@ -82,7 +84,6 @@ public sealed partial class SetupWindow : UserControl
         DeviceConflict,
         ImportUrl,
         ImportingUrl,
-        Success,
     }
 
     private static readonly Regex ImportTokenPattern = new("^[A-Za-z0-9_-]{32,128}$", RegexOptions.CultureInvariant);
@@ -95,13 +96,24 @@ public sealed partial class SetupWindow : UserControl
     private readonly SetupImportCommitGate _importCommitGate = new();
     private Task? _activationTask;
     private readonly StackPanel _body = new() { Spacing = 14 };
+    private readonly StackPanel _content;
     private readonly TextBlock _headline;
     private readonly TextBlock _intro;
+    private readonly Border _card;
+    private StackPanel? _heading;
+    private Border? _stateIconTile;
+    private Grid? _titleRow;
+    private TextBlock? _brand;
     private readonly Border _statusPanel;
     private readonly Border _statusDot;
     private readonly TextBlock _statusText;
-    private readonly Border[] _stepBars = new Border[3];
-    private readonly TextBlock[] _stepLabels = new TextBlock[3];
+    private readonly Border[] _stepBars = new Border[2];
+    private readonly TextBlock[] _stepLabels = new TextBlock[2];
+    private Button? _materialStyleButton;
+    private Button? _classicStyleButton;
+    private string _statusMessage = "";
+    private Color _statusColor = DeyttTheme.Muted;
+    private bool _isMaterialStyle;
 
     private ViewState _state = ViewState.Username;
     private TextBox? _usernameInput;
@@ -120,22 +132,23 @@ public sealed partial class SetupWindow : UserControl
     private string? _resolvedImportUrl;
     private bool _busy;
     private bool _transferRequestSent;
-    private bool _completeAfterPairing;
     private bool _completed;
     private bool _backRequested;
+    private bool _showBotButton;
 
     public SetupWindow(SetupWindowOptions? options = null)
     {
-        Resources["AppFocusBrush"] = DeyttTheme.Brush(DeyttTheme.DialogAccent);
         _options = options ?? new SetupWindowOptions();
+        _isMaterialStyle = DeyttTheme.IsMaterial;
+        Resources["AppFocusBrush"] = DeyttTheme.Brush(AccentColor);
         _api = _options.ApiClient ?? new TelegramApiClient();
         _language = string.Equals(_options.Language, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ru";
 
         _headline = DeyttTheme.TextBlock(_language == "en" ? "Set up ./Connect" : "Подключите ./Connect", 26, DeyttTheme.Text, FontWeight.Bold,
             DeyttTheme.Unbounded);
         _intro = DeyttTheme.TextBlock(
-            Copy("Войдите через Telegram, чтобы загрузить подписку и выбрать маршрут.",
-                "Sign in with Telegram to load your subscription and choose a route."),
+            Copy("Войдите через Telegram, чтобы загрузить подписку.",
+                "Sign in with Telegram to load your subscription."),
             14, DeyttTheme.Muted);
         _statusText = DeyttTheme.TextBlock("", 13, DeyttTheme.Muted);
         _statusDot = new Border
@@ -143,7 +156,7 @@ public sealed partial class SetupWindow : UserControl
             Width = 8,
             Height = 8,
             CornerRadius = new CornerRadius(4),
-            Background = DeyttTheme.Brush(DeyttTheme.Mint),
+            Background = DeyttTheme.Brush(DeyttTheme.IsMaterial ? DeyttTheme.Blue : DeyttTheme.Mint),
             VerticalAlignment = VerticalAlignment.Center,
         };
         var statusContent = new Grid
@@ -159,7 +172,7 @@ public sealed partial class SetupWindow : UserControl
 
         var header = BuildHeader();
         var steps = BuildSteps();
-        var content = new StackPanel
+        _content = new StackPanel
         {
             Spacing = 18,
             MaxWidth = 620,
@@ -171,15 +184,16 @@ public sealed partial class SetupWindow : UserControl
                 _body,
             },
         };
-        var card = DeyttTheme.DialogCard(content, 25, new Thickness(24));
-        card.MaxWidth = 680;
-        card.HorizontalAlignment = HorizontalAlignment.Stretch;
-        card.VerticalAlignment = VerticalAlignment.Center;
-        card.Margin = new Thickness(22);
+        _card = DeyttTheme.DialogCard(_content, DeyttTheme.IsMaterial ? 24 : 25, new Thickness(24));
+        _card.MaxWidth = 680;
+        _card.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _card.VerticalAlignment = VerticalAlignment.Center;
+        _card.Margin = new Thickness(22);
+        ApplyVisualStyle();
 
         // MainWindow already scrolls PageHost. A nested scroll viewer here measures the
         // centered card against unbounded height and leaves it below the compact viewport.
-        Content = card;
+        Content = _card;
 
         KeyDown += (_, args) =>
         {
@@ -199,6 +213,110 @@ public sealed partial class SetupWindow : UserControl
 
     /// <summary>The result becomes available after the import callback succeeds.</summary>
     public SetupWindowResult? Result { get; private set; }
+
+    private void SelectInterfaceStyle(bool material)
+    {
+        if (_isMaterialStyle == material)
+            return;
+
+        var usernameDraft = _usernameInput?.Text;
+        var codeDraft = _codeInput?.Text;
+        var urlDraft = _urlInput?.Text;
+        var previousPrimary = DeyttTheme.Blue;
+        var previousAccent = DeyttTheme.DialogAccent;
+        var previousSuccess = DeyttTheme.Mint;
+        var previousWarning = DeyttTheme.Amber;
+        var previousError = DeyttTheme.Coral;
+        var previousMuted = DeyttTheme.Muted;
+        _isMaterialStyle = material;
+        DeyttTheme.IsMaterial = material;
+        _options.InterfaceStyleChanged?.Invoke(material ? "material" : "classic");
+        if (_statusColor == previousPrimary || _statusColor == previousAccent)
+            _statusColor = AccentColor;
+        else if (_statusColor == previousSuccess)
+            _statusColor = DeyttTheme.Mint;
+        else if (_statusColor == previousWarning)
+            _statusColor = DeyttTheme.Amber;
+        else if (_statusColor == previousError)
+            _statusColor = DeyttTheme.Coral;
+        else if (_statusColor == previousMuted)
+            _statusColor = DeyttTheme.Muted;
+
+        ApplyVisualStyle();
+        Render(_state, _statusMessage, _statusColor, _showBotButton);
+        if (usernameDraft is not null && _usernameInput is not null)
+            _usernameInput.Text = usernameDraft;
+        if (codeDraft is not null && _codeInput is not null)
+            _codeInput.Text = codeDraft;
+        if (urlDraft is not null && _urlInput is not null)
+            _urlInput.Text = urlDraft;
+    }
+
+    private void ApplyVisualStyle()
+    {
+        var material = DeyttTheme.IsMaterial;
+        _card.Background = DeyttTheme.Brush(material ? DeyttTheme.Surface : DeyttTheme.Surface2);
+        _card.BorderBrush = DeyttTheme.Brush(DeyttTheme.Line);
+        _card.BorderThickness = new Thickness(material ? 0 : 1);
+        _card.CornerRadius = new CornerRadius(material ? 24 : 25);
+        _card.BoxShadow = new BoxShadows(new BoxShadow
+        {
+            Blur = material ? 28 : 34,
+            Spread = material ? 0 : 1,
+            OffsetY = material ? 8 : 12,
+            Color = Color.Parse(DeyttTheme.IsDark
+                ? material ? "#52000000" : "#72000000"
+                : material ? "#1A000000" : "#22000000"),
+        });
+        _content.Spacing = material ? 24 : 18;
+        _body.Spacing = material ? 16 : 14;
+        _headline.FontSize = material ? 24 : 26;
+        _headline.FontFamily = material ? DeyttTheme.InterTight : DeyttTheme.Unbounded;
+        _headline.FontWeight = material ? FontWeight.SemiBold : FontWeight.Bold;
+        _intro.FontSize = material ? 15 : 14;
+        if (_heading is not null)
+            _heading.Spacing = material ? 12 : 9;
+        if (_titleRow is not null)
+            _titleRow.ColumnSpacing = material ? 16 : 0;
+        _statusPanel.Background = DeyttTheme.DialogSurface;
+        _statusPanel.BorderBrush = DeyttTheme.Brush(DeyttTheme.DialogLine);
+        _statusPanel.CornerRadius = new CornerRadius(material ? 16 : 14);
+        _statusPanel.Padding = new Thickness(material ? 16 : 14, material ? 14 : 12);
+        _statusDot.Background = DeyttTheme.Brush(material ? AccentColor : DeyttTheme.Mint);
+        if (_brand is not null)
+            _brand.Foreground = DeyttTheme.Brush(AccentColor);
+        if (_stateIconTile is not null)
+        {
+            _stateIconTile.IsVisible = material;
+            _stateIconTile.Background = DeyttTheme.Brush(DeyttTheme.Background);
+            _stateIconTile.BorderBrush = DeyttTheme.Brush(DeyttTheme.Line);
+        }
+        Resources["AppFocusBrush"] = DeyttTheme.Brush(AccentColor);
+        UpdateStyleChoiceVisuals();
+    }
+
+    private void UpdateStyleChoiceVisuals()
+    {
+        StyleInterfaceButton(_materialStyleButton, _isMaterialStyle);
+        StyleInterfaceButton(_classicStyleButton, !_isMaterialStyle);
+    }
+
+    private static void StyleInterfaceButton(Button? button, bool selected)
+    {
+        if (button is null || button.Content is not Border surface || surface.Child is not TextBlock label)
+            return;
+
+        var material = DeyttTheme.IsMaterial;
+        surface.Background = selected
+            ? DeyttTheme.Brush(material ? DeyttTheme.Selected : DeyttTheme.DialogSelected)
+            : material ? DeyttTheme.Brush(DeyttTheme.Surface2) : DeyttTheme.DialogSurface;
+        surface.BorderBrush = DeyttTheme.Brush(selected
+            ? material ? DeyttTheme.SelectedLine : DeyttTheme.DialogSelectionLine
+            : material ? DeyttTheme.Line : DeyttTheme.DialogLine);
+        label.Foreground = DeyttTheme.Brush(selected
+            ? material ? DeyttTheme.OnSelected : DeyttTheme.Text
+            : DeyttTheme.Muted);
+    }
 
     /// <summary>
     /// Starts initial-link processing or saved-session restoration once. Call on the UI thread
@@ -324,7 +442,6 @@ public sealed partial class SetupWindow : UserControl
     {
         if (_busy)
             return;
-        _completeAfterPairing = false;
         if (!TelegramApiClient.TryNormalizeUsername(_usernameInput?.Text ?? _username, out var username))
         {
             SetStatus(Copy("Введи @username: от 5 до 32 латинских букв, цифр или знаков подчёркивания.",
@@ -425,9 +542,8 @@ public sealed partial class SetupWindow : UserControl
 
             _sessionToken = paired.Token;
             _account = paired.Account;
-            _completeAfterPairing = true;
             pairingStage = "load_subscription";
-            await RefreshSubscriptionAsync(paired.Token, paired.Account, completeAfterVerification: true);
+            await RefreshSubscriptionAsync(paired.Token, paired.Account);
         }
         catch (TelegramApiException error)
         {

@@ -1,12 +1,23 @@
 package main
 
+// #include <stdlib.h>
 // #include "bridge.h"
 import "C"
 
 import (
+	"fmt"
 	"space.deytt/awgproxy/proxy"
 	"sync"
+	"unsafe"
 )
+
+func init() {
+	proxy.Logf = func(format string, args ...any) {
+		cs := C.CString(fmt.Sprintf(format, args...))
+		C.deytt_log(cs)
+		C.free(unsafe.Pointer(cs))
+	}
+}
 
 var handles = struct {
 	sync.Mutex
@@ -19,6 +30,9 @@ func deyttStart(settings, addresses, dns *C.char, mtu C.int, username, password 
 	b, err := proxy.Start(C.GoString(settings), C.GoString(addresses), C.GoString(dns), int(mtu), C.GoString(username), C.GoString(password),
 		func(fd int) bool { return C.deytt_protect_socket(protector, C.int(fd)) != 0 })
 	if err != nil {
+		cs := C.CString("start failed: " + err.Error())
+		C.deytt_log(cs)
+		C.free(unsafe.Pointer(cs))
 		return 0
 	}
 	handles.Lock()

@@ -1,7 +1,9 @@
 package space.deytt.connect
 
+import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
@@ -23,11 +25,18 @@ internal class PetalBadge(fill: Int = if (DeyttUi.materialDark) DeyttUi.SELECTED
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill }
     private val path = Path()
 
+    override fun onLevelChange(level: Int): Boolean {
+        onBoundsChange(bounds)
+        invalidateSelf()
+        return true
+    }
+
     override fun onBoundsChange(bounds: Rect) {
+        val depth = .035 * (1 - level / 10000.0)
         path.rewind()
         for (i in 0 until 180) {
             val angle = i * PI / 90
-            val radius = bounds.width() * (.465 + .035 * cos(9 * angle))
+            val radius = bounds.width() * (.5 - depth + depth * cos(9 * angle))
             val x = bounds.exactCenterX() + (radius * cos(angle)).toFloat()
             val y = bounds.exactCenterY() + (radius * sin(angle)).toFloat()
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
@@ -45,6 +54,8 @@ internal class ExpressiveConnectButton(private val host: Activity) :
     MaterialButton(ContextThemeWrapper(host, DeyttUi.materialTheme)) {
     private var restingRadius = host.dp(34)
     private var morph: ValueAnimator? = null
+    private var toneMorph: ValueAnimator? = null
+    private val toneEvaluator = ArgbEvaluator()
 
     init { cornerRadius = restingRadius }
 
@@ -57,6 +68,38 @@ internal class ExpressiveConnectButton(private val host: Activity) :
         if (next == restingRadius) return
         restingRadius = next
         if (!isPressed) reshape(next)
+    }
+
+    fun showTone(textColor: Int, surfaceColor: Int) {
+        toneMorph?.cancel()
+        val startText = currentTextColor
+        val startSurface = backgroundTintList?.getColorForState(drawableState, DeyttUi.ACTIVE) ?: DeyttUi.ACTIVE
+        if (startText == textColor && startSurface == surfaceColor) {
+            iconTint = ColorStateList.valueOf(textColor)
+            return
+        }
+        if (!isLaidOut || !host.motionAllowed()) {
+            applyTone(textColor, surfaceColor)
+            return
+        }
+
+        toneMorph = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 240L
+            interpolator = DeyttUi.appleEase
+            addUpdateListener { animator ->
+                val fraction = animator.animatedValue as Float
+                val nextText = toneEvaluator.evaluate(fraction, startText, textColor) as Int
+                val nextSurface = toneEvaluator.evaluate(fraction, startSurface, surfaceColor) as Int
+                applyTone(nextText, nextSurface)
+            }
+            start()
+        }
+    }
+
+    private fun applyTone(textColor: Int, surfaceColor: Int) {
+        setTextColor(textColor)
+        iconTint = ColorStateList.valueOf(textColor)
+        backgroundTintList = ColorStateList.valueOf(surfaceColor)
     }
 
     override fun setPressed(pressed: Boolean) {
@@ -81,6 +124,7 @@ internal class ExpressiveConnectButton(private val host: Activity) :
 
     override fun onDetachedFromWindow() {
         morph?.cancel()
+        toneMorph?.cancel()
         super.onDetachedFromWindow()
     }
 }

@@ -66,6 +66,10 @@ public sealed class RouteGlobeWebViewItalyTests
         Assert.Equal("netherlands", WindowsRouteCatalog.FormatCountryName(nl, english: true));
         Assert.Equal("zapret", WindowsRouteCatalog.FormatRouteTitle(zapret, english: true));
         Assert.Equal("local dpi bypass · keeps ip", WindowsRouteCatalog.FormatRouteDetail(zapret, english: true));
+        const string socks = "Ошибка профиля подписки: Subscription SOCKS outbound must target an approved local port.";
+        Assert.Equal("This route uses an unapproved local SOCKS port. Refresh the subscription or select another route.",
+            Views.MainWindow.LocalizeDiagnosticText(socks, english: true));
+        Assert.DoesNotContain("Subscription", Views.MainWindow.LocalizeDiagnosticText(socks, english: false));
         Assert.Equal("zapret · keeps ip", Views.MainWindow.LocalizeDiagnosticText("запрет · без смены ip", english: true));
         Assert.Equal("external zapret is running. stop it and try again",
             Views.MainWindow.LocalizeDiagnosticText("обнаружен сторонний zapret. остановите его и повторите подключение", english: true));

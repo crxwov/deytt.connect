@@ -45,6 +45,10 @@ internal class SplitTunnelingSheet(
     private val host: MainActivity,
     private val copy: (String, String) -> String,
 ) {
+    private val compactRu get() = DeyttUi.style == InterfaceStyle.MATERIAL && AppLanguage.current(host) == AppLanguage.RU
+
+    private val modeNames = arrayOf("список без vpn", "vpn только для списка")
+
     fun show(onChanged: () -> Unit) {
         val dialog = Dialog(host)
         val store = UserSplitTunnelStore(host)
@@ -54,7 +58,7 @@ internal class SplitTunnelingSheet(
             background = host.rounded(DeyttUi.SHEET_SURFACE, 24f, DeyttUi.LINE)
         }
 
-        sheet.addView(host.mono(copy("./c · РАЗДЕЛЬНОЕ ТУННЕЛИРОВАНИЕ", "./c · SPLIT TUNNELING"), 9f, MUTED, 650))
+        if (!compactRu) sheet.addView(host.mono(copy("./c · РАЗДЕЛЬНОЕ ТУННЕЛИРОВАНИЕ", "./c · SPLIT TUNNELING"), 9f, MUTED, 650))
         sheet.addView(host.text(copy("Раздельное туннелирование", "Split tunneling"), 20f, TEXT, android.graphics.Typeface.BOLD).apply {
             setPadding(0, host.dp(6), 0, host.dp(4))
         })
@@ -63,9 +67,9 @@ internal class SplitTunnelingSheet(
             setPadding(host.dp(12), host.dp(10), host.dp(12), host.dp(10))
             background = host.rounded(DeyttUi.SURFACE, 14f, 0x22FFFFFF)
         }
-        sheet.addView(modeDescription)
+        if (!compactRu) sheet.addView(modeDescription)
 
-        sheet.addView(host.text(copy("НАБОР ПРИЛОЖЕНИЙ", "APP PRESET"), 10f, MUTED, android.graphics.Typeface.BOLD).apply {
+        if (!compactRu) sheet.addView(host.text(copy("НАБОР ПРИЛОЖЕНИЙ", "APP PRESET"), 10f, MUTED, android.graphics.Typeface.BOLD).apply {
             setPadding(0, host.dp(14), 0, host.dp(6))
             letterSpacing = .06f
         })
@@ -117,14 +121,14 @@ internal class SplitTunnelingSheet(
             val active = store.activePreset()
             val vpnOnly = active.mode == UserSplitTunnelStore.MODE_VPN_ONLY
             val name = if (active.id == "default") copy(active.name, "Main") else active.name
-            presetName.text = copy("Набор: ", "Set: ") + name + "  ▾"
+            presetName.text = (if (compactRu) "" else copy("Набор: ", "Set: ")) + (if (compactRu && active.id == "default") "основной набор" else name) + "  ▾"
             presetName.contentDescription = copy("Выбран набор $name. Изменить", "Selected set $name. Change")
             deletePreset.visibility = if (active.id == "default") View.GONE else View.VISIBLE
-            modeButton.text = copy("Режим: ", "Mode: ") + copy(
+            modeButton.text = if (compactRu) modeNames[if (vpnOnly) 1 else 0] + "  ▾" else copy("Режим: ", "Mode: ") + copy(
                 if (vpnOnly) "VPN только для списка" else "Обход VPN для списка",
                 if (vpnOnly) "VPN only for list" else "Bypass VPN for list"
             ) + "  ▾"
-            modeDescription.text = copy(
+            if (!compactRu) modeDescription.text = copy(
                 if (vpnOnly) "Через VPN идут только выбранные сайты и приложения. Базовые правила подписки остаются активны." else "Выбранные сайты и приложения идут напрямую без VPN. Базовые правила подписки остаются активны.",
                 if (vpnOnly) "Only selected sites and apps use VPN. Subscription rules stay active." else "Selected sites and apps bypass VPN. Subscription rules stay active."
             )
@@ -157,7 +161,7 @@ internal class SplitTunnelingSheet(
                 }.show()
         }
         deletePreset.setOnClickListener {
-            AppDialog.Builder(host).setTitle(copy("Удалить пресет?", "Delete preset?"))
+            AppDialog.Builder(host).setTitle(copy(if (compactRu) "Удалить набор?" else "Удалить пресет?", "Delete preset?"))
                 .setNegativeButton(host.uiCopy("Отмена"), null)
                 .setPositiveButton(host.uiCopy("Удалить")) { _, _ ->
                     store.deleteActivePreset()
@@ -167,7 +171,7 @@ internal class SplitTunnelingSheet(
                 }.show()
         }
         modeButton.setOnClickListener {
-            val modes = arrayOf(copy("Обход VPN для списка", "Bypass VPN for list"), copy("VPN только для списка", "VPN only for list"))
+            val modes = if (compactRu) modeNames else arrayOf(copy("Обход VPN для списка", "Bypass VPN for list"), copy("VPN только для списка", "VPN only for list"))
             val selected = if (store.readMode() == UserSplitTunnelStore.MODE_VPN_ONLY) 1 else 0
             AppDialog.Builder(host).setTitle(copy("Режим", "Mode")).setSingleChoiceItems(modes, selected) { choice, index ->
                 store.setMode(if (index == 1) UserSplitTunnelStore.MODE_VPN_ONLY else UserSplitTunnelStore.MODE_BYPASS)
@@ -199,7 +203,7 @@ internal class SplitTunnelingSheet(
             val sitesHeader = LinearLayout(host).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(host.sectionLabel(if (vpnOnly) copy("сайты через vpn", "sites through vpn") else copy("сайты без vpn", "bypass sites")), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(host.sectionLabel(if (compactRu) "сайты" else if (vpnOnly) copy("сайты через vpn", "sites through vpn") else copy("сайты без vpn", "bypass sites")), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 val addBtn = host.text("+ " + copy("Добавить", "Add"), 12f, SKY, android.graphics.Typeface.BOLD).apply {
                     setPadding(host.dp(12), host.dp(6), host.dp(12), host.dp(6))
                     background = host.buttonSurface(secondary = true, radius = 12f)
@@ -222,7 +226,7 @@ internal class SplitTunnelingSheet(
                         }
                         AppDialog.Builder(host)
                             .setTitle(copy("Добавить сайт", "Add website"))
-                            .setMessage(copy("Укажите домен (например, notion.so или *.example.com для поддоменов).", "Enter a domain (e.g. notion.so or *.example.com for subdomains)."))
+                            .setMessage(if (compactRu) "для всех поддоменов укажи *.example.com" else copy("Укажите домен (например, notion.so или *.example.com для поддоменов).", "Enter a domain (e.g. notion.so or *.example.com for subdomains)."))
                             .setView(container)
                             .setNegativeButton(host.uiCopy("Отмена"), null)
                             .setPositiveButton(host.uiCopy("Добавить")) { _, _ ->
@@ -249,7 +253,7 @@ internal class SplitTunnelingSheet(
 
             val customDomains = store.readDomains()
             if (customDomains.isEmpty()) {
-                val empty = host.text(copy("Нет добавленных сайтов. Нажмите «+ Добавить», чтобы открывать сайт без VPN.", "No custom sites added. Tap \"+ Add\" to bypass a site."), 12f, MUTED).apply {
+                val empty = host.text(if (compactRu) "сайтов пока нет" else copy("Нет добавленных сайтов. Нажмите «+ Добавить», чтобы открывать сайт без VPN.", "No custom sites added. Tap \"+ Add\" to bypass a site."), 12f, MUTED).apply {
                     setPadding(host.dp(12), host.dp(10), host.dp(12), host.dp(10))
                     background = host.rowSurface(false, 14f)
                 }
@@ -271,7 +275,7 @@ internal class SplitTunnelingSheet(
                         val textCol = LinearLayout(host).apply {
                             orientation = LinearLayout.VERTICAL
                             addView(host.text(domain, 14f, TEXT, android.graphics.Typeface.BOLD))
-                            addView(host.text(if (vpnOnly) copy("Через VPN", "Through VPN") else copy("Прямое соединение без VPN", "Direct connection without VPN"), 11f, MUTED))
+                            if (!compactRu) addView(host.text(if (vpnOnly) copy("Через VPN", "Through VPN") else copy("Прямое соединение без VPN", "Direct connection without VPN"), 11f, MUTED))
                         }
                         addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                         val delBtn = host.text("✕", 14f, DeyttUi.CORAL, android.graphics.Typeface.BOLD).apply {
@@ -295,7 +299,7 @@ internal class SplitTunnelingSheet(
             val appsHeader = LinearLayout(host).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(host.sectionLabel(if (vpnOnly) copy("приложения через vpn", "apps through vpn") else copy("приложения без vpn", "bypass apps")), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(host.sectionLabel(if (compactRu) "приложения" else if (vpnOnly) copy("приложения через vpn", "apps through vpn") else copy("приложения без vpn", "bypass apps")), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 val addBtn = host.text("+ " + copy("Добавить", "Add"), 12f, SKY, android.graphics.Typeface.BOLD).apply {
                     setPadding(host.dp(12), host.dp(6), host.dp(12), host.dp(6))
                     background = host.buttonSurface(secondary = true, radius = 12f)
@@ -316,7 +320,7 @@ internal class SplitTunnelingSheet(
 
             val customPackages = store.readPackages()
             if (customPackages.isEmpty()) {
-                val empty = host.text(copy("Нет исключённых приложений. Нажмите «+ Добавить», чтобы выбрать приложение из списка.", "No excluded apps. Tap \"+ Add\" to select an application."), 12f, MUTED).apply {
+                val empty = host.text(if (compactRu) "приложений пока нет" else copy("Нет исключённых приложений. Нажмите «+ Добавить», чтобы выбрать приложение из списка.", "No excluded apps. Tap \"+ Add\" to select an application."), 12f, MUTED).apply {
                     setPadding(host.dp(12), host.dp(10), host.dp(12), host.dp(10))
                     background = host.rowSurface(false, 14f)
                 }
@@ -372,7 +376,7 @@ internal class SplitTunnelingSheet(
             content.addView(spacer(16, host))
 
             // 3. Базовые правила из подписки
-            content.addView(host.sectionLabel(copy("правила из подписки (всегда активны)", "subscription rules (always active)")))
+            if (!compactRu) content.addView(host.sectionLabel(copy("правила из подписки (всегда активны)", "subscription rules (always active)")))
             val subscriptionSites = SubscriptionStore(host).readCurrent()?.let { config ->
                 runCatching { SplitTunnelProfile.bypassSites(config) }.getOrNull()
             } ?: emptyList()
@@ -389,7 +393,7 @@ internal class SplitTunnelingSheet(
                         imageTintList = ColorStateList.valueOf(MUTED)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     }, LinearLayout.LayoutParams(host.dp(16), host.dp(16)))
-                    addView(host.text(copy("базовые правила подписки", "base subscription rules"), 12f, TEXT, android.graphics.Typeface.BOLD),
+                    addView(host.text(if (compactRu) "правила подписки" else copy("базовые правила подписки", "base subscription rules"), 12f, TEXT, android.graphics.Typeface.BOLD),
                         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = host.dp(6) })
                     addView(host.text(copy("всегда без vpn", "always bypass VPN"), 10f, SKY, android.graphics.Typeface.BOLD).apply {
                         setPadding(host.dp(8), host.dp(5), host.dp(8), host.dp(5))
@@ -416,12 +420,12 @@ internal class SplitTunnelingSheet(
                     chips.addView(host.text(copy("Загрузка правил подписки…", "Loading subscription rules…"), 11f, MUTED))
                 }
                 addView(chips)
-                addView(host.text(copy("Встроены в конфигурацию подписки для стабильной работы российских сервисов и госуслуг.", "Included in the subscription profile for reliable access to Russian services and public services."), 11f, MUTED))
+                if (!compactRu) addView(host.text(copy("Встроены в конфигурацию подписки для стабильной работы российских сервисов и госуслуг.", "Included in the subscription profile for reliable access to Russian services and public services."), 11f, MUTED))
             }
             content.addView(subCard)
 
             content.addView(spacer(10, host))
-            content.addView(host.text(copy("Изменения вступают в силу при переподключении VPN.", "Changes take effect when VPN reconnects."), 11f, MUTED).apply {
+            content.addView(host.text(if (compactRu) "переподключи vpn, чтобы применить изменения" else copy("Изменения вступают в силу при переподключении VPN.", "Changes take effect when VPN reconnects."), 11f, MUTED).apply {
                 gravity = Gravity.CENTER
             })
         }
@@ -446,11 +450,11 @@ internal class SplitTunnelingSheet(
             background = host.rounded(DeyttUi.SHEET_SURFACE, 24f)
         }
 
-        sheet.addView(host.mono("./c · ВЫБОР ПРИЛОЖЕНИЯ", 9f, MUTED, 650))
+        if (!compactRu) sheet.addView(host.mono("./c · ВЫБОР ПРИЛОЖЕНИЯ", 9f, MUTED, 650))
         sheet.addView(host.text(copy("Выберите приложение", "Select application"), 20f, TEXT, android.graphics.Typeface.BOLD).apply {
             setPadding(0, host.dp(6), 0, host.dp(4))
         })
-        sheet.addView(host.text(
+        if (!compactRu) sheet.addView(host.text(
             copy(
                 if (vpnOnly) "Трафик выбранного приложения будет идти через VPN." else "Трафик выбранного приложения будет идти напрямую в обход VPN.",
                 if (vpnOnly) "Traffic for the selected application will use VPN." else "Traffic for the selected application will bypass VPN."

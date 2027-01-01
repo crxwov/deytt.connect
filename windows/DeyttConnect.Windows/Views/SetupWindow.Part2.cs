@@ -16,8 +16,7 @@ namespace DeyttConnect.Windows.Views;
 
 public sealed partial class SetupWindow : UserControl
 {
-    private async Task RefreshSubscriptionAsync(string token, TelegramAccount? verifiedAccount = null,
-        bool completeAfterVerification = false)
+    private async Task RefreshSubscriptionAsync(string token, TelegramAccount? verifiedAccount = null)
     {
         SetBusy(true);
         Render(ViewState.Refreshing,
@@ -58,27 +57,25 @@ public sealed partial class SetupWindow : UserControl
             _subscription = await subscriptionTask;
             if (!_subscription.HappAvailable || _subscription.Routes.Count == 0)
             {
-                Render(ViewState.NoSubscription, _options.DeferSessionSaveUntilImport
-                    ? Copy("Код подтверждён, но активная подписка не найдена. Текущий аккаунт не изменён.",
-                        "The code was verified, but no active subscription was found. Your current account is unchanged.")
-                    : Copy("Аккаунт подключён, но активная подписка не найдена. Можно обновить данные или импортировать ссылку подписки.",
-                        "The account is connected, but no active subscription was found. Refresh or import a subscription link."),
-                    DeyttTheme.Amber);
+                var expired = _account?.Subscription?.IsExpired == true;
+                var message = expired
+                    ? (_options.DeferSessionSaveUntilImport
+                        ? Copy("Код подтверждён, но подписка истекла. Текущий аккаунт не изменён.",
+                            "The code was verified, but your subscription has expired. Your current account is unchanged.")
+                        : Copy("Подписка истекла. Продли её в боте и нажми «Обновить подписку» или импортируй ссылку.",
+                            "Your subscription has expired. Renew it in the bot and click Refresh subscription, or import a link."))
+                    : (_options.DeferSessionSaveUntilImport
+                        ? Copy("Код подтверждён, но активная подписка не найдена. Текущий аккаунт не изменён.",
+                            "The code was verified, but no active subscription was found. Your current account is unchanged.")
+                        : Copy("Аккаунт подключён, но активная подписка не найдена. Можно обновить данные или импортировать ссылку подписки.",
+                            "The account is connected, but no active subscription was found. Refresh or import a subscription link."));
+                Render(ViewState.NoSubscription, message, DeyttTheme.Amber);
                 return;
             }
 
             _payload = new SetupSubscriptionPayload(token, _account, _subscription);
             _selectedRoute = ChooseInitialRoute(_subscription.Routes);
-            if (completeAfterVerification)
-            {
-                await CompleteImportAsync(automatic: true);
-            }
-            else
-            {
-                Render(ViewState.Success,
-                    Copy($"Подписка загружена: {_subscription.Routes.Count} маршрутов готовы к импорту.",
-                        $"Subscription loaded: {_subscription.Routes.Count} routes are ready to import."), DeyttTheme.Mint);
-            }
+            await CompleteImportAsync();
         }
         catch (TelegramApiException error) when (IsDeviceSlotConflict(error))
         {
@@ -229,9 +226,7 @@ public sealed partial class SetupWindow : UserControl
             _subscription = _payload.Subscription;
             _selectedRoute = ChooseInitialRoute(_subscription.Routes);
             _payload = _payload with { SubscriptionUrl = url };
-            Render(ViewState.Success,
-                Copy($"По ссылке загружено {_subscription.Routes.Count} маршрутов.",
-                    $"Loaded {_subscription.Routes.Count} routes from the link."), DeyttTheme.Mint);
+            await CompleteImportAsync(fromUrlImport: true);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
         {
@@ -247,18 +242,16 @@ public sealed partial class SetupWindow : UserControl
         }
     }
 
-    private async Task CompleteImportAsync(bool automatic = false)
+    private async Task CompleteImportAsync(bool fromUrlImport = false)
     {
-        if ((_busy && !automatic) || _completed || _payload is null || _selectedRoute is null ||
+        if (_completed || _payload is null || _selectedRoute is null ||
             !_importCommitGate.TryEnter())
             return;
         var result = new SetupWindowResult(_payload, _selectedRoute);
-        if (automatic)
-            Render(ViewState.Refreshing,
-                Copy("Сохраняем подписку и открываем главную…", "Saving your subscription and opening Home…"),
-                DeyttTheme.Blue);
+        Render(ViewState.Refreshing,
+            Copy("Сохраняем подписку и открываем главную…", "Saving your subscription and opening Home…"),
+            DeyttTheme.Blue);
         SetBusy(true);
-        SetStatus(Copy("Сохраняем подписку и выбранный маршрут…", "Saving the subscription and selected route…"), DeyttTheme.Blue);
         try
         {
             if (_options.CommitImportAsync is not null)
@@ -276,10 +269,7 @@ public sealed partial class SetupWindow : UserControl
             System.Diagnostics.Trace.TraceError("Subscription import commit failed ({0}).", diagnostic);
             var message = Copy($"Не удалось сохранить подписку в приложении. Диагностика: {diagnostic}. Повтори импорт.",
                 $"The app could not save the subscription. Diagnostic: {diagnostic}. Retry the import.");
-            if (automatic)
-                Render(ViewState.Success, message, DeyttTheme.Coral);
-            else
-                SetStatus(message, DeyttTheme.Coral);
+            Render(fromUrlImport ? ViewState.ImportUrl : ViewState.RefreshError, message, DeyttTheme.Coral);
         }
         finally
         {
@@ -295,8 +285,7 @@ public sealed partial class SetupWindow : UserControl
         bool showBotButton = false)
     {
         _state = state;
-        if (state == ViewState.Username)
-            _completeAfterPairing = false;
+        _showBotButton = state == ViewState.Code && showBotButton;
         _busy = state is ViewState.Refreshing or ViewState.ImportingUrl;
         _body.Children.Clear();
         _usernameInput = null;
@@ -309,7 +298,6 @@ public sealed partial class SetupWindow : UserControl
         {
             ViewState.Username or ViewState.Code or ViewState.DeviceConflict => 0,
             ViewState.Refreshing or ViewState.RefreshError or ViewState.NoSubscription or ViewState.ImportUrl or ViewState.ImportingUrl => 1,
-            ViewState.Success => 2,
             _ => 0,
         };
         UpdateSteps(step);
@@ -342,9 +330,6 @@ public sealed partial class SetupWindow : UserControl
                 break;
             case ViewState.ImportUrl:
                 BuildImportUrlView();
-                break;
-            case ViewState.Success:
-                BuildSuccessView();
                 break;
         }
 
@@ -390,11 +375,17 @@ public sealed partial class SetupWindow : UserControl
     private void BuildCodeView(bool showBotButton)
     {
         var account = DeyttTheme.DialogPanel(
-            DeyttTheme.TextBlock($"@{_username.TrimStart('@')}", 14, DeyttTheme.DialogAccent,
+            DeyttTheme.TextBlock($"@{_username.TrimStart('@')}", 14, AccentColor,
                 FontWeight.SemiBold, wrap: false),
             12, new Thickness(12, 9));
-        account.Background = DeyttTheme.Brush(DeyttTheme.DialogSelected);
-        account.BorderBrush = DeyttTheme.Brush(DeyttTheme.DialogSelectionLine);
+        account.Background = DeyttTheme.IsMaterial
+            ? DeyttTheme.Brush(DeyttTheme.Selected)
+            : DeyttTheme.Brush(DeyttTheme.DialogSelected);
+        account.BorderBrush = DeyttTheme.Brush(DeyttTheme.IsMaterial
+            ? DeyttTheme.SelectedLine
+            : DeyttTheme.DialogSelectionLine);
+        if (account.Child is TextBlock accountName && DeyttTheme.IsMaterial)
+            accountName.Foreground = DeyttTheme.Brush(DeyttTheme.OnSelected);
         account.HorizontalAlignment = HorizontalAlignment.Left;
         _body.Children.Add(account);
         _body.Children.Add(DeyttTheme.TextBlock(Copy("Одноразовый код", "One-time code"), 13,
@@ -429,7 +420,7 @@ public sealed partial class SetupWindow : UserControl
             IsIndeterminate = true,
             Height = 4,
             Background = DeyttTheme.DialogSurface,
-            Foreground = DeyttTheme.Brush(DeyttTheme.Mint),
+            Foreground = DeyttTheme.Brush(DeyttTheme.IsMaterial ? DeyttTheme.Blue : DeyttTheme.Mint),
         });
         _body.Children.Add(DeyttTheme.TextBlock(isUrlImport
             ? Copy("Проверяем ссылку и загружаем маршруты…", "Checking the link and loading routes…")

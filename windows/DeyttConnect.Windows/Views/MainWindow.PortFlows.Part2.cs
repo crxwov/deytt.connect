@@ -93,8 +93,8 @@ public partial class MainWindow
         };
 
         var downloadLabel = DeyttTheme.TextBlock(
-            linux ? Copy("скачать пакет", "download package") : Copy("обновить сейчас", "update now"),
-            16, Colors.White, FontWeight.SemiBold, wrap: false);
+            Copy("обновить сейчас", "update now"),
+            16, DeyttTheme.Text, FontWeight.SemiBold, wrap: false);
         var packageButton = DeyttTheme.DialogPrimaryButton(downloadLabel, () => { });
         packageButton.IsVisible = false;
         var download = (Button)packageButton.Child!;
@@ -223,9 +223,14 @@ public partial class MainWindow
 
                 progressBar.Value = 100;
                 var megabytes = package.Size / (1024d * 1024d);
+                var hasValidLinuxSig = linux && WindowsUpdateClient.VerifyMsiSignature(package.Sha256, package.Signature);
+                var pkexecAvailable = linux && File.Exists("/usr/bin/pkexec");
                 status.Text = linux
-                    ? Copy($"пакет проверен · sha-256 {package.Sha256}\nустановите его менеджером пакетов: {package.FilePath}",
-                        $"package verified · sha-256 {package.Sha256}\ninstall it with your package manager: {package.FilePath}")
+                    ? hasValidLinuxSig && pkexecAvailable
+                        ? Copy($"пакет проверен · sha-256 {package.Sha256}\nзапущена установка через pkexec.",
+                            $"package verified · sha-256 {package.Sha256}\ninstaller started via pkexec.")
+                        : Copy($"пакет проверен · sha-256 {package.Sha256}\nпапка открыта — установите вручную: {package.FilePath}",
+                            $"package verified · sha-256 {package.Sha256}\nfolder opened — install manually: {package.FilePath}")
                     : release.PackageKind == WindowsUpdatePackageKind.Msi
                     ? Copy($"msi проверен · {megabytes:0.0} мб · sha-256 {package.Sha256}\nзапущен установщик windows.",
                         $"msi verified · {megabytes:0.0} mb · sha-256 {package.Sha256}\nwindows installer has started.")

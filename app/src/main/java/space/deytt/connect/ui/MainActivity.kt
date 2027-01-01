@@ -40,7 +40,6 @@ import space.deytt.connect.DeyttUi.rounded
 import space.deytt.connect.DeyttUi.screen
 import space.deytt.connect.DeyttUi.spacer
 import space.deytt.connect.DeyttUi.text
-import space.deytt.connect.DeyttUi.typeface
 
 class MainActivity : Activity() {
     private lateinit var globe: RouteGlobeView
@@ -88,6 +87,9 @@ class MainActivity : Activity() {
                     homeMetricsCoordinator.updateQualityStrip()
                 }
             })
+    }
+    internal val onboardingCoordinator: OnboardingCoordinator by lazy {
+        OnboardingCoordinator(this)
     }
     private val mapRoutePickerSheet: MapRoutePickerSheet by lazy {
         MapRoutePickerSheet(this, ::selectRoute, ::selectTab, { networkLocationCoordinator.currentNetworkLocation })
@@ -187,7 +189,10 @@ class MainActivity : Activity() {
             }
             val phase = intent?.getStringExtra(ConnectVpnService.STATE_PHASE)?.let { runCatching { VpnPhase.valueOf(it) }.getOrNull() }
             if (ConnectVpnService.isRunning() || phase == VpnPhase.ERROR) { tunnelConnectionCoordinator.pendingRoute = null; pendingRoute = null }
-            tunnelConnectionCoordinator.renderStatus(phase, intent?.getStringExtra(ConnectVpnService.EXTRA_STATUS), intent?.getStringExtra(ConnectVpnService.EXTRA_ERROR))
+            val statusText = intent?.getStringExtra(ConnectVpnService.EXTRA_STATUS)
+            val errorText = intent?.getStringExtra(ConnectVpnService.EXTRA_ERROR)
+            tunnelConnectionCoordinator.renderStatus(phase, statusText, errorText)
+            if (phase != null) onboardingCoordinator.onVpnPhaseChanged(phase, errorText ?: statusText)
             if (phase == VpnPhase.CONNECTED || phase == VpnPhase.IDLE || phase == VpnPhase.ERROR) refreshNetworkLocation() else networkLocationCoordinator.updateNetworkLocationViews()
         }
     }
@@ -203,19 +208,27 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (handleDebugL3apLaunch(intent)) return
         if (openIncomingSubscription(intent)) { finish(); return }
         if (getCachedSubscriptionContent() == null) { startActivity(Intent(this, SetupActivity::class.java)); finish(); return }
-        val skipSplash = savedInstanceState != null || ConnectVpnService.isRunning() || AwgTunnelController.isRunning()
+        val replayOnboarding = intent?.getBooleanExtra(EXTRA_START_ONBOARDING, false) == true
+        if (replayOnboarding) intent.removeExtra(EXTRA_START_ONBOARDING)
+        val runOnboarding = replayOnboarding || OnboardingPreferences.shouldRunOnLaunch(this)
+        val skipSplash = runOnboarding || savedInstanceState != null || ConnectVpnService.isRunning() || AwgTunnelController.isRunning()
         StartupAnimationView.configureSystemSplash(this, skip = skipSplash); migrateRemovedSelectedRoute()
         initialPage = savedInstanceState?.getInt(STATE_SELECTED_TAB)
             ?: intent?.takeIf { it.hasExtra(EXTRA_START_TAB) }?.getIntExtra(EXTRA_START_TAB, 0)
             ?: getSharedPreferences(UI_STATE_PREFS, MODE_PRIVATE).getInt(STATE_SELECTED_TAB, 0)
-        initialPage = initialPage.coerceIn(0, 3)
+        initialPage = if (runOnboarding) 0 else initialPage.coerceIn(0, 3)
         buildScreen()
         SubscriptionRefreshWorker.schedule(this)
-        if (!skipSplash && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) showStartupAnimation()
-        window.decorView.post { networkLocationCoordinator.showNetworkLocationConsentIfNeeded() }
-        requestNotificationPermissionIfNeeded()
+        if (runOnboarding) {
+            onboardingCoordinator.start(savedInstanceState, isReplay = replayOnboarding)
+        } else {
+            if (!skipSplash && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) showStartupAnimation()
+            window.decorView.post { networkLocationCoordinator.showNetworkLocationConsentIfNeeded() }
+            requestNotificationPermissionIfNeeded()
+        }
         SubscriptionRefreshState.addListener(globalSubscriptionRefreshListener)
     }
 
@@ -233,12 +246,21 @@ class MainActivity : Activity() {
         )
         tunnelConnectionCoordinator.currentAutoOutboundTag = ConnectVpnService.activeAutoOutboundTag(this)
         if (::action.isInitialized) { tunnelConnectionCoordinator.renderStoredState(); rebuildRouteRow() }
+        if (::globe.isInitialized) { globe.resumeTimers(); globe.onResume() }
+        if (onboardingCoordinator.isActive) {
+            if (::globeStage.isInitialized) DeyttUi.setStarfieldMotion(globeStage, active = false)
+        } else {
+            resumeHomeForegroundWork()
+        }
+        onboardingCoordinator.onStart()
+    }
+
+    internal fun resumeHomeForegroundWork() {
         refreshNetworkLocation(); refreshTelegramAccount(); refreshSubscriptionIfNeeded()
         if (::primaryPages.isInitialized) primaryPages.startForegroundUpdates()
         homeMetricsCoordinator.scheduleHomeMeasurements()
         homeMetricsCoordinator.updateMapTraffic()
         if (::pager.isInitialized) updatePrimaryPageMotion()
-        if (::globe.isInitialized) { globe.resumeTimers(); globe.onResume() }
     }
 
     override fun onStop() {
@@ -249,6 +271,7 @@ class MainActivity : Activity() {
                 .apply()
         }
         if (::daytiMascot.isInitialized) daytiMascot.hide()
+        onboardingCoordinator.onStop()
         if (::globe.isInitialized) { globe.onPause(); globe.pauseTimers() }
         homeMetricsCoordinator.homeSpeedForeground = false; homeMetricExplanationSheet.dismiss(); mapRoutePickerSheet.dismiss()
         homeMetricsCoordinator.stopTrafficAccounting(); homeMetricsCoordinator.setMapTrafficActive(false)
@@ -268,12 +291,18 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         if (::pager.isInitialized) outState.putInt(STATE_SELECTED_TAB, pager.currentItem)
+        onboardingCoordinator.onSaveInstanceState(outState)
         super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); setIntent(intent)
+        if (handleDebugL3apLaunch(intent)) return
         if (openIncomingSubscription(intent)) return
+        if (intent.getBooleanExtra(EXTRA_START_ONBOARDING, false)) {
+            startOnboardingReplay()
+            return
+        }
         intent.getIntExtra(EXTRA_START_TAB, -1).takeIf { it in 0..3 }?.let { selectTab(it) }
     }
 
@@ -281,9 +310,17 @@ class MainActivity : Activity() {
 
     @Deprecated("Back navigation is delegated to the selected primary tab")
     override fun onBackPressed() {
+        if (onboardingCoordinator.onBackPressed()) return
         val overlay = styleOverlay
         if (overlay != null) { overlay.dismiss(); return }
         if (::pager.isInitialized && pager.currentItem != 0) selectTab(0) else super.onBackPressed()
+    }
+
+    internal fun startOnboardingReplay() {
+        if (isFinishing || isDestroyed) return
+        OnboardingPreferences.resetForReplay(this)
+        if (::pager.isInitialized) pager.setCurrentItem(0, false)
+        onboardingCoordinator.start(savedInstanceState = null, isReplay = true)
     }
 
     internal fun showInterfaceStylePage() {
@@ -303,10 +340,11 @@ class MainActivity : Activity() {
             globe = globe,
             previewData = data,
             onApply = { style, dark ->
-                getSharedPreferences("profile_settings", MODE_PRIVATE).edit()
-                    .putBoolean("material_dark", dark)
-                    .apply()
-                DeyttUi.materialDark = dark
+                if (style.supportsLightScheme) {
+                    getSharedPreferences("profile_settings", MODE_PRIVATE).edit()
+                        .putBoolean("material_dark", dark).apply()
+                    DeyttUi.materialDark = dark
+                }
                 style.save(this)
                 applyInterfaceChangeInPlace()
             },
@@ -332,14 +370,15 @@ class MainActivity : Activity() {
         updateHomeMapAnchor()
     }
 
-    internal fun applyInterfaceChangeInPlace() {
+    internal fun applyInterfaceChangeInPlace(languageChanged: Boolean = false) {
         if (isFinishing || isDestroyed) return
         styleOverlay?.let {
             (it.parent as? ViewGroup)?.removeView(it)
             styleOverlay = null
         }
         val currentTab = if (::pager.isInitialized) pager.currentItem else initialPage
-        val snapshot = if (::globeStage.isInitialized && globeStage.width > 0 && globeStage.height > 0 &&
+        val snapshot = if (!onboardingCoordinator.isActive && (languageChanged || DeyttUi.style != InterfaceStyle.MATERIAL) &&
+            ::globeStage.isInitialized && globeStage.width > 0 && globeStage.height > 0 &&
             with(DeyttUi) { motionAllowed() }
         ) {
             runCatching {
@@ -353,8 +392,17 @@ class MainActivity : Activity() {
         if (::daytiMascot.isInitialized) daytiMascot.hide()
         if (::primaryPages.isInitialized) primaryPages.close()
         floatingBannerPresenter.close()
+        val onboardingActive = onboardingCoordinator.isActive
+        if (onboardingActive) {
+            onboardingCoordinator.hostView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            onboardingCoordinator.confettiView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        }
         initialPage = currentTab
+        if (languageChanged) globe.refreshLanguage()
         buildScreen(reuseGlobe = true)
+        if (onboardingActive) {
+            onboardingCoordinator.reattachAfterRebuild(globeStage)
+        }
         tunnelConnectionCoordinator.renderStoredState()
         rebuildRouteRow()
         homeMetricsCoordinator.updateQualityStrip()
@@ -386,6 +434,7 @@ class MainActivity : Activity() {
         SubscriptionRefreshState.removeListener(globalSubscriptionRefreshListener)
         floatingBannerPresenter.close(); subscriptionRefreshCoordinator.close(); awgMeasurementCoordinator.cancelAwgMeasurement()
         networkLocationCoordinator.close(); telegramIdentityBridge.close(); homeMetricsCoordinator.close(); tunnelConnectionCoordinator.close()
+        onboardingCoordinator.onDestroy()
         if (::primaryPages.isInitialized) primaryPages.close()
         if (::globe.isInitialized) globe.destroy()
         super.onDestroy()
@@ -401,9 +450,36 @@ class MainActivity : Activity() {
             return
         }
         if (requestCode == VPN_PERMISSION_REQUEST) {
+            if (onboardingCoordinator.isActive) {
+                onboardingCoordinator.onVpnPermissionResult(resultCode == RESULT_OK)
+                pendingRoute = tunnelConnectionCoordinator.pendingRoute
+                return
+            }
             if (resultCode == RESULT_OK && tunnelConnectionCoordinator.pendingRoute != null) tunnelConnectionCoordinator.startSelectedTunnel() else tunnelConnectionCoordinator.pendingRoute = null
             pendingRoute = tunnelConnectionCoordinator.pendingRoute
         }
+    }
+
+    private fun handleDebugL3apLaunch(intent: Intent?): Boolean {
+        if (!BuildConfig.DEBUG) return false
+        val json = intent?.getStringExtra("debug_l3ap_profile_json")?.takeIf { it.isNotBlank() } ?: return false
+        intent.removeExtra("debug_l3ap_profile_json")
+        space.deytt.connect.storage.L3apProfileStore.save(this, json)
+        SelectedRouteStore(this).save(
+            DeyttRoute(
+                "l3ap:FI",
+                "FI",
+                RouteCatalog.countryName("FI"),
+                RouteCatalog.flag("FI"),
+                RouteProtocol.L3AP,
+                TunnelEngine.L3AP,
+                "l3ap:FI",
+                profileName = "fi · l3ap/2",
+                transportLabel = "l3ap/2",
+            ),
+        )
+        tunnelConnectionCoordinator.requestSelectedTunnel(SelectedRouteStore(this).read())
+        return true
     }
 
     private fun buildScreen(reuseGlobe: Boolean = false) {
@@ -416,6 +492,9 @@ class MainActivity : Activity() {
         if (reuseGlobe && ::globe.isInitialized) {
             (globe.parent as? ViewGroup)?.removeView(globe)
             globe.applyPalette(DeyttUi.style == InterfaceStyle.MATERIAL, DeyttUi.materialDark)
+            globe.setConnected(ConnectVpnService.isRunning() || AwgTunnelController.isRunning())
+            globe.setAvailableLocations(availableMapLocations().map { it.key }.toSet())
+            globe.setUserLocation(if (isNetworkLocationEnabled()) networkLocationCoordinator.mapOrigin else null)
         } else {
             globe = RouteGlobeView(this).apply {
                 setOverviewMode(true); setConnected(ConnectVpnService.isRunning() || AwgTunnelController.isRunning())
@@ -435,8 +514,8 @@ class MainActivity : Activity() {
 
         val classic = DeyttUi.style == InterfaceStyle.CLASSIC
         val material = DeyttUi.style == InterfaceStyle.MATERIAL
-        val dockSide = if (classic || material) dp(16) else 0
-        val dockBottomGap = if (classic || material) dp(8) else 0
+        val dockSide = dp(16)
+        val dockBottomGap = dp(8)
         val barHeight = dp(if (material) 68 else LiquidGlassDock.HEIGHT_DP)
         val dockHeight = barHeight + dockBottomGap
         var currentBottomInset = 0
@@ -460,9 +539,10 @@ class MainActivity : Activity() {
             orientation = ViewPager2.ORIENTATION_HORIZONTAL; offscreenPageLimit = 3; isUserInputEnabled = true; adapter = pageAdapter
             setPageTransformer { page, position ->
                 val depth = if (pageMotionEnabled) PageMotion.depth(position) else 0f
-                page.alpha = 1f - depth * .40f
-                page.translationY = page.height * .016f * depth
-                val scale = 1f - depth * .055f
+                page.alpha = 1f - depth * .55f
+                page.translationY = page.height * .042f * depth
+                page.translationX = -page.width * .08f * position * depth
+                val scale = 1f - depth * .10f
                 page.scaleX = scale
                 page.scaleY = scale
             }
@@ -472,8 +552,7 @@ class MainActivity : Activity() {
         else StyledNavigation(this, initialPage, ::selectTab).also { navigationBar = null }
         val dock = FrameLayout(this).apply {
             setPadding(dockSide, 0, dockSide, dockBottomGap)
-            if (!classic && !material) setBackgroundColor(DeyttUi.SURFACE)
-            addView(bar, FrameLayout.LayoutParams(if (classic) dp(256) else if (material) minOf(dp(300), resources.displayMetrics.widthPixels - 2 * dockSide) else -1, barHeight, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
+            addView(bar, FrameLayout.LayoutParams(if (classic) dp(256) else minOf(dp(300), resources.displayMetrics.widthPixels - 2 * dockSide), barHeight, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
         }
         val accountHeader = brandHeader().apply { tag = "shell-header"; setPadding(dp(20), dp(6), dp(20), dp(6)) }
         telegramIdentityBridge.bindViews(accountHeader.findViewWithTag("telegram-account-name"), accountHeader.findViewWithTag("telegram-avatar-fallback"), accountHeader.findViewWithTag("telegram-avatar-image"))
@@ -581,7 +660,8 @@ class MainActivity : Activity() {
         })
         daytiMascot = DaytiMascotView(this)
         daytiMascot.setDock(dock)
-        tunnelConnectionCoordinator.onPhaseChanged = { phase, _ ->
+        tunnelConnectionCoordinator.onPhaseChanged = { phase, detail ->
+            onboardingCoordinator.onVpnPhaseChanged(phase, detail)
             routeWave?.showPhase(phase)
             val en = AppLanguage.current(this) == AppLanguage.EN
             val (label, tone) = when (phase) {
@@ -607,6 +687,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_START_TAB = "space.deytt.connect.extra.START_TAB"
+        const val EXTRA_START_ONBOARDING = "space.deytt.connect.extra.START_ONBOARDING"
         private const val UI_STATE_PREFS = "ui_state"
         private const val STATE_SELECTED_TAB = "selected_primary_tab"
         private const val VPN_PERMISSION_REQUEST = 701
@@ -626,11 +707,32 @@ class MainActivity : Activity() {
         val mapSlot = FrameLayout(this).apply {
             tag = "home-map-gesture"; clipChildren = false; clipToPadding = false; minimumHeight = dp(128)
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateHomeMapAnchor() }
+            var rotating = false
+            val slotLoc = IntArray(2)
+            val globeLoc = IntArray(2)
             setOnTouchListener { view, event ->
-                RouteGlobeView.parentInterceptPolicy(event.actionMasked, true)?.let { view.parent?.requestDisallowInterceptTouchEvent(it) }
-                val slotLoc = IntArray(2).also(view::getLocationOnScreen); val globeLoc = IntArray(2).also(globe::getLocationOnScreen)
+                val action = event.actionMasked
+                if (action == MotionEvent.ACTION_DOWN) rotating = globe.containsTouch(event.x, event.y, view)
+                if (!rotating) return@setOnTouchListener true
+
+                // Release a single drag to the pager once it exits the disk. Keep pinches together.
+                val exited = action == MotionEvent.ACTION_MOVE && event.pointerCount == 1 &&
+                    !globe.containsTouch(event.x, event.y, view)
                 val forwarded = MotionEvent.obtain(event)
-                try { forwarded.offsetLocation((slotLoc[0] - globeLoc[0]).toFloat(), (slotLoc[1] - globeLoc[1]).toFloat()); globe.dispatchTouchEvent(forwarded) } finally { forwarded.recycle() }
+                try {
+                    if (exited) forwarded.action = MotionEvent.ACTION_CANCEL
+                    view.getLocationOnScreen(slotLoc)
+                    globe.getLocationOnScreen(globeLoc)
+                    forwarded.offsetLocation((slotLoc[0] - globeLoc[0]).toFloat(), (slotLoc[1] - globeLoc[1]).toFloat())
+                    globe.dispatchTouchEvent(forwarded)
+                    RouteGlobeView.parentInterceptPolicy(forwarded.actionMasked, rotating)?.let {
+                        rotating = it
+                        view.parent?.requestDisallowInterceptTouchEvent(it)
+                    }
+                } finally {
+                    forwarded.recycle()
+                }
+                true
             }
         }
         homeMapSlot = mapSlot; root.addView(mapSlot, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -642,7 +744,11 @@ class MainActivity : Activity() {
             background = if (material) PetalBadge() else rounded(DeyttUi.ROW_FILL, 14f)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        homeDestinationFlag = text("", 22f).apply { gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        homeDestinationFlag = text("", 22f).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
         homeDestinationIcon = ImageView(this).apply {
             setImageResource(if (material) R.drawable.ms_public else R.drawable.ic_route)
             imageTintList = android.content.res.ColorStateList.valueOf(DeyttUi.TEXT)
@@ -672,10 +778,6 @@ class MainActivity : Activity() {
                     addState(intArrayOf(), turn(0f))
                 }.takeIf { DeyttUi.run { motionAllowed() } }
             }
-            if (DeyttUi.style == InterfaceStyle.SIGNAL) {
-                homeDestinationTitle.textSize = 32f
-                routeTitleText.setTextColor(DeyttUi.ACTIVE)
-            }
         }
         root.addView(routeHeading); root.addView(spacer(12, this))
         action = if (DeyttUi.style == InterfaceStyle.MATERIAL) {
@@ -695,24 +797,16 @@ class MainActivity : Activity() {
             setOnClickListener { tunnelConnectionCoordinator.toggleTunnel() }
         }
         tunnelConnectionCoordinator.actionButton = action
-        val signal = DeyttUi.style == InterfaceStyle.SIGNAL
-        val metrics = homeMetricsCoordinator.buildQualityStrip().apply {
-            if (signal) background = rounded(DeyttUi.ROW_FILL, DeyttUi.PANEL_RADIUS)
-        }
-        if (signal) {
-            action.typeface = typeface(DeyttUi.FontFamily.JETBRAINS_MONO, 700)
-            root.addView(metrics)
-            root.addView(spacer(12, this))
-        }
+        val metrics = homeMetricsCoordinator.buildQualityStrip()
         val controls = if (material) LinearLayout(this).also {
+            it.clipChildren = false
+            it.clipToPadding = false
             root.addView(it, LinearLayout.LayoutParams(-1, dp(68)))
         } else root
         controls.addView(action, if (material) LinearLayout.LayoutParams(0, -1, 1f)
-            else LinearLayout.LayoutParams(-1, dp(if (signal) 64 else 56)))
-        if (!signal) {
-            root.addView(spacer(12, this))
-            root.addView(metrics)
-        }
+            else LinearLayout.LayoutParams(-1, dp(56)))
+        root.addView(spacer(12, this))
+        root.addView(metrics)
         val refreshBtn = button("Обновить замер", secondary = true).apply {
             background = null
             setTextColor(DeyttUi.MUTED)
@@ -812,6 +906,7 @@ class MainActivity : Activity() {
     }
 
     internal fun updateHomeMapAnchor() {
+        if (onboardingCoordinator.ownsGlobe) return
         val slot = homeMapSlot ?: return
         if (!::globe.isInitialized || !::pager.isInitialized || pager.currentItem != 0 || pager.scrollState != ViewPager2.SCROLL_STATE_IDLE || slot.width <= 0 || slot.height <= 0) return
         val sLoc = IntArray(2).also(slot::getLocationOnScreen); val gLoc = IntArray(2).also(globe::getLocationOnScreen)
@@ -819,19 +914,24 @@ class MainActivity : Activity() {
     }
 
     internal fun setGlobeProgress(progress: Float) {
+        if (onboardingCoordinator.ownsGlobe) return
         val depth = if (pageMotionEnabled) PageMotion.depth(progress) else if (progress >= .5f) 1f else 0f
-        globeBackdrop.translationX = if (pageMotionEnabled) -globeBackdrop.width * .12f * depth else 0f
+        globeBackdrop.translationX = if (pageMotionEnabled) -globeBackdrop.width * .22f * depth else 0f
+        val globeScale = if (pageMotionEnabled) 1f - .08f * depth else 1f
+        globeBackdrop.scaleX = globeScale
+        globeBackdrop.scaleY = globeScale
         globe.setBackdropProgress(depth)
     }
 
     internal fun syncGlobeHost(page: Int) {
+        if (onboardingCoordinator.ownsGlobe) return
         if (!::globe.isInitialized || !::globeBackdrop.isInitialized) return
         if (page == 0) homeMapSlot?.post { updateHomeMapAnchor() }
         globe.setBackdropStage(page != 0)
         if (!::pager.isInitialized || pager.scrollState == ViewPager2.SCROLL_STATE_IDLE) setGlobeProgress(if (page == 0) 0f else 1f)
         globe.importantForAccessibility = if (page == 0) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         if (::daytiMascot.isInitialized) {
-            if (page == 0 && homeMetricsCoordinator.homeSpeedForeground && isDaytiEnabled()) daytiMascot.show() else daytiMascot.hide()
+            if (!onboardingCoordinator.isActive && page == 0 && homeMetricsCoordinator.homeSpeedForeground && isDaytiEnabled()) daytiMascot.show() else daytiMascot.hide()
         }
     }
 
@@ -852,7 +952,7 @@ class MainActivity : Activity() {
         if (::globe.isInitialized) globe.setReducedMotion(reduced)
         if (::daytiMascot.isInitialized) {
             daytiMascot.setMotionEnabled(!reduced)
-            if (homeMetricsCoordinator.homeSpeedForeground && pager.currentItem == 0 && isDaytiEnabled()) daytiMascot.show() else daytiMascot.hide()
+            if (!onboardingCoordinator.isActive && homeMetricsCoordinator.homeSpeedForeground && pager.currentItem == 0 && isDaytiEnabled()) daytiMascot.show() else daytiMascot.hide()
         }
         if (::globeStage.isInitialized) DeyttUi.setStarfieldMotion(
             globeStage,
@@ -868,6 +968,8 @@ class MainActivity : Activity() {
         if (::homeDestinationTitle.isInitialized) {
             val nextTitle = title.lowercase(java.util.Locale.ROOT)
             val changed = homeDestinationTitle.text?.toString() != nextTitle
+            val badgeChanged = (homeDestinationFlag.visibility == View.VISIBLE) != hasFlag ||
+                (hasFlag && homeDestinationFlag.text.toString() != flag)
             if (hasFlag) {
                 homeDestinationFlag.text = flag
                 homeDestinationFlag.visibility = View.VISIBLE
@@ -875,6 +977,9 @@ class MainActivity : Activity() {
             } else {
                 homeDestinationFlag.visibility = View.GONE
                 if (::homeDestinationIcon.isInitialized) homeDestinationIcon.visibility = View.VISIBLE
+            }
+            if (badgeChanged && DeyttUi.style == InterfaceStyle.MATERIAL) {
+                animateBadge(if (hasFlag) homeDestinationFlag else homeDestinationIcon)
             }
             homeDestinationTitle.text = nextTitle
             homeDestinationTitle.contentDescription = uiCopy("Выбранный выход: $title")
@@ -990,7 +1095,14 @@ class MainActivity : Activity() {
     internal fun getCachedRouteCatalog(): List<DeyttRoute> {
         cachedRouteCatalog?.let { return it }
         val config = getCachedSubscriptionContent() ?: return emptyList()
-        val routes = runCatching { RouteCatalog.from(config, AwgProfileStore(this).profiles(), OpenFluxProfileStore(this).profiles(this)) }.getOrNull().orEmpty()
+        val routes = runCatching {
+            RouteCatalog.from(
+                config,
+                AwgProfileStore(this).profiles(),
+                OpenFluxProfileStore(this).profiles(this),
+                hasL3apProfile = space.deytt.connect.storage.L3apProfileStore.load(this) != null,
+            )
+        }.getOrNull().orEmpty()
         cachedRouteCatalog = routes; return routes
     }
 

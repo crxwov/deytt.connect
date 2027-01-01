@@ -210,13 +210,42 @@ internal sealed partial class EngineController
             int? l3apSocksPort = null;
             string? l3apUser = null;
             string? l3apPass = null;
+            string? l3apServerIp = null;
             if (L3apRouteProfile.IsL3apTag(routeTag))
             {
                 var l3apRoutes = L3apRouteProfile.ParseAll(profile);
                 if (!l3apRoutes.TryGetValue(routeTag, out l3apProfile))
                     throw new InvalidDataException("Профиль l3ap/2 отсутствует в подписке.");
+                if (TrySplitHostPort(l3apProfile.ServerAddr, out var l3apHost, out var l3apPort))
+                {
+                    var sni = string.IsNullOrWhiteSpace(l3apProfile.ServerName) ? l3apHost : l3apProfile.ServerName;
+                    IPAddress? resolvedIp = null;
+                    if (IPAddress.TryParse(l3apHost, out var literalIp))
+                    {
+                        resolvedIp = literalIp;
+                    }
+                    else
+                    {
+                        var addrs = await _resolveConnectionAddress(l3apHost, cancellationToken).ConfigureAwait(false);
+                        resolvedIp = addrs.FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                                     ?? addrs.FirstOrDefault();
+                    }
+                    if (resolvedIp is not null)
+                    {
+                        l3apServerIp = resolvedIp.ToString();
+                        var formattedHost = resolvedIp.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
+                            ? $"[{l3apServerIp}]"
+                            : l3apServerIp;
+                        l3apProfile = l3apProfile with
+                        {
+                            ServerAddr = $"{formattedHost}:{l3apPort}",
+                            ServerName = sni,
+                        };
+                    }
+                }
                 var sidecarPath = L3apRouteProfile.GetExecutablePath();
                 var sidecar = new L3apSidecarController();
+                sidecar.UnexpectedExit += exitCode => HandleL3apSidecarExited(sidecar, exitCode);
                 _l3apSidecar = sidecar;
                 await sidecar.StartAsync(sidecarPath, l3apProfile, cancellationToken).ConfigureAwait(false);
                 l3apSocksPort = sidecar.Port;
@@ -232,7 +261,8 @@ internal sealed partial class EngineController
                 null, customBypassDomains, customBypassProcesses, splitTunnelMode,
                 cdnLteSocksPort: lteSocksPort, localPorts: xrayRoutes?.LocalPorts,
                 geoDirectory: Path.Combine(AppContext.BaseDirectory, "geo"),
-                l3apSocksPort: l3apSocksPort, l3apUsername: l3apUser, l3apPassword: l3apPass);
+                l3apSocksPort: l3apSocksPort, l3apUsername: l3apUser, l3apPassword: l3apPass,
+                l3apServerIp: l3apServerIp);
             var connectionHosts = await ResolveConnectionHostsAsync(runtimeProfile, awgConfig is not null,
                 _resolveConnectionAddress, cancellationToken).ConfigureAwait(false);
             runtimeProfile = connectionHosts.Profile;
@@ -345,6 +375,38 @@ internal sealed partial class EngineController
             }
             finally { _gate.Release(); }
         }
+    }
+
+    private void HandleL3apSidecarExited(L3apSidecarController sidecar, int exitCode)
+    {
+        if (!ReferenceEquals(Volatile.Read(ref _l3apSidecar), sidecar))
+            return;
+        Console.WriteLine($"[l3ap] sidecar exited unexpectedly code={exitCode}");
+        try { _healthRecheck.Release(); }
+        catch (SemaphoreFullException) { }
+    }
+
+    private static bool TrySplitHostPort(string addr, out string host, out string port)
+    {
+        host = "";
+        port = "";
+        if (string.IsNullOrWhiteSpace(addr))
+            return false;
+        if (addr.StartsWith('['))
+        {
+            var end = addr.IndexOf("]:", StringComparison.Ordinal);
+            if (end <= 1 || end + 2 >= addr.Length)
+                return false;
+            host = addr[1..end];
+            port = addr[(end + 2)..];
+            return true;
+        }
+        var colon = addr.LastIndexOf(':');
+        if (colon <= 0 || colon != addr.IndexOf(':') || colon + 1 >= addr.Length)
+            return false;
+        host = addr[..colon];
+        port = addr[(colon + 1)..];
+        return true;
     }
 
 }

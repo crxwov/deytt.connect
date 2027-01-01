@@ -20,22 +20,7 @@ public partial class MainWindow
 {
     private void EnsureInitialNetherlandsRouteProbe()
     {
-        if (_qaFixture || _initialNetherlandsRouteProbeStarted ||
-            !_vpnServiceAvailable || _vpnActionInProgress || WindowsTunnelHealth.IsTunnelActive(_vpnSnapshot.State) ||
-            _keysSnapshot?.ProfileJson is not { Length: > 0 })
-            return;
-
-        var countryCode = InitialProbeCountry(_routes);
-        if (countryCode is null) return;
-        var routeTags = _routes.Where(route => route.CountryCode == countryCode)
-            .Select(route => route.Tag).Distinct(StringComparer.Ordinal).ToArray();
-        if (routeTags.Length == 0)
-            return;
-
-        _initialNetherlandsRouteProbeStarted = true;
-        if (_activeTab == MainTab.Routes)
-            _expandedRouteCountries.Add(countryCode);
-        QueueRouteCountryProbe(countryCode, routeTags);
+        // Route measurements start only when the user opens a country accordion.
     }
 
     private void UpdateHomeGlobePresentation()
@@ -53,6 +38,7 @@ public partial class MainWindow
         map.CustomMapPoint = _customMapPoint;
         map.TrafficActive = IsVpnDisplayConnected();
         map.ReducedMotion = _reduceMotion;
+        map.MaterialTheme = DeyttTheme.IsMaterial;
         map.DarkTheme = DeyttTheme.IsDark;
         map.LegacyTheme = _themePreference == "legacy";
         map.EgressCountryCode = null;
@@ -131,7 +117,11 @@ public partial class MainWindow
             _account?.FirstName ?? _account?.Username,
             null,
             sub?.Active == true,
-            sub?.TariffName ?? (sub?.Active == true ? Copy("подписка активна", "subscription active") : Copy("без подписки", "no subscription")),
+            sub?.TariffName ?? (sub?.Active == true
+                ? Copy("подписка активна", "subscription active")
+                : sub?.IsExpired == true
+                    ? Copy("подписка истекла", "subscription expired")
+                    : Copy("без подписки", "no subscription")),
             expiresFormatted,
             daysRemaining,
             sub?.DeviceLimit is > 0 ? sub.DeviceLimit : null,
@@ -365,9 +355,15 @@ public partial class MainWindow
             _ = ToggleVpnAsync();
     }
 
-    internal static string LocalizeDiagnosticText(string detail, bool english) => !english
-        ? detail
-        : detail
+    internal static string LocalizeDiagnosticText(string detail, bool english)
+    {
+        if (detail.EndsWith("Subscription SOCKS outbound must target an approved local port.", StringComparison.OrdinalIgnoreCase))
+            return english
+                ? "This route uses an unapproved local SOCKS port. Refresh the subscription or select another route."
+                : "Маршрут использует недопустимый порт SOCKS. Обновите подписку или выберите другой маршрут.";
+        if (!english) return detail;
+        return detail
+            .Replace("Ошибка профиля подписки:", "Subscription profile error:", StringComparison.Ordinal)
             .Replace("Причина завершения ядра не получена.", "The VPN engine exited without a reported reason.", StringComparison.Ordinal)
             .Replace("Код завершения:", "Exit code:", StringComparison.Ordinal)
             .Replace("Ядро:", "Engine:", StringComparison.Ordinal)
@@ -396,6 +392,7 @@ public partial class MainWindow
             .Replace("Не удалось разрешить адрес узла AmneziaWG. Проверьте соединение и повторите.", "Could not resolve the AmneziaWG endpoint. Check connection and try again.", StringComparison.Ordinal)
             .Replace("Не найдено ядро VPN. Переустановите приложение.", "VPN engine binary is missing. Reinstall the app.", StringComparison.Ordinal)
             .Replace("Не удалось запустить VPN-службу.", "Could not start the VPN service.", StringComparison.Ordinal);
+    }
 
     private string LocalizeHomeDiagnostic(string detail) => LocalizeDiagnosticText(detail, _language == "en");
 

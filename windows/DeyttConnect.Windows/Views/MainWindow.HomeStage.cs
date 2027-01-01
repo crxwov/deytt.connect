@@ -290,6 +290,7 @@ public partial class MainWindow
         map.CustomMapPoint = _customMapPoint;
         map.TrafficActive = IsVpnDisplayConnected();
         map.ReducedMotion = _reduceMotion;
+        map.MaterialTheme = DeyttTheme.IsMaterial;
         map.DarkTheme = DeyttTheme.IsDark;
         map.LegacyTheme = _themePreference == "legacy";
         // A normal IP lookup follows the machine's upstream VPN; it cannot prove
@@ -330,7 +331,7 @@ public partial class MainWindow
         }
         return new Panel
         {
-            Background = Brushes.Transparent,
+            Background = DeyttTheme.Brush(DeyttTheme.Background),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };

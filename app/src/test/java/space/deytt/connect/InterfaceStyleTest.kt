@@ -27,12 +27,10 @@ class InterfaceStyleTest {
                     }
                 }
             }
-            for (style in listOf(InterfaceStyle.CLASSIC, InterfaceStyle.SIGNAL)) {
-                DeyttUi.style = style
-                val bg = DeyttUi.BG
-                DeyttUi.materialDark = !DeyttUi.materialDark
-                assertEquals(bg, DeyttUi.BG)
-            }
+            DeyttUi.style = InterfaceStyle.CLASSIC
+            val bg = DeyttUi.BG
+            DeyttUi.materialDark = !DeyttUi.materialDark
+            assertEquals(bg, DeyttUi.BG)
         } finally {
             DeyttUi.materialDark = originalDark
             DeyttUi.style = original
@@ -58,6 +56,7 @@ class InterfaceStyleTest {
     @Test fun onlyMaterialSupportsLightScheme() {
         assertEquals(false, InterfaceStyle.CLASSIC.supportsLightScheme)
         assertEquals(true, InterfaceStyle.MATERIAL.supportsLightScheme)
-        assertEquals(false, InterfaceStyle.SIGNAL.supportsLightScheme)
+        assertEquals(InterfaceStyle.MATERIAL, InterfaceStyle.restore("SIGNAL"))
+        assertEquals(listOf(InterfaceStyle.CLASSIC, InterfaceStyle.MATERIAL), InterfaceStyle.entries.toList())
     }
 }

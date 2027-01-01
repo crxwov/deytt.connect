@@ -2,9 +2,13 @@
 # Avalonia embeds GTK in an X11 child window, including on XWayland.
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${DISPLAY:-}" ]; then
     export GDK_BACKEND=x11
-    # NVIDIA on XWayland can fail GBM allocation. Keep accelerated WebKit
-    # compositing and transfer the final frame through shared memory.
-    if [ -r /proc/driver/nvidia/version ]; then
+    # NVIDIA on XWayland and WSLg (/dev/dxg) can fail GBM allocation. Keep
+    # accelerated WebKit compositing and transfer the final frame through SHM.
+    if [ -e /dev/dxg ]; then
+        export GALLIUM_DRIVER="${GALLIUM_DRIVER:-d3d12}"
+        export WEBKIT_DMABUF_RENDERER_DISABLE_GBM="${WEBKIT_DMABUF_RENDERER_DISABLE_GBM:-1}"
+        export WEBKIT_DMABUF_RENDERER_FORCE_SHM="${WEBKIT_DMABUF_RENDERER_FORCE_SHM:-1}"
+    elif [ -r /proc/driver/nvidia/version ]; then
         export WEBKIT_DMABUF_RENDERER_DISABLE_GBM="${WEBKIT_DMABUF_RENDERER_DISABLE_GBM:-1}"
         export WEBKIT_DMABUF_RENDERER_FORCE_SHM="${WEBKIT_DMABUF_RENDERER_FORCE_SHM:-1}"
     else

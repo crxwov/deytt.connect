@@ -33,11 +33,16 @@ class RouteGlobeViewTest {
     }
 
     @Test
-    fun hitTestUsesTheFullViewportRectangle() {
-        assertTrue(RouteGlobeView.isTouchInsideViewport(0f, 0f, 1000, 1000))
-        assertTrue(RouteGlobeView.isTouchInsideViewport(999f, 999f, 1000, 1000))
-        assertFalse(RouteGlobeView.isTouchInsideViewport(1000f, 500f, 1000, 1000))
-        assertFalse(RouteGlobeView.isTouchInsideViewport(0f, 0f, 0, 1000))
+    fun globeHitTestUsesTheVisibleDiskAndCurrentZoom() {
+        fun inside(x: Float, y: Float, radius: Float = 400f) =
+            RouteGlobeView.isTouchInsideGlobe(x, y, 1000, 1200, radius)
+        assertTrue(inside(500f, 600f))
+        assertTrue(inside(900f, 600f))
+        assertFalse(inside(901f, 600f))
+        assertFalse(inside(180f, 280f))
+        assertFalse(inside(500f, 600f, 0f))
+        assertFalse(inside(800f, 600f, 200f))
+        assertTrue(inside(180f, 280f, 500f))
     }
 
     @Test

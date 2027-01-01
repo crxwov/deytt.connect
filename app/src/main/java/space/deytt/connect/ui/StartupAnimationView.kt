@@ -12,7 +12,21 @@ import android.view.ViewGroup
 import android.view.animation.PathInterpolator
 
 /** Native port of the Mini App terminal splash; only its final letter differs. */
-internal class StartupAnimationView(activity: Activity, private val reducedMotion: Boolean) : View(activity) {
+internal class StartupAnimationView(
+    activity: Activity,
+    private val reducedMotion: Boolean,
+    private val onReadyForHandoff: ((HandoffMetrics) -> Unit)? = null,
+) : View(activity) {
+    internal data class HandoffMetrics(
+        val dotCenterX: Float,
+        val dotCenterY: Float,
+        val dotRadius: Float,
+        val baselineY: Float,
+        val fontSize: Float,
+        val textStartX: Float,
+        val tracking: Float,
+    )
+
     companion object {
         internal const val SPLASH_ALIGN_END_MS = 1_100L
         internal const val SPLASH_EXIT_HOLD_MS = 220L
@@ -60,7 +74,12 @@ internal class StartupAnimationView(activity: Activity, private val reducedMotio
     private val strikeCurve = PathInterpolator(.2f, 0f, 0f, 1f)
     private val alignCurve = PathInterpolator(.16f, 1f, .3f, 1f)
     private var startedAt = 0L
-    private val characters = charArrayOf('.', '/', 'C')
+    private var pendingStart = false
+    private var handoffDispatched = false
+    private val charStrings = arrayOf(".", "/", "C")
+    private val advances = FloatArray(3)
+    private val scaleValues = floatArrayOf(1.22f, .96f, 1f)
+    private val cachedFm = Paint.FontMetrics()
     private val revealTimes = longArrayOf(140L, 320L, 500L)
     private val strikeY = arrayOf(floatArrayOf(-5f, 4f, 3f), floatArrayOf(-7f, -2f, -3f), floatArrayOf(-5f, 3f, 2f))
     private val strikeRotation = arrayOf(floatArrayOf(0f, -2.5f, -2f), floatArrayOf(0f, 2.5f, 2f), floatArrayOf(0f, -2f, -1.5f))
@@ -70,18 +89,68 @@ internal class StartupAnimationView(activity: Activity, private val reducedMotio
         setBackgroundColor(Color.BLACK)
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        paint.getFontMetrics(cachedFm)
     }
 
     fun start() {
-        if (startedAt != 0L) return
-        startedAt = SystemClock.uptimeMillis()
-        invalidate()
+        if (pendingStart || startedAt != 0L) return
+        pendingStart = true
+        postOnAnimation {
+            postOnAnimation {
+                if (isAttachedToWindow && pendingStart) {
+                    startedAt = SystemClock.uptimeMillis()
+                    invalidate()
+                }
+            }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        pendingStart = false
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (startedAt == 0L) return
         val elapsed = SystemClock.uptimeMillis() - startedAt
+        if (onReadyForHandoff != null && elapsed >= SPLASH_EXIT_START_MS) {
+            val aligned = 1f
+            val tracking = fontSize * (-.02f - .045f * aligned)
+            var sumAdvances = 0f
+            for (i in charStrings.indices) {
+                val adv = paint.measureText(charStrings[i]) + tracking
+                advances[i] = adv
+                sumAdvances += adv
+            }
+            val cursorWidth = 3.5f * density
+            val cursorMargin = 4f * density
+            val terminalWidth = sumAdvances + cursorMargin + cursorWidth
+            val baseline = height / 2f - (cachedFm.ascent + cachedFm.descent) / 2f
+            val startX = (width - terminalWidth) / 2f
+            if (!handoffDispatched) {
+                handoffDispatched = true
+                val dotAdvance = paint.measureText(charStrings[0])
+                val metrics = HandoffMetrics(
+                    dotCenterX = startX + dotAdvance * 0.5f,
+                    dotCenterY = baseline - fontSize * 0.08f,
+                    dotRadius = (dotAdvance * 0.44f).coerceAtLeast(5f * density),
+                    baselineY = baseline,
+                    fontSize = fontSize,
+                    textStartX = startX,
+                    tracking = tracking,
+                )
+                post { onReadyForHandoff.invoke(metrics) }
+            }
+            // Hold final aligned frame until WelcomeScene seamlessly replaces it.
+            var x = startX
+            paint.alpha = 255
+            for (index in charStrings.indices) {
+                canvas.drawText(charStrings[index], x, baseline, paint)
+                x += advances[index]
+            }
+            return
+        }
         if (elapsed >= SPLASH_EXIT_START_MS + SPLASH_EXIT_DURATION_MS) {
             post { (parent as? ViewGroup)?.removeView(this) }
             return
@@ -90,21 +159,28 @@ internal class StartupAnimationView(activity: Activity, private val reducedMotio
             1f - alignCurve.getInterpolation(((elapsed - SPLASH_EXIT_START_MS) / SPLASH_EXIT_DURATION_MS.toFloat()).coerceIn(0f, 1f))
         val aligned = if (reducedMotion) 1f else alignCurve.getInterpolation(((elapsed - 680L) / 420f).coerceIn(0f, 1f))
         val tracking = fontSize * (-.02f - .045f * aligned)
-        val visible = revealTimes.count { elapsed >= it }
+        var visible = 0
+        for (t in revealTimes) if (elapsed >= t) visible++
         val cursorWidth = 3.5f * density
         val cursorMargin = 4f * density
-        val advances = characters.map { paint.measureText(it.toString()) + tracking }
-        val terminalWidth = advances.take(visible).sum() + cursorMargin + cursorWidth
-        val baseline = height / 2f - (paint.fontMetrics.ascent + paint.fontMetrics.descent) / 2f
+        var visibleSum = 0f
+        for (i in 0 until visible) {
+            val adv = paint.measureText(charStrings[i]) + tracking
+            advances[i] = adv
+            visibleSum += adv
+        }
+        val terminalWidth = visibleSum + cursorMargin + cursorWidth
+        val baseline = height / 2f - (cachedFm.ascent + cachedFm.descent) / 2f
         var x = (width - terminalWidth) / 2f
-        repeat(visible) { index ->
+        for (index in 0 until visible) {
             val rawStrike = ((elapsed - revealTimes[index]) / 100f).coerceIn(0f, 1f)
             val segment = if (rawStrike < .5f) 0 else 1
             val fraction = strikeCurve.getInterpolation((rawStrike * 2f - segment).coerceIn(0f, 1f))
-            fun interpolate(values: FloatArray): Float = values[segment] + (values[segment + 1] - values[segment]) * fraction
-            val offsetY = if (reducedMotion) 0f else interpolate(strikeY[index]) * density * (1f - aligned)
-            val rotation = if (reducedMotion) 0f else interpolate(strikeRotation[index]) * (1f - aligned)
-            val scale = if (reducedMotion) 1f else interpolate(floatArrayOf(1.22f, .96f, 1f))
+            val sy = strikeY[index]
+            val sr = strikeRotation[index]
+            val offsetY = if (reducedMotion) 0f else (sy[segment] + (sy[segment + 1] - sy[segment]) * fraction) * density * (1f - aligned)
+            val rotation = if (reducedMotion) 0f else (sr[segment] + (sr[segment + 1] - sr[segment]) * fraction) * (1f - aligned)
+            val scale = if (reducedMotion) 1f else scaleValues[segment] + (scaleValues[segment + 1] - scaleValues[segment]) * fraction
             val pivotX = (advances[index] - tracking) / 2f
             val pivotY = baseline + fontSize * .1f
             canvas.save()
@@ -112,7 +188,7 @@ internal class StartupAnimationView(activity: Activity, private val reducedMotio
             canvas.rotate(rotation)
             canvas.scale(scale, scale)
             paint.alpha = (255 * exitAlpha).toInt()
-            canvas.drawText(characters[index].toString(), -pivotX, baseline - pivotY, paint)
+            canvas.drawText(charStrings[index], -pivotX, baseline - pivotY, paint)
             canvas.restore()
             x += advances[index]
         }

@@ -28,7 +28,7 @@
                     <TextBlock x:Name="WorkspaceBrand" FontFamily="fonts:DEYTT#Unbounded"
                                FontSize="23" FontWeight="ExtraBold" Foreground="#FFFFFF"
                                VerticalAlignment="Center" chrome:WindowDecorationProperties.ElementRole="TitleBar">
-                        <Run Text="./" Foreground="#38BDF8" /><Run Text="connect" />
+                        <Run Text="./" Foreground="{DynamicResource AppBrandBrush}" /><Run Text="connect" />
                     </TextBlock>
 
                     <Grid Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
@@ -84,7 +84,7 @@
             </Border>
 
             <ScrollViewer x:Name="PageScroll" Grid.Row="1" BringIntoViewOnFocusChange="True"
-                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
                 <Grid x:Name="PageHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                       Margin="0" />
             </ScrollViewer>

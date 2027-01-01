@@ -135,6 +135,55 @@ class AwgProfileStore internal constructor(private val directory: File) {
     companion object {
         private val SUPPORTED_VERSIONS = setOf("15", "31")
 
+        /**
+         * Builds the userspace config string with every peer endpoint resolved through
+         * the provided underlying-network resolver (Peer.toAwgUserspaceString silently
+         * drops endpoint= when process-default DNS fails).
+         */
+        fun resolveUserspaceEndpoints(parsed: Config, resolve: (String) -> java.net.InetAddress): String {
+            val base = parsed.toAwgUserspaceString()
+            val peerIterator = parsed.getPeers().iterator()
+            val result = StringBuilder()
+            var currentPeer: org.amnezia.awg.config.Peer? = null
+            var currentHasEndpoint = false
+            var peerCount = 0
+
+            fun appendResolvedEndpointIfMissing() {
+                val peer = currentPeer ?: return
+                if (currentHasEndpoint) return
+                val endpoint = peer.getEndpoint().orElse(null)
+                    ?: throw IllegalStateException("В профиле AmneziaWG отсутствует endpoint")
+                val host = endpoint.getHost()
+                val resolvedIp = if (host.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$")) || host.contains(':')) {
+                    host
+                } else {
+                    val addr = resolve(host)
+                    requireNotNull(addr.hostAddress).substringBefore('%')
+                }
+                val formatted = if (resolvedIp.contains(':')) "[$resolvedIp]:${endpoint.getPort()}"
+                    else "$resolvedIp:${endpoint.getPort()}"
+                result.append("endpoint=").append(formatted).append('\n')
+                currentHasEndpoint = true
+            }
+
+            for (rawLine in base.lines()) {
+                val line = rawLine.trim()
+                if (line.isEmpty()) continue
+                if (line.startsWith("public_key=")) {
+                    appendResolvedEndpointIfMissing()
+                    currentPeer = if (peerIterator.hasNext()) peerIterator.next() else null
+                    currentHasEndpoint = false
+                    peerCount++
+                } else if (line.startsWith("endpoint=")) {
+                    currentHasEndpoint = true
+                }
+                result.append(line).append('\n')
+            }
+            appendResolvedEndpointIfMissing()
+            check(peerCount > 0) { "В профиле AmneziaWG отсутствует сервер" }
+            return result.toString()
+        }
+
         fun validate(content: String?) {
             val raw = content?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException(
                 "Сервер вернул пустой профиль AmneziaWG"

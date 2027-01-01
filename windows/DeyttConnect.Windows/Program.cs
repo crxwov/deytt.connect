@@ -42,7 +42,7 @@ sealed class Program
         : Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } runtimeDirectory &&
           Path.IsPathFullyQualified(runtimeDirectory)
             ? Path.Combine(runtimeDirectory, "deytt-connect-activate.sock")
-            : null;
+            : Path.Combine(Path.GetTempPath(), $"deytt-connect-activate-{Environment.UserName}.sock");
     private static CancellationTokenSource? _activationCancellation;
 
     [DllImport("shell32.dll", SetLastError = true, CharSet = CharSet.Unicode)]

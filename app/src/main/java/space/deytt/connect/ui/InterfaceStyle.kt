@@ -4,7 +4,7 @@ import android.app.Application
 import android.content.Context
 
 internal enum class InterfaceStyle {
-    CLASSIC, MATERIAL, SIGNAL;
+    CLASSIC, MATERIAL;
 
     val supportsLightScheme: Boolean get() = this == MATERIAL
 
@@ -15,7 +15,10 @@ internal enum class InterfaceStyle {
     }
 
     companion object {
-        fun restore(name: String?) = entries.firstOrNull { it.name == name } ?: CLASSIC
+        fun restore(name: String?) = when (name) {
+            "SIGNAL" -> MATERIAL
+            else -> entries.firstOrNull { it.name == name } ?: CLASSIC
+        }
     }
 }
 

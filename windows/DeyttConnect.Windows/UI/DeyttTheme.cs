@@ -35,13 +35,30 @@ internal static class DeyttTheme
         Color.Parse("#986300"), Color.Parse("#B4233B"), Color.Parse("#F5F5F5"), Color.Parse("#D9D9D9"),
         Color.Parse("#E5E5E5"), Color.Parse("#EEEEEE"), Color.Parse("#E1F2ED"));
 
+    private static readonly Palette MaterialDark = new(
+        Color.Parse("#15131D"), Color.Parse("#15131D"), Color.Parse("#27232F"), Color.Parse("#332E40"),
+        Color.Parse("#F3EDFC"), Color.Parse("#CCC3DB"), Color.Parse("#50485F"), Color.Parse("#CFBCFF"),
+        Color.Parse("#B79EEB"), Color.Parse("#44365F"), Color.Parse("#CFBCFF"), Color.Parse("#8EE2C2"),
+        Color.Parse("#F7C985"), Color.Parse("#FFB2C0"), Color.Parse("#332E40"), Color.Parse("#50485F"),
+        Color.Parse("#44365F"), Color.Parse("#332E40"), Color.Parse("#173E35"));
+
+    private static readonly Palette MaterialLight = new(
+        Color.Parse("#F4EFFA"), Color.Parse("#F4EFFA"), Color.Parse("#FFFFFF"), Color.Parse("#EAE2F7"),
+        Color.Parse("#282137"), Color.Parse("#60576D"), Color.Parse("#D6CDE4"), Color.Parse("#655096"),
+        Color.Parse("#513D7F"), Color.Parse("#DED0FC"), Color.Parse("#655096"), Color.Parse("#196554"),
+        Color.Parse("#805215"), Color.Parse("#A82D46"), Color.Parse("#EAE2F7"), Color.Parse("#D6CDE4"),
+        Color.Parse("#DED0FC"), Color.Parse("#EAE2F7"), Color.Parse("#BDEEDD"));
+
+    public static bool IsMaterial { get; set; }
+    public static Color OnPrimary => IsMaterial && IsDark ? Color.Parse("#352359") : Colors.White;
+    public static Color OnSelected => Text;
     private static Palette _palette = Dark;
     public static bool IsDark { get; private set; } = true;
     public static bool ReduceMotion { get; set; }
     public static void SetDark(bool isDark, bool useLegacy = false)
     {
         IsDark = isDark;
-        _palette = useLegacy ? Legacy : isDark ? Dark : Light;
+        _palette = IsMaterial ? (isDark ? MaterialDark : MaterialLight) : useLegacy ? Legacy : isDark ? Dark : Light;
     }
 
     public static Color Background => _palette.Background;
@@ -64,12 +81,12 @@ internal static class DeyttTheme
     public static Color BlueSurface => _palette.BlueSurface;
     public static Color SkySurface => _palette.SkySurface;
     public static Color MintSurface => _palette.MintSurface;
-    public static Color DialogAccent => Color.Parse("#38BDF8");
-    public static Color DialogActionTop => Color.Parse("#454545");
+    public static Color DialogAccent => IsMaterial ? Blue : Color.Parse("#38BDF8");
+    public static Color DialogActionTop => IsMaterial ? Blue : Color.Parse("#454545");
     public static Color DialogActionBottom => DialogActionTop;
-    public static Color DialogSelected => IsDark ? Color.Parse("#2439E8BD") : Color.Parse("#24117A68");
-    public static Color DialogSelectionLine => Color.FromArgb(125, Mint.R, Mint.G, Mint.B);
-    public static Color DialogLine => IsDark ? Color.Parse("#2EFFFFFF") : Color.Parse("#283B5877");
+    public static Color DialogSelected => IsMaterial ? Selected : IsDark ? Color.Parse("#2439E8BD") : Color.Parse("#24117A68");
+    public static Color DialogSelectionLine => IsMaterial ? Blue : Color.FromArgb(125, Mint.R, Mint.G, Mint.B);
+    public static Color DialogLine => IsMaterial ? Line : IsDark ? Color.Parse("#2EFFFFFF") : Color.Parse("#283B5877");
     public static Brush DialogSurface => Brush(Surface2);
     public static Brush DialogActionFill => Brush(DialogActionTop);
 
@@ -124,7 +141,7 @@ internal static class DeyttTheme
         {
             Background = Brush(fill ?? Surface),
             BorderBrush = Brush(stroke ?? Line),
-            BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(IsMaterial && stroke is null ? 0 : 1),
             CornerRadius = new CornerRadius(radius),
             Padding = padding ?? new Thickness(18),
             Child = child,
@@ -154,29 +171,52 @@ internal static class DeyttTheme
     public static Border DialogPrimaryButton(Control label, Action onClick)
     {
         label.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
-        if (label is TextBlock text) text.TextAlignment = TextAlignment.Center;
-        var button = Action(label, onClick);
-        button.HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center;
-        button.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-        button.MinHeight = 46;
-        button.BorderBrush = Brush(Colors.Transparent);
-        button.BorderThickness = new Thickness(0);
-        button.CornerRadius = new CornerRadius(24);
+        if (label is TextBlock text)
+        {
+            text.TextAlignment = TextAlignment.Center;
+            text.Foreground = Brush(IsMaterial ? OnPrimary : Text);
+        }
+        var button = new Button
+        {
+            Content = label,
+            Background = Brush(Colors.Transparent),
+            BorderBrush = Brush(Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(24),
+            Padding = new Thickness(16, 0),
+            MinHeight = 48,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            FocusAdorner = null,
+        };
+        button.Classes.Add("deytt-button");
+        button.Click += (_, _) => onClick();
         var surface = new Border
         {
             MinHeight = 48,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             CornerRadius = new CornerRadius(24),
+            ClipToBounds = true,
             Child = button,
         };
         StyleDialogPrimarySurface(surface);
-        button.PointerEntered += (_, _) => surface.Opacity = 0.94;
+        button.PointerEntered += (_, _) => surface.Opacity = 0.92;
         button.PointerExited += (_, _) => surface.Opacity = 1;
+        button.PointerPressed += (_, _) => surface.Opacity = 0.84;
+        button.PointerReleased += (_, _) => surface.Opacity = button.IsPointerOver ? 0.92 : 1;
         return surface;
     }
 
     public static void StyleDialogPrimarySurface(Border surface)
     {
+        if (IsMaterial)
+        {
+            surface.Background = DialogActionFill;
+            surface.BorderThickness = new Thickness(0);
+            surface.BoxShadow = default;
+            return;
+        }
         surface.Background = Brush(Surface2);
         surface.BorderBrush = Brush(SelectedLine);
         surface.BorderThickness = new Thickness(1);
@@ -205,11 +245,11 @@ internal static class DeyttTheme
         button.FontSize = 14;
         button.FontWeight = FontWeight.SemiBold;
         button.MinHeight = 40;
-        button.Padding = new Thickness(14, 8);
-        button.CornerRadius = new CornerRadius(12);
+        button.Padding = new Thickness(IsMaterial ? 16 : 14, 8);
+        button.CornerRadius = new CornerRadius(IsMaterial ? 20 : 12);
         button.HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center;
         button.Background = primary ? DialogActionFill : DialogSurface;
-        button.Foreground = Brush(primary ? Colors.White : Text);
+        button.Foreground = Brush(primary ? OnPrimary : Text);
         button.BorderBrush = Brush(DialogLine);
         button.BorderThickness = new Thickness(1);
     }
@@ -234,7 +274,7 @@ internal static class DeyttTheme
     {
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 16 };
         row.Children.Add(labels);
-        var mark = TextBlock(selected ? "✓" : "○", 18, selected ? Mint : Muted, FontWeight.SemiBold, wrap: false);
+        var mark = TextBlock(selected ? "✓" : "○", 18, selected ? (IsMaterial ? Blue : Mint) : Muted, FontWeight.SemiBold, wrap: false);
         Grid.SetColumn(mark, 1);
         row.Children.Add(mark);
         var surface = DialogPanel(row, padding: new Thickness(18, 16));
@@ -285,7 +325,7 @@ internal static class DeyttTheme
 
     public static Border PrimaryButton(string label, Action onClick)
     {
-        var labelText = TextBlock(label, 18, Colors.White, FontWeight.SemiBold, wrap: false);
+        var labelText = TextBlock(label, 18, OnPrimary, FontWeight.SemiBold, wrap: false);
         labelText.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
         labelText.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
         labelText.TextAlignment = TextAlignment.Center;
@@ -298,8 +338,8 @@ internal static class DeyttTheme
         {
             MinHeight = 48,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            Background = Brush(BlueDeep),
-            CornerRadius = new CornerRadius(12),
+            Background = Brush(IsMaterial ? Blue : BlueDeep),
+            CornerRadius = new CornerRadius(IsMaterial ? 24 : 12),
             Child = button,
         };
     }

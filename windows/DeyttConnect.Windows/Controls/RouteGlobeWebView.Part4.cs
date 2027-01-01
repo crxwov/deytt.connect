@@ -165,6 +165,36 @@ public sealed partial class RouteGlobeWebView : ContentControl
             Dispatcher.UIThread.Post(() => SignInRequested?.Invoke());
             return;
         }
+        if (node.StartsWith("profile:quote:", StringComparison.Ordinal))
+        {
+            var parts = node["profile:quote:".Length..].Split(':');
+            if (parts.Length >= 2 && int.TryParse(parts[1], out var months) && months is >= 1 and <= 36)
+            {
+                var kind = parts[0];
+                int? devices = parts.Length >= 3 && int.TryParse(parts[2], out var d) && d is >= 1 and <= 10 ? d : null;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_atlasFailed && ReferenceEquals(sender, _webView))
+                        RenewQuoteRequested?.Invoke(kind, months, devices);
+                });
+            }
+            return;
+        }
+        if (node.StartsWith("profile:checkout:platega:", StringComparison.Ordinal))
+        {
+            var parts = node["profile:checkout:platega:".Length..].Split(':');
+            if (parts.Length >= 2 && int.TryParse(parts[1], out var months) && months is >= 1 and <= 36)
+            {
+                var kind = parts[0];
+                int? devices = parts.Length >= 3 && int.TryParse(parts[2], out var d) && d is >= 1 and <= 10 ? d : null;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_atlasFailed && ReferenceEquals(sender, _webView))
+                        RenewCheckoutRequested?.Invoke(kind, months, devices);
+                });
+            }
+            return;
+        }
         if (node == "profile:support")
         {
             Dispatcher.UIThread.Post(() =>
@@ -266,6 +296,11 @@ public sealed partial class RouteGlobeWebView : ContentControl
             });
             return;
         }
+        if (node == "settings:onboarding-seen")
+        {
+            Dispatcher.UIThread.Post(() => OnboardingRequested?.Invoke());
+            return;
+        }
         if (node == "profile:import" || node == "settings:import")
         {
             Dispatcher.UIThread.Post(() => ImportRequested?.Invoke());
@@ -293,6 +328,15 @@ public sealed partial class RouteGlobeWebView : ContentControl
             {
                 if (!_atlasFailed && ReferenceEquals(sender, _webView))
                     CustomMapPointChanged?.Invoke(point);
+            });
+            return;
+        }
+        if (node is "settings:style:classic" or "settings:style:material")
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_atlasFailed && ReferenceEquals(sender, _webView))
+                    InterfaceStyleChanged?.Invoke(node["settings:style:".Length..]);
             });
             return;
         }

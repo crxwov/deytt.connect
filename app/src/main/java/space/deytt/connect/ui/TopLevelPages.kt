@@ -195,48 +195,47 @@ internal class PrimaryPages(
     }
 
     private fun settingsPage(): View {
+        val compactRu = DeyttUi.style == InterfaceStyle.MATERIAL && AppLanguage.current(host) == AppLanguage.RU
         val root = host.screen(withBackdrop = true)
         root.addView(host.header("", "Настройки"))
         root.addView(spacer(12, host))
         root.addView(host.sectionLabel(copy("интерфейс и аккаунт", "interface and account")))
         val accountGroup = routeGroup()
-        val styleTitle = copy("Стиль интерфейса", "Interface style")
-        val styles = InterfaceStyle.entries
-        val names = arrayOf(copy("классический", "classic"), "material 3 expressive", "signal")
-        appendToGroup(accountGroup, host.row(styleTitle, names[DeyttUi.style.ordinal], "STYLE_ICON", "›").apply {
+        val styleTitle = copy(if (compactRu) "Стиль" else "Стиль интерфейса", "Interface style")
+        val styleName = when (DeyttUi.style) {
+            InterfaceStyle.CLASSIC -> copy("классика", "classic")
+            InterfaceStyle.MATERIAL -> "material 3 expressive"
+        }
+        appendToGroup(accountGroup, host.row(styleTitle, styleName, "STYLE_ICON", "›").apply {
             setOnClickListener { host.showInterfaceStylePage() }
         })
-        if (DeyttUi.style == InterfaceStyle.MATERIAL) {
-            appendToGroup(accountGroup, preferenceSwitch(
-                copy("Тёмная тема", "Dark theme"),
-                "material 3 expressive",
-                DeyttUi.materialDark,
-            ) { dark ->
-                if (dark != DeyttUi.materialDark) {
-                    host.getSharedPreferences("profile_settings", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean("material_dark", dark).apply()
-                    DeyttUi.materialDark = dark
-                    host.applyInterfaceChangeInPlace()
-                }
-            })
-        }
-        appendToGroup(accountGroup, host.row(copy("Язык приложения", "App language"), AppLanguage.label(host), "LANGUAGE_ICON", "›").apply {
+        appendToGroup(accountGroup, host.row(
+            copy("пройти настройку заново", "run setup again"),
+            copy("точка на карте, стиль и подключение", "map point, style and connection"),
+            "ROUTE_AUTO",
+            "›",
+        ).apply {
+            setOnClickListener { host.startOnboardingReplay() }
+        })
+        appendToGroup(accountGroup, host.row(copy(if (compactRu) "Язык" else "Язык приложения", "App language"), AppLanguage.label(host), "LANGUAGE_ICON", "›").apply {
             setOnClickListener {
                 val codes = listOf(AppLanguage.RU, AppLanguage.EN)
-                AppDialog.Builder(host).setTitle(copy("Язык приложения", "App language"))
+                AppDialog.Builder(host).setTitle(copy(if (compactRu) "Язык" else "Язык приложения", "App language"))
                     .setSingleChoiceItems(arrayOf("Русский", "English"), codes.indexOf(AppLanguage.current(host))) { dialog, index ->
                         dialog.dismiss()
                         if (codes[index] != AppLanguage.current(host)) {
                             AppLanguage.set(host, codes[index])
-                            host.recreate()
+                            if (DeyttUi.style == InterfaceStyle.MATERIAL) {
+                                host.applyInterfaceChangeInPlace(languageChanged = true)
+                            } else host.recreate()
                         }
                     }.setNegativeButton(host.uiCopy("Отмена"), null).show()
             }
         })
         val linked = TelegramSessionStore.read(host) != null
         appendToGroup(accountGroup, host.row(
-            if (linked) copy("Telegram подключён", "Telegram connected") else copy("Войти через Telegram", "Sign in with Telegram"),
-            if (linked) copy("Управление аккаунтом", "Manage account") else copy("Подписка и устройства", "Subscription and devices"),
+            if (linked && compactRu) "Telegram" else if (linked) copy("Telegram подключён", "Telegram connected") else copy("Войти через Telegram", "Sign in with Telegram"),
+            if (linked) copy(if (compactRu) "управление аккаунтом" else "Управление аккаунтом", "Manage account") else copy("Подписка и устройства", "Subscription and devices"),
             if (linked) "ACCOUNT_ICON" else "TELEGRAM_ICON", "›", emphasis = linked,
             avatar = TelegramIdentityCache.avatar.takeIf { linked },
         ).apply {
@@ -252,29 +251,35 @@ internal class PrimaryPages(
         root.addView(host.sectionLabel(copy("подключение", "connection")))
         val connectionGroup = routeGroup()
         val splitStore = UserSplitTunnelStore(host)
+        val splitTitle = copy("Раздельное туннелирование", "Split tunneling")
         fun splitTunnelSummary(): String {
             val count = splitStore.readDomains().size + splitStore.readPackages().size
-            val mode = if (splitStore.readMode() == UserSplitTunnelStore.MODE_VPN_ONLY) copy("VPN только для списка", "VPN only for list")
-                else copy("обход VPN", "bypass VPN")
+            val only = splitStore.readMode() == UserSplitTunnelStore.MODE_VPN_ONLY
+            if (compactRu) return when {
+                count == 0 && !only -> "по правилам подписки"
+                only -> "только через vpn · $count"
+                else -> "без vpn · $count"
+            }
+            val mode = if (only) copy("VPN только для списка", "VPN only for list") else copy("обход VPN", "bypass VPN")
             val preset = splitStore.activePreset()
             val presetName = if (preset.id == "default") copy(preset.name, "Main") else preset.name
             return presetName + " · " + mode + " · " + count
         }
         val splitRow = host.row(
-            copy("Раздельное туннелирование", "Split tunneling"),
+            splitTitle,
             splitTunnelSummary(), "SPLIT_ICON", "›",
         )
         val splitSummaryView = (splitRow.getChildAt(1) as? LinearLayout)?.getChildAt(1) as? TextView
         splitRow.setOnClickListener {
             splitTunnelingSheet.show {
                 splitSummaryView?.text = splitTunnelSummary()
-                splitRow.contentDescription = copy("Раздельное туннелирование", "Split tunneling") + ". " + splitTunnelSummary()
+                splitRow.contentDescription = splitTitle + ". " + splitTunnelSummary()
             }
         }
         appendToGroup(connectionGroup, splitRow)
         val probeSeconds = RouteProxyProbe.QUICK_DOWNLOAD_MILLIS / 1_000
-        val probeSummary = { copy("HTTP ${RouteProbePreferences.method(host).title} · загрузка до $probeSeconds с", "HTTP ${RouteProbePreferences.method(host).title} · up to $probeSeconds s download") }
-        appendToGroup(connectionGroup, host.row(copy("Проверка маршрута", "Route check"), probeSummary(), "ROUTE_CHECK_ICON", "›").apply {
+        val probeSummary = { if (compactRu) RouteProbePreferences.method(host).title else copy("HTTP ${RouteProbePreferences.method(host).title} · загрузка до $probeSeconds с", "HTTP ${RouteProbePreferences.method(host).title} · up to $probeSeconds s download") }
+        appendToGroup(connectionGroup, host.row(copy(if (compactRu) "Метод проверки" else "Проверка маршрута", "Route check"), probeSummary(), "ROUTE_CHECK_ICON", "›").apply {
             val summary = (getChildAt(1) as? LinearLayout)?.getChildAt(1) as? TextView
             setOnClickListener {
                 val methods = RouteProbeMethod.values()
@@ -282,7 +287,7 @@ internal class PrimaryPages(
                     .setSingleChoiceItems(arrayOf(copy("HEAD · только заголовки", "HEAD · headers only"), copy("GET · с ответом", "GET · response body")), methods.indexOf(RouteProbePreferences.method(host))) { dialog, index ->
                         RouteProbePreferences.saveMethod(host, methods[index])
                         summary?.text = probeSummary()
-                        contentDescription = copy("Проверка маршрута", "Route check") + ". " + probeSummary()
+                        contentDescription = copy(if (compactRu) "Метод проверки" else "Проверка маршрута", "Route check") + ". " + probeSummary()
                         dialog.dismiss()
                     }.setNegativeButton(host.uiCopy("Отмена"), null).show()
             }
@@ -290,25 +295,29 @@ internal class PrimaryPages(
         val measureModeSummary = {
             val ping = RouteProbePreferences.measurePing(host)
             val speed = RouteProbePreferences.measureSpeed(host)
-            when {
+            if (DeyttUi.style == InterfaceStyle.MATERIAL) when {
+                ping && speed -> copy("пинг и скорость", "ping and speed")
+                ping -> copy("только пинг", "ping only")
+                else -> copy("только скорость", "speed only")
+            } else when {
                 ping && speed -> copy("Пинг, скорость · главная всегда со скоростью", "Ping, speed · home always measures speed")
                 ping -> copy("Только пинг · главная всегда со скоростью", "Ping only · home always measures speed")
                 else -> copy("Только скорость · главная всегда со скоростью", "Speed only · home always measures speed")
             }
         }
-        appendToGroup(connectionGroup, host.row(copy("Замеры маршрутов", "Route measurements"), measureModeSummary(), "ROUTE_CHECK_ICON", "›").apply {
+        appendToGroup(connectionGroup, host.row(copy(if (compactRu) "Замеры" else "Замеры маршрутов", "Route measurements"), measureModeSummary(), "ROUTE_CHECK_ICON", "›").apply {
             val summary = (getChildAt(1) as? LinearLayout)?.getChildAt(1) as? TextView
             setOnClickListener {
                 routeProbePresenter.showMeasurementModeDialog(cancelable = true) {
                     summary?.text = measureModeSummary()
-                    contentDescription = copy("Замеры маршрутов", "Route measurements") + ". " + measureModeSummary()
+                    contentDescription = copy(if (compactRu) "Замеры" else "Замеры маршрутов", "Route measurements") + ". " + measureModeSummary()
                 }
             }
         })
-        appendToGroup(connectionGroup, host.row(copy("Постоянный VPN", "Always-on VPN"), copy("Системные настройки Android", "Android system settings"), "VPN_PERMISSION_ICON", "›").apply {
+        appendToGroup(connectionGroup, host.row(copy("Постоянный VPN", "Always-on VPN"), copy(if (compactRu) "Настройки Android" else "Системные настройки Android", "Android system settings"), "VPN_PERMISSION_ICON", "›").apply {
             setOnClickListener { runCatching { host.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } }
         })
-        appendToGroup(connectionGroup, host.row(copy("Бот DEYTT", "DEYTT bot"), copy("Другие действия в Telegram", "More actions in Telegram"), "BOT_ICON", "›").apply {
+        appendToGroup(connectionGroup, host.row(copy("Бот DEYTT", "DEYTT bot"), copy(if (compactRu) "Telegram" else "Другие действия в Telegram", "More actions in Telegram"), "BOT_ICON", "›").apply {
             setOnClickListener { openUrl("https://t.me/deyttbot") }
         })
         root.addView(connectionGroup)
@@ -327,12 +336,12 @@ internal class PrimaryPages(
             ))
             addView(View(host).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, host.dp(1)))
             addView(preferenceSwitch(
-                copy("Меньше движения", "Reduce motion"), copy("Отключить анимации фона и переходов", "Pause background and transition effects"),
+                copy("Меньше движения", "Reduce motion"), copy(if (compactRu) "" else "Отключить анимации фона и переходов", "Pause background and transition effects"),
                 host.isReducedMotionEnabled(), host::setReducedMotionEnabled,
             ))
             addView(View(host).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, host.dp(1)))
             addView(preferenceSwitch(
-                copy("deytty на главной", "deytty on home"), copy("Показывать маскота на главном экране", "Show mascot on home screen"),
+                copy("deytty на главной", "deytty on home"), copy(if (compactRu) "" else "Показывать маскота на главном экране", "Show mascot on home screen"),
                 host.isDaytiEnabled(), host::setDaytiEnabled,
             ))
         })
@@ -477,7 +486,7 @@ internal class PrimaryPages(
         val textContainer = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             addView(host.text(title, 14f, TEXT, android.graphics.Typeface.BOLD))
-            addView(host.text(description, 12f, MUTED).apply {
+            if (description.isNotBlank()) addView(host.text(description, 12f, MUTED).apply {
                 setPadding(0, host.dp(4), host.dp(8), 0)
             })
         }
@@ -488,7 +497,7 @@ internal class PrimaryPages(
         } else Switch(host)
         toggle.apply {
             isChecked = checked
-            contentDescription = host.uiCopy(title) + ". " + host.uiCopy(description)
+            contentDescription = if (description.isBlank()) host.uiCopy(title) else host.uiCopy(title) + ". " + host.uiCopy(description)
             if (this is Switch) {
                 val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
                 thumbTintList = ColorStateList(states, intArrayOf(DeyttUi.ACTIVE, DeyttUi.MUTED))
@@ -515,7 +524,10 @@ internal class PrimaryPages(
 
     private fun routeGroup() = routePageView.routeGroup()
 
-    private fun appendToGroup(group: LinearLayout, item: View) = routePageView.appendToGroup(group, item)
+    private fun appendToGroup(group: LinearLayout, item: View) {
+        if (item is LinearLayout && item.getChildAt(0) !== settingsTelegramIcon) host.bindExpressiveIcon(item)
+        routePageView.appendToGroup(group, item)
+    }
 
     fun onRouteProbeEvent(event: Intent) = routeProbePresenter.onRouteProbeEvent(event)
 

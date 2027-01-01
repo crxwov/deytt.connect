@@ -1,7 +1,12 @@
+#include <android/log.h>
 #include <jni.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include "bridge.h"
+
+void deytt_log(const char *msg) {
+    if (msg) __android_log_write(ANDROID_LOG_INFO, "deytt-awg", msg);
+}
 
 extern int64_t deyttStart(char *, char *, char *, int, char *, char *, uintptr_t);
 extern int deyttPort(int64_t);

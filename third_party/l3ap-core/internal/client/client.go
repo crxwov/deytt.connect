@@ -75,8 +75,17 @@ type Client struct {
 	host         string
 	url          string
 	reprobeCh    chan struct{}
-	cascadeCli   *Client
-	whitelistCli *Client
+	cascadeCli       *Client
+	whitelistCli     *Client
+	lastErr          atomic.Value
+	h2PlainTr        *http2.Transport
+	h3HopTr          *http3.Transport
+	adaptiveProfiles      []*AdaptiveProfile
+	activeProfile         atomic.Pointer[AdaptiveProfile]
+	adaptiveSwitches      atomic.Uint64
+	adaptiveSweeping      atomic.Bool
+	adaptiveDegradeCount  atomic.Int32
+	adaptiveLastSweepUnix atomic.Int64
 }
 
 func New(cfg Config) (*Client, error) {
@@ -119,7 +128,10 @@ func New(cfg Config) (*Client, error) {
 		MaxStreamReceiveWindow:         16 << 20,
 		InitialConnectionReceiveWindow: 8 << 20,
 		MaxConnectionReceiveWindow:     32 << 20,
-		KeepAlivePeriod:                15 * time.Second,
+		MaxIncomingStreams:             1024,
+		MaxIncomingUniStreams:          1024,
+		HandshakeIdleTimeout:           3 * time.Second,
+		KeepAlivePeriod:                10 * time.Second,
 		MaxIdleTimeout:                 60 * time.Second,
 		EnableDatagrams:                true,
 	}
@@ -139,6 +151,10 @@ func New(cfg Config) (*Client, error) {
 			if err != nil {
 				return nil, err
 			}
+			if uc, ok := pc.(*net.UDPConn); ok {
+				_ = uc.SetReadBuffer(4 << 20)
+				_ = uc.SetWriteBuffer(4 << 20)
+			}
 			return dialProtectedH3(ctx, pc, addr, tlsCfg, quicCfg)
 		}
 	}
@@ -147,8 +163,10 @@ func New(cfg Config) (*Client, error) {
 		DialTLSContext: func(ctx context.Context, network, _ string, _ *tls.Config) (net.Conn, error) {
 			return frag.DialChromeH2WithProtect(ctx, network, cfg.ServerAddr, cfg.ServerName, cfg.InsecureTLS, fcfg, cfg.ProtectFD)
 		},
-		ReadIdleTimeout: 15 * time.Second,
-		PingTimeout:     10 * time.Second,
+		MaxReadFrameSize: 1 << 20,
+		ReadIdleTimeout:  5 * time.Second,
+		PingTimeout:      3 * time.Second,
+		WriteByteTimeout: 8 * time.Second,
 	}
 
 	h, _, _ := net.SplitHostPort(cfg.ServerAddr)
@@ -169,6 +187,7 @@ func New(cfg Config) (*Client, error) {
 		url:       "https://" + cfg.ServerAddr + cfg.TunnelPath,
 		reprobeCh: make(chan struct{}, 1),
 	}
+	c.initAdaptiveProfiles()
 	if cfg.CascadeAddr != "" {
 		sub, err := New(Config{
 			ServerAddr:  cfg.CascadeAddr,
@@ -277,6 +296,7 @@ func (c *Client) Close() {
 	if c.h2Tr != nil {
 		c.h2Tr.CloseIdleConnections()
 	}
+	c.closeAdaptiveTransports()
 }
 
 func (c *Client) FragConfig() frag.Config { return c.fragCfg }
@@ -286,6 +306,11 @@ func (c *Client) ServerName() string      { return c.cfg.ServerName }
 func (c *Client) LaneStats() (h3Fails, h3Stalls, h2Fails, h2Stalls uint64) {
 	return c.lanes[LaneH3].failures.Load(), c.lanes[LaneH3].stalls.Load(),
 		c.lanes[LaneH2].failures.Load(), c.lanes[LaneH2].stalls.Load()
+}
+
+func (c *Client) LastError() string {
+	v, _ := c.lastErr.Load().(string)
+	return v
 }
 
 func (c *Client) RecordThroughput(lane uint8, bytes int64, dur time.Duration) {
@@ -315,9 +340,12 @@ func (c *Client) LaneMbps() (h3Mbps, h2Mbps float64) {
 		math.Float64frombits(c.lanes[LaneH2].ewmaMbpsBits.Load())
 }
 
-// TriggerReprobe signals the background monitor to immediately re-evaluate lanes
-// (e.g. after a Wi-Fi <-> LTE handoff).
+// TriggerReprobe resets stale adaptive transports and signals the background
+// monitor to immediately re-evaluate lanes (e.g. after a Wi-Fi <-> LTE handoff).
 func (c *Client) TriggerReprobe() {
+	if c.cfg.LaneMode == "adaptive" {
+		c.ResetAdaptiveTransports()
+	}
 	select {
 	case c.reprobeCh <- struct{}{}:
 	default:
@@ -410,6 +438,11 @@ func (c *Client) PickLane() uint8 {
 		return LaneH2
 	case "split":
 		return LaneSplit
+	case "adaptive":
+		if p := c.activeProfile.Load(); p != nil {
+			return p.Lane
+		}
+		return LaneH2
 	default:
 		pref := uint8(c.preferred.Load())
 		alt := LaneH2
@@ -429,11 +462,11 @@ func (c *Client) PickLane() uint8 {
 
 // ProbeAndSelectLane runs a 512 KB bulk probe on both h3 and h2 (catching both
 // the 16 KB DPI freeze zone and ISP UDP throttling) and selects h2 if h3 fails,
-// stalls, or is >1.8x slower than h2.
+// stalls, or is >1.35x slower than h2.
 func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2Ms float64, h3Err, h2Err error) {
 	const probeBytes = 512 * 1024
 	probe := func(lane uint8) (float64, error) {
-		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		pctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
 		var hdr [9]byte
 		hdr[0] = server.ModeDownload
@@ -477,7 +510,7 @@ func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2
 		c.preferred.Store(uint32(LaneH3))
 		return LaneH3, h3Ms, h2Ms, h3Err, h2Err
 	}
-	if h3Err == nil && h2Err == nil && h3Ms > h2Ms*1.8 {
+	if h3Err == nil && h2Err == nil && h3Ms > h2Ms*1.35 {
 		c.preferred.Store(uint32(LaneH2))
 		return LaneH2, h3Ms, h2Ms, h3Err, h2Err
 	}
@@ -633,26 +666,30 @@ func (c *Client) DialTCP(ctx context.Context, target string) (*TunnelStream, err
 	if c.cascadeCli != nil || c.whitelistCli != nil {
 		return c.DialTCPWithLadder(ctx, target)
 	}
+	if c.cfg.LaneMode == "adaptive" {
+		return c.dialTCPAdaptive(ctx, target)
+	}
 	primary := c.PickLane()
 	ts, err := c.dialTCPOnLane(ctx, primary, target)
 	if err == nil {
 		return ts, nil
 	}
+	c.lastErr.Store(err.Error())
 	if c.cfg.LaneMode == "auto" {
 		fallback := LaneH2
 		if primary == LaneH2 {
 			fallback = LaneH3
 		}
-		return c.dialTCPOnLane(ctx, fallback, target)
+		ts, fbErr := c.dialTCPOnLane(ctx, fallback, target)
+		if fbErr != nil {
+			c.lastErr.Store(fbErr.Error())
+		}
+		return ts, fbErr
 	}
 	return nil, err
 }
 
 func (c *Client) dialTCPOnLane(ctx context.Context, lane uint8, target string) (*TunnelStream, error) {
-	if lane == LaneH3 && c.cfg.LaneMode == "auto" {
-		ts, _, err := c.OpenResumableTCP(ctx, lane, target)
-		return ts, err
-	}
 	addrBytes, err := EncodeTargetAddr(target)
 	if err != nil {
 		return nil, err
@@ -689,6 +726,9 @@ func (c *Client) dialTCPOnLane(ctx context.Context, lane uint8, target string) (
 
 // DialUDP opens a framed bidirectional UDP relay stream over the active lane.
 func (c *Client) DialUDP(ctx context.Context) (*TunnelStream, error) {
+	if c.cfg.LaneMode == "adaptive" {
+		return c.dialUDPAdaptive(ctx)
+	}
 	primary := c.PickLane()
 	if primary == LaneSplit {
 		r, w, err := c.OpenSplit(ctx, []byte{server.ModeUDPRelay})
@@ -773,11 +813,6 @@ func (c *Client) openBidirectional(ctx context.Context, lane uint8, initHeader [
 		_ = pr.Close()
 		c.markLaneFailedUnlessCanceled(ctx, lane, false)
 		return nil, nil, fmt.Errorf("unexpected status %d on lane %d", resp.StatusCode, lane)
-	}
-	if lane == LaneH3 {
-		resp.Body = NewStallGuardReader(resp.Body, defaultStallLimit, func() {
-			c.markLaneFailedUnlessCanceled(ctx, LaneH3, true)
-		})
 	}
 	if ctx.Err() != context.Canceled {
 		c.MarkLaneOK(lane)

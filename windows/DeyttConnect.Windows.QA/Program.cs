@@ -20,6 +20,7 @@ using DeyttConnect.Protocol;
 using DeyttConnect.Windows;
 using DeyttConnect.Windows.Services;
 using DeyttConnect.Windows.Views;
+using DeyttConnect.Windows.UI;
 
 namespace DeyttConnect.Windows.QA;
 
@@ -46,7 +47,7 @@ internal sealed partial class QaApp : Application
                 else if (options.VerifyNavigation || options.VerifyZoom || options.CaptureMotion)
                     window.Opened += async (_, _) => await RunNavigationQaAsync(window, options);
                 else if (options.CaptureHomePreview is { Length: > 0 } capturePath)
-                    window.Opened += (_, _) => _ = options.Tab == "home" || OperatingSystem.IsWindows() && !Environment.GetCommandLineArgs().Contains("--setup-preview", StringComparer.Ordinal)
+                    window.Opened += (_, _) => _ = (options.Tab == "home" || OperatingSystem.IsWindows()) && !Environment.GetCommandLineArgs().Contains("--setup-preview", StringComparer.Ordinal)
                         ? CaptureHomePreviewAsync(window, capturePath, options)
                         : CapturePageAsync(window, capturePath, options);
             }
@@ -145,10 +146,16 @@ internal sealed partial class QaApp : Application
         }
         if (fixtureArgs.Contains("--setup-preview", StringComparer.Ordinal))
         {
+            window.FindControl<DeyttConnect.Windows.Controls.StartupSplashOverlay>("SplashOverlay")!.RequestDismiss();
             const BindingFlags setupFlags = BindingFlags.Instance | BindingFlags.NonPublic;
             var view = new SetupWindow(new SetupWindowOptions
             {
                 AllowCancel = false, RestoreExistingSession = false, Language = options.Language,
+                InterfaceStyleChanged = style =>
+                {
+                    DeyttTheme.IsMaterial = style == "material";
+                    DeyttTheme.SetDark(DeyttTheme.IsDark);
+                },
                 ImportUrlAsync = (_, _, _) => throw new InvalidOperationException("Remote imports are disabled in the QA fixture."),
             });
             typeof(MainWindow).GetField("_activeSetupView", setupFlags)!.SetValue(window, view);
@@ -191,7 +198,8 @@ internal sealed partial class QaApp : Application
 
     private static async Task CapturePageAsync(MainWindow window, string path, QaOptions options)
     {
-        await Task.Delay(900);
+        await window.FindControl<DeyttConnect.Windows.Controls.StartupSplashOverlay>("SplashOverlay")!.WaitForCompletionAsync();
+        await Task.Delay(250);
         if (options.Tab == "profile")
         {
             var iconKinds = window.GetVisualDescendants()
@@ -1367,7 +1375,8 @@ internal sealed partial class QaApp : Application
     {
         const string script = """
             (()=>{const a=window.deyttMapAtlas;if(!a)return JSON.stringify({ready:false});
-            const host=typeof a.hostActive==='boolean'?a.hostActive:null;
+            // The WebView stays active while the globe renderer pauses on other tabs.
+            const host=window.deyttMapHostActive===true && (a.hostActive===true)===!document.getElementById('stage-home')?.classList.contains('is-blurred');
             const homeStage=document.getElementById('stage-home'),selectedNav=document.querySelector('.nav-item[aria-selected="true"]');
             const selectedTab=selectedNav?.dataset.tab||null,activeStage=selectedTab==='home'?homeStage:document.getElementById('stage-'+selectedTab);
             const activeStageVisible=selectedTab==='home'

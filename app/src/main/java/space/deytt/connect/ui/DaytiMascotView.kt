@@ -808,4 +808,18 @@ class DaytiMascotView(context: Context) : FrameLayout(context) {
     }
 
     private fun clamp(v: Float, low: Float, high: Float): Float = max(low, min(v, max(low, high)))
+
+    internal fun playOnboardingEntrance() {
+        val parentView = parent as? ViewGroup ?: return
+        if (!motionEnabled || parentView.height <= 0) return
+        stopSleeping()
+        posY = clamp(floorY(parentView) + 34f * density, 0f, parentView.height.toFloat())
+        velX = 0f
+        velY = -360f * physicsScale
+        supportId = null
+        state = State.JUMPING
+        pose = Pose.HAPPY
+        applyPosition()
+        startPhysics()
+    }
 }

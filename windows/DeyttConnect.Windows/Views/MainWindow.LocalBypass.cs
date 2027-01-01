@@ -154,6 +154,7 @@ public partial class MainWindow
 
     private async Task ApplyLocalStrategyFromModalAsync(string? id)
     {
+        if (!OperatingSystem.IsWindows()) return;
         var chosen = !string.IsNullOrWhiteSpace(id) ? id : _localModalSelectedStrategy;
         if (string.IsNullOrWhiteSpace(chosen)) return;
         if (_localStrategyIds.Length == 0) _localStrategyIds = LoadLocalStrategyIds();
@@ -203,6 +204,7 @@ public partial class MainWindow
 
     private async Task StartWebLocalMeasurementAsync()
     {
+        if (!OperatingSystem.IsWindows()) return;
         if (_localModalMeasuring || _localMeasurement is not null) return;
         var ids = _localStrategyIds.Length > 0 ? _localStrategyIds : LoadLocalStrategyIds();
         _localStrategyIds = ids;
@@ -351,6 +353,7 @@ public partial class MainWindow
 
     private async Task ShowLocalStrategiesAsync()
     {
+        if (!OperatingSystem.IsWindows()) return;
         var ids = LoadLocalStrategyIds();
         if (ids.Length == 0)
         {

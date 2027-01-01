@@ -137,7 +137,8 @@ internal static partial class TunnelProfileBuilder
         string? splitTunnelMode = null, bool pruneUnusedDependencies = true,
         int? cdnLteSocksPort = null, IReadOnlyDictionary<string, int>? localPorts = null,
         string? geoDirectory = null, bool deferSocksValidationForProbe = false,
-        int? l3apSocksPort = null, string? l3apUsername = null, string? l3apPassword = null)
+        int? l3apSocksPort = null, string? l3apUsername = null, string? l3apPassword = null,
+        string? l3apServerIp = null)
     {
         if (selectedTag == CdnLteProfile.RouteTag)
         {
@@ -327,7 +328,7 @@ internal static partial class TunnelProfileBuilder
         }
 
         var usesLocalXray = cdnLteSocksPort.HasValue || (localPorts is { Count: > 0 });
-        ApplyDomainBypass(root, route, customBypassDomains, customBypassProcesses, isVpnOnly, engineTag, geoDirectory, usesLocalXray);
+        ApplyDomainBypass(root, route, customBypassDomains, customBypassProcesses, isVpnOnly, engineTag, geoDirectory, usesLocalXray, l3apSocksPort.HasValue, l3apServerIp);
         if (awgConfig is not null)
         {
             var rules = route["rules"] as JsonArray ?? new JsonArray();

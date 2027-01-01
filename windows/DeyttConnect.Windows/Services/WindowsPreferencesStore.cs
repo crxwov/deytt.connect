@@ -20,7 +20,8 @@ public sealed record WindowsPreferences(
     string ThemePreference = "dark",
     string WindowChromePreference = "deytt",
     CustomMapPoint? MapPoint = null,
-    string LocalStrategy = "ALT11");
+    string LocalStrategy = "ALT11",
+    string InterfaceStyle = "material");
 
 public static class WindowsPreferencesStore
 {
@@ -53,7 +54,8 @@ public static class WindowsPreferencesStore
                 value.ThemePreference is "system" or "light" or "dark" or "legacy" ? value.ThemePreference : "system",
                 value.WindowChromePreference is "deytt" or "system" ? value.WindowChromePreference : "deytt",
                 value.MapPoint?.IsValid() == true ? value.MapPoint : null,
-                SafeStrategy(value.LocalStrategy));
+                SafeStrategy(value.LocalStrategy),
+                value.InterfaceStyle == "classic" || value.ThemePreference == "legacy" ? "classic" : "material");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -74,7 +76,8 @@ public static class WindowsPreferencesStore
             preferences.ThemePreference is "system" or "light" or "dark" or "legacy" ? preferences.ThemePreference : "system",
             preferences.WindowChromePreference is "deytt" or "system" ? preferences.WindowChromePreference : "deytt",
             preferences.MapPoint?.IsValid() == true ? preferences.MapPoint : null,
-            SafeStrategy(preferences.LocalStrategy));
+            SafeStrategy(preferences.LocalStrategy),
+            preferences.InterfaceStyle == "classic" ? "classic" : "material");
         var path = PreferencesPath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

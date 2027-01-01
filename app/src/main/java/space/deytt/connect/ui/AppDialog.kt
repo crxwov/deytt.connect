@@ -405,16 +405,16 @@ object AppDialog {
                 if (with(DeyttUi) { host.motionAllowed() }) {
                     root.animate().cancel()
                     root.alpha = 0f
-                    root.scaleX = 0.93f
-                    root.scaleY = 0.93f
-                    root.translationY = host.dp(16).toFloat()
+                    root.scaleX = 0.84f
+                    root.scaleY = 0.84f
+                    root.translationY = host.dp(28).toFloat()
                     root.animate()
                         .alpha(1f)
                         .scaleX(1f)
                         .scaleY(1f)
                         .translationY(0f)
-                        .setDuration(260L)
-                        .setInterpolator(DeyttUi.appleEase)
+                        .setDuration(340L)
+                        .setInterpolator(DeyttUi.appleSpring)
                         .start()
                 }
             }

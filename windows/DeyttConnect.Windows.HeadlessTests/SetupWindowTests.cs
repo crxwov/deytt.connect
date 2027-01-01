@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeyttConnect.Windows.Services;
+using DeyttConnect.Windows.UI;
 using DeyttConnect.Windows.Views;
 using Xunit;
 
@@ -30,6 +31,7 @@ public sealed class SetupWindowTests
             var text = view.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).ToArray();
             Assert.Contains("подключите ./connect", text);
             Assert.Contains("у меня есть ссылка подписки", text);
+            Assert.DoesNotContain("маршрут", text);
             Assert.DoesNotContain("← назад", text);
             var input = Assert.Single(view.GetVisualDescendants().OfType<TextBox>());
             Assert.Equal("@username", input.PlaceholderText);
@@ -53,6 +55,40 @@ public sealed class SetupWindowTests
         view.Cancel();
         view.Cancel();
         Assert.Equal(1, cancellations);
+    }
+
+    [AvaloniaFact]
+    public void InterfaceStyleChoicesNotifyHostAndUpdateMaterialTheme()
+    {
+        var previousMaterial = DeyttTheme.IsMaterial;
+        var styles = new List<string>();
+        var view = new SetupWindow(new SetupWindowOptions
+        {
+            AllowCancel = false,
+            RestoreExistingSession = false,
+            InterfaceStyleChanged = styles.Add,
+        });
+        var host = new Window { Content = view };
+        host.Show();
+        try
+        {
+            var classic = view.GetVisualDescendants().OfType<Button>().Single(button =>
+                button.Name == "ClassicStyleChoice");
+            classic.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("classic", Assert.Single(styles));
+            Assert.False(DeyttTheme.IsMaterial);
+
+            var material = view.GetVisualDescendants().OfType<Button>().Single(button =>
+                button.Name == "MaterialStyleChoice");
+            material.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new[] { "classic", "material" }, styles);
+            Assert.True(DeyttTheme.IsMaterial);
+        }
+        finally
+        {
+            host.Close();
+            DeyttTheme.IsMaterial = previousMaterial;
+        }
     }
 
     [AvaloniaFact]
@@ -106,14 +142,11 @@ public sealed class SetupWindowTests
             await view.ActivateAsync();
             Dispatcher.UIThread.RunJobs();
             host.UpdateLayout();
-            Assert.Null(view.Result);
-            var button = view.GetVisualDescendants().OfType<Button>().Single(candidate =>
-                candidate.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "импортировать подписку"));
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Dispatcher.UIThread.RunJobs();
             Assert.Equal(1, commits);
             Assert.Equal(0, completions);
             Assert.Null(view.Result);
+            var button = view.GetVisualDescendants().OfType<Button>().Single(candidate =>
+                candidate.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "загрузить маршруты"));
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(2, commits);

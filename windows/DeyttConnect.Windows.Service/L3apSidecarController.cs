@@ -11,7 +11,7 @@ internal sealed record L3apProfile(
     string ServerName,
     string PskHex,
     string TunnelPath = "/api/v1/sync",
-    string LaneMode = "auto",
+    string LaneMode = "adaptive",
     bool FragEnabled = true,
     IReadOnlyList<int>? HopPorts = null)
 {
@@ -27,6 +27,9 @@ internal sealed class L3apSidecarController : IDisposable
 {
     private readonly object _gate = new();
     private Process? _process;
+    private bool _disposing;
+
+    public event Action<int>? UnexpectedExit;
 
     public int Port { get; private set; }
     public string Username { get; private set; }
@@ -74,6 +77,10 @@ internal sealed class L3apSidecarController : IDisposable
         var sni = string.IsNullOrWhiteSpace(profile.ServerName)
             ? ExtractHost(profile.ServerAddr)
             : profile.ServerName;
+        var lane = string.IsNullOrWhiteSpace(profile.LaneMode) ||
+                   string.Equals(profile.LaneMode, "auto", StringComparison.OrdinalIgnoreCase)
+            ? "adaptive"
+            : profile.LaneMode;
         var args = new List<string>
         {
             "client",
@@ -81,7 +88,7 @@ internal sealed class L3apSidecarController : IDisposable
             "--sni", sni,
             "--path", string.IsNullOrWhiteSpace(profile.TunnelPath) ? "/api/v1/sync" : profile.TunnelPath,
             "--socks", $"127.0.0.1:{localPort}",
-            "--lane", string.IsNullOrWhiteSpace(profile.LaneMode) ? "auto" : profile.LaneMode,
+            "--lane", lane,
             profile.FragEnabled ? "--frag=true" : "--frag=false",
         };
         if (profile.HopPorts is { Count: > 0 })
@@ -118,13 +125,20 @@ internal sealed class L3apSidecarController : IDisposable
         psi.Environment["L3AP_SOCKS_USER"] = user;
         psi.Environment["L3AP_SOCKS_PASS"] = pass;
 
-        var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start l3ap sidecar.");
+        var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        proc.Exited += (_, _) => HandleProcessExited(proc);
         lock (_gate)
         {
+            _disposing = false;
             _process = proc;
             Port = port;
             Username = user;
             Password = pass;
+        }
+        if (!proc.Start())
+        {
+            Dispose();
+            throw new InvalidOperationException("Failed to start l3ap sidecar.");
         }
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
@@ -173,11 +187,41 @@ internal sealed class L3apSidecarController : IDisposable
     private static string GenerateSecretToken() =>
         Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
+    internal void AttachProcessForExitMonitoring(Process proc, int port = 0)
+    {
+        proc.EnableRaisingEvents = true;
+        proc.Exited += (_, _) => HandleProcessExited(proc);
+        lock (_gate)
+        {
+            _disposing = false;
+            _process = proc;
+            Port = port;
+        }
+    }
+
+    private void HandleProcessExited(Process proc)
+    {
+        int exitCode;
+        lock (_gate)
+        {
+            if (_disposing || !ReferenceEquals(_process, proc))
+                return;
+            _process = null;
+            Port = 0;
+            try { exitCode = proc.ExitCode; }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { exitCode = -1; }
+        }
+        try { proc.Dispose(); }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
+        UnexpectedExit?.Invoke(exitCode);
+    }
+
     public void Dispose()
     {
         Process? proc;
         lock (_gate)
         {
+            _disposing = true;
             proc = _process;
             _process = null;
             Port = 0;

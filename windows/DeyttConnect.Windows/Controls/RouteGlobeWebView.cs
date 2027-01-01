@@ -49,7 +49,7 @@ public sealed partial class RouteGlobeWebView : ContentControl
     private const int MaximumAutomaticRetries = 2;
     private readonly bool _disableNativeInitialization;
     private static readonly string[] RequiredAtlasAssets =
-        ["index.html", "network-atlas.css", "network-atlas.js", "atlas-init.js", "dock-optics.js", "world-land.json"];
+        ["index.html", "material.css", "material-home.css", "material-pages.css", "material-menus.css", "material-icons.js", "network-atlas.css", "network-atlas.js", "atlas-init.js", "dock-optics.js", "world-land.json"];
     private static readonly HashSet<string> RouteKeys = new(StringComparer.Ordinal)
     {
         "auto", "nl", "de", "fi", "ru", "it", "ru-de", "local:zapret",
@@ -168,6 +168,7 @@ public sealed partial class RouteGlobeWebView : ContentControl
     }
 
     public event Action<string>? ThemeChanged;
+    public event Action<string>? InterfaceStyleChanged;
     public event Action? SubscriptionKeyCopyRequested;
     public event Action? SubscriptionRefreshRequested;
     public event Action? LocalStrategiesRequested;
@@ -186,8 +187,12 @@ public sealed partial class RouteGlobeWebView : ContentControl
 
     public event Action? SignInRequested;
     public event Action? RenewRequested;
+    public event Action<string, int, int?>? RenewQuoteRequested;
+    public event Action<string, int, int?>? RenewCheckoutRequested;
     public event Action? SupportRequested;
     public event Action? ImportRequested;
+    public bool ShowOnboarding { get; set; }
+    public event Action? OnboardingRequested;
     public event Action? LanguagePickerRequested;
     public event Action? SplitTunnelRequested;
     public event Action? ProbeMethodRequested;
@@ -291,6 +296,12 @@ public sealed partial class RouteGlobeWebView : ContentControl
                          string.Equals(r.Tag, selectedRouteId, StringComparison.OrdinalIgnoreCase)
         });
         return $"window.deyttSetRoutesData && window.deyttSetRoutesData({JsonSerializer.Serialize(items)});";
+    }
+
+    public void SetRenewQuote(object payload)
+    {
+        var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        _ = ExecuteScriptAsync($"window.deyttSetRenewQuote && window.deyttSetRenewQuote({json});");
     }
 
     public void SetSubscriptionRefreshState(string state, string? message = null)
@@ -426,10 +437,10 @@ public sealed partial class RouteGlobeWebView : ContentControl
     /// <summary>Shows or hides the truthful reason why country measurements are not running.</summary>
     public void PushProbeHint(string? text)
     {
-        Services.UiDiagnostics.Log($"push hint: {text ?? "(clear)"} ready={_pageReady} atlasFailed={_atlasFailed}");
         if (_atlasFailed || !_attachedToVisualTree || !_pageReady || _webView is null) return;
         if (string.Equals(_lastProbeHint, text, StringComparison.Ordinal)) return;
         _lastProbeHint = text;
+        Services.UiDiagnostics.Log($"push hint: {text ?? "(clear)"} ready={_pageReady} atlasFailed={_atlasFailed}");
         _ = ExecuteScriptAsync($"window.deyttSetProbeHint && window.deyttSetProbeHint({JsonSerializer.Serialize(text)});");
     }
 

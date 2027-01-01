@@ -206,7 +206,8 @@ public sealed partial class RouteGlobeWebView : ContentControl
         if (OperatingSystem.IsWindows())
             script.AppendLine("window.invokeCSharpAction = function(node) { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(String(node || '')); };");
         script.Append("window.deyttSetMapTheme && window.deyttSetMapTheme(")
-            .Append(JsonSerializer.Serialize(_legacyTheme ? "legacy" : _darkTheme ? "dark" : "light")).AppendLine(");");
+            .Append(JsonSerializer.Serialize(_legacyTheme ? "legacy" : _darkTheme ? "dark" : "light"))
+            .Append(',').Append(MaterialTheme ? "true" : "false").AppendLine(");");
         script.Append("window.deyttSetMapRoute && window.deyttSetMapRoute(")
             .Append(JsonSerializer.Serialize(_selectedRoute)).AppendLine(");");
         script.Append("window.deyttSetMapLanguage && window.deyttSetMapLanguage(")
@@ -267,6 +268,8 @@ public sealed partial class RouteGlobeWebView : ContentControl
             script.AppendLine("window.deyttResumeMap && window.deyttResumeMap();");
         script.Append("window.deyttSwitchStage && window.deyttSwitchStage(")
             .Append(JsonSerializer.Serialize(_activeTabName)).AppendLine(");");
+        if (ShowOnboarding)
+            script.AppendLine("window.deyttOnboarding?.();");
         return script.ToString();
     }
 

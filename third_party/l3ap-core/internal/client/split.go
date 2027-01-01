@@ -17,10 +17,10 @@ import (
 )
 
 const (
-	splitMinChunk   = 12 * 1024
-	splitMaxChunk   = 44 * 1024
-	splitMaxFlights = 6
-	splitSeqWindow  = 16
+	splitMinChunk   = 48 * 1024
+	splitMaxChunk   = 128 * 1024
+	splitMaxFlights = 8
+	splitSeqWindow  = 14
 	authEpochLimit  = 64 // Must match the server's per-lane sliding epoch window.
 )
 
@@ -55,6 +55,11 @@ func (c *Client) nextAuthCookieLocked(lane uint8) (string, uint32, error) {
 func (c *Client) issueTrackedCookie(ctx context.Context, lane uint8) (string, func(), error) {
 	if lane >= uint8(len(c.lanes)) {
 		return "", nil, fmt.Errorf("invalid lane %d", lane)
+	}
+	// Remap all requests onto LaneH3's auth window and epoch counter when the
+	// server may enforce allow_any_lane=false, preventing duplicate epoch 404s.
+	if (c.cfg.LaneMode == "h2" && lane == LaneH2) || (c.cfg.LaneMode == "adaptive" && lane != LaneH3) {
+		lane = LaneH3
 	}
 	w := &c.authWindows[lane]
 	for {
@@ -97,15 +102,22 @@ func (c *Client) issueTrackedCookie(ctx context.Context, lane uint8) (string, fu
 	}
 }
 
-func (c *Client) doSplit(req *http.Request) (*http.Response, bool, error) {
+func (c *Client) doSplitWith(req *http.Request, cli *http.Client) (*http.Response, bool, error) {
+	if cli == nil {
+		cli = c.h2Client
+	}
 	cookie, release, err := c.issueTrackedCookie(req.Context(), LaneSplit)
 	if err != nil {
 		return nil, false, err
 	}
 	defer release()
 	req.Header.Set("Cookie", cookie)
-	resp, err := c.h2Client.Do(req)
+	resp, err := cli.Do(req)
 	return resp, true, err
+}
+
+func (c *Client) doSplit(req *http.Request) (*http.Response, bool, error) {
+	return c.doSplitWith(req, c.h2Client)
 }
 
 type splitWriteError struct {
@@ -113,27 +125,33 @@ type splitWriteError struct {
 }
 
 type splitWriter struct {
-	cli      *Client
-	ctx      context.Context
-	id       string
-	mu       sync.Mutex
-	seq      atomic.Uint32
-	sem      chan struct{}
-	wg       sync.WaitGroup
-	firstErr atomic.Pointer[splitWriteError]
-	closed   bool
-	ackMu    sync.Mutex
-	nextAck  uint32
-	acked    map[uint32]struct{}
-	ackWake  chan struct{}
+	cli        *Client
+	ctx        context.Context
+	id         string
+	postClient *http.Client
+	postURL    string
+	mu         sync.Mutex
+	seq        atomic.Uint32
+	sem        chan struct{}
+	wg         sync.WaitGroup
+	firstErr   atomic.Pointer[splitWriteError]
+	closed     bool
+	ackMu      sync.Mutex
+	nextAck    uint32
+	acked      map[uint32]struct{}
+	ackWake    chan struct{}
 }
 
 func (sw *splitWriter) postChunk(seq uint32, data []byte, isFin bool) error {
+	baseURL := sw.postURL
+	if baseURL == "" {
+		baseURL = sw.cli.url
+	}
 	backoff := 25 * time.Millisecond
 	for {
 		// A failed admission consumes its authentication cookie, so every retry
 		// must use a newly issued cookie while preserving the original sequence.
-		u := fmt.Sprintf("%s?s=%s&seq=%d", sw.cli.url, sw.id, seq)
+		u := fmt.Sprintf("%s?s=%s&seq=%d", baseURL, sw.id, seq)
 		if isFin {
 			u += "&fin=1"
 		}
@@ -145,7 +163,7 @@ func (sw *splitWriter) postChunk(seq uint32, data []byte, isFin bool) error {
 		frag.ApplyChromeHeaders(req, sw.cli.cfg.ServerName)
 		req.Header.Set("Content-Type", "application/octet-stream")
 		req.Header.Set("Cache-Control", "no-store")
-		resp, _, err := sw.cli.doSplit(req)
+		resp, _, err := sw.cli.doSplitWith(req, sw.postClient)
 		if err != nil {
 			return err
 		}
@@ -296,9 +314,29 @@ func (sw *splitWriter) Close() error {
 	return sw.postChunk(seq, nil, true)
 }
 
-// OpenSplit opens a CDN-safe Split-HTTP stream: a GET stream for downstream data
-// paired with pipelined concurrent POST requests for uplink chunks (over Chrome uTLS h2).
-func (c *Client) OpenSplit(ctx context.Context, initHeader []byte) (io.ReadCloser, io.WriteCloser, error) {
+// OpenSplitWith opens a Split-HTTP stream using explicit HTTP clients/URLs for
+// downstream GET and uplink POST so hybrid profiles can pair H2 down with H3 up.
+func (c *Client) OpenSplitWith(
+	ctx context.Context,
+	initHeader []byte,
+	getCli *http.Client,
+	getURL string,
+	postCli *http.Client,
+	postURL string,
+) (io.ReadCloser, io.WriteCloser, error) {
+	if getCli == nil {
+		getCli = c.h2Client
+	}
+	if getURL == "" {
+		getURL = c.url
+	}
+	if postCli == nil {
+		postCli = c.h2Client
+	}
+	if postURL == "" {
+		postURL = c.url
+	}
+
 	var rawID [16]byte
 	if _, err := rand.Read(rawID[:]); err != nil {
 		return nil, nil, err
@@ -306,12 +344,14 @@ func (c *Client) OpenSplit(ctx context.Context, initHeader []byte) (io.ReadClose
 	id := hex.EncodeToString(rawID[:])
 
 	sw := &splitWriter{
-		cli:     c,
-		ctx:     ctx,
-		id:      id,
-		sem:     make(chan struct{}, splitMaxFlights),
-		acked:   make(map[uint32]struct{}),
-		ackWake: make(chan struct{}, 1),
+		cli:        c,
+		ctx:        ctx,
+		id:         id,
+		postClient: postCli,
+		postURL:    postURL,
+		sem:        make(chan struct{}, splitMaxFlights),
+		acked:      make(map[uint32]struct{}),
+		ackWake:    make(chan struct{}, 1),
 	}
 	// Send initHeader synchronously as seq=0 so the server's GET handler reads the mode byte immediately.
 	if len(initHeader) > 0 {
@@ -322,7 +362,7 @@ func (c *Client) OpenSplit(ctx context.Context, initHeader []byte) (io.ReadClose
 		sw.markAcknowledged(seq)
 	}
 
-	u := fmt.Sprintf("%s?s=%s", c.url, id)
+	u := fmt.Sprintf("%s?s=%s", getURL, id)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, nil, err
@@ -331,7 +371,7 @@ func (c *Client) OpenSplit(ctx context.Context, initHeader []byte) (io.ReadClose
 	frag.ApplyChromeHeaders(req, c.cfg.ServerName)
 	req.Header.Set("Cache-Control", "no-store")
 
-	resp, attempted, err := c.doSplit(req)
+	resp, attempted, err := c.doSplitWith(req, getCli)
 	if err != nil {
 		if attempted && ctx.Err() != context.Canceled {
 			c.MarkLaneFailed(LaneSplit, false)
@@ -347,4 +387,10 @@ func (c *Client) OpenSplit(ctx context.Context, initHeader []byte) (io.ReadClose
 	}
 	c.MarkLaneOK(LaneSplit)
 	return resp.Body, sw, nil
+}
+
+// OpenSplit opens a CDN-safe Split-HTTP stream: a GET stream for downstream data
+// paired with pipelined concurrent POST requests for uplink chunks (over Chrome uTLS h2).
+func (c *Client) OpenSplit(ctx context.Context, initHeader []byte) (io.ReadCloser, io.WriteCloser, error) {
+	return c.OpenSplitWith(ctx, initHeader, c.h2Client, c.url, c.h2Client, c.url)
 }

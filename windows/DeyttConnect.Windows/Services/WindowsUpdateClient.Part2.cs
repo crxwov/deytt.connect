@@ -135,20 +135,23 @@ public static partial class WindowsUpdateClient
         VerifiedWindowsUpdatePackage package,
         CancellationToken cancellationToken)
     {
-        if (!OperatingSystem.IsWindows())
-            throw new PlatformNotSupportedException("Explorer is available only on Windows.");
         if (!File.Exists(package.FilePath))
-            throw new FileNotFoundException("The verified Windows ZIP is no longer available.", package.FilePath);
+            throw new FileNotFoundException("The verified package is no longer available.", package.FilePath);
 
-        await using var archive = new FileStream(package.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (archive.Length != package.Size)
-            throw new InvalidDataException("The verified Windows ZIP changed after download.");
-        var actualDigest = await SHA256.HashDataAsync(archive, cancellationToken);
-        if (!TryParseSha256Digest($"sha256:{package.Sha256}", out var expectedDigest) ||
-            !CryptographicOperations.FixedTimeEquals(actualDigest, Convert.FromHexString(expectedDigest)))
-            throw new InvalidDataException("The verified Windows ZIP changed after download.");
+        await VerifySavedPackageAsync(package, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (OperatingSystem.IsLinux())
+        {
+            var directory = Path.GetDirectoryName(package.FilePath) ?? package.FilePath;
+            var linuxStart = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
+            linuxStart.ArgumentList.Add(directory);
+            Process.Start(linuxStart);
+            return;
+        }
+
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("File reveal is available only on Windows and Linux.");
 
         var explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         var start = new ProcessStartInfo(explorerPath)
@@ -158,6 +161,50 @@ public static partial class WindowsUpdateClient
         start.ArgumentList.Add("/select,");
         start.ArgumentList.Add(package.FilePath);
         Process.Start(start);
+    }
+
+    internal static IReadOnlyList<string>? BuildLinuxInstallCommand(WindowsUpdatePackageKind kind, string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return null;
+        return kind switch
+        {
+            WindowsUpdatePackageKind.Deb => ["apt-get", "install", "-y", filePath],
+            WindowsUpdatePackageKind.Rpm when File.Exists("/usr/bin/dnf") => ["dnf", "install", "-y", filePath],
+            WindowsUpdatePackageKind.Rpm when File.Exists("/usr/bin/zypper") => ["zypper", "--non-interactive", "install", filePath],
+            WindowsUpdatePackageKind.Rpm => ["dnf", "install", "-y", filePath],
+            WindowsUpdatePackageKind.Arch => ["pacman", "-U", "--noconfirm", filePath],
+            _ => null,
+        };
+    }
+
+    public static async Task<bool> LaunchVerifiedLinuxPackageInstallerAsync(
+        VerifiedWindowsUpdatePackage package,
+        WindowsUpdatePackageKind kind,
+        CancellationToken cancellationToken)
+    {
+        if (!OperatingSystem.IsLinux())
+            throw new PlatformNotSupportedException("Linux package installation is available only on Linux.");
+        if (!VerifyMsiSignature(package.Sha256, package.Signature))
+            return false;
+        if (!File.Exists("/usr/bin/pkexec"))
+            return false;
+
+        await using var lockedPackage = new FileStream(
+            package.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await VerifySavedPackageAsync(package, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var cmd = BuildLinuxInstallCommand(kind, package.FilePath);
+        if (cmd is null || cmd.Count == 0)
+            return false;
+
+        var start = new ProcessStartInfo("/usr/bin/pkexec") { UseShellExecute = false };
+        foreach (var arg in cmd)
+            start.ArgumentList.Add(arg);
+        _ = Process.Start(start) ?? throw new InvalidOperationException("Linux package installer did not start.");
+        return true;
     }
 
     public static async Task LaunchVerifiedMsiInstallerAsync(
@@ -266,12 +313,12 @@ public static partial class WindowsUpdateClient
         return Ed25519Verifier.Verify(payload, signatureBytes, publicKey);
     }
 
-    private static string? TryExtractInlineMsiSignature(string? body)
+    private static string? TryExtractInlineSignature(string? body, string prefix)
     {
         if (string.IsNullOrWhiteSpace(body))
             return null;
         var match = System.Text.RegularExpressions.Regex.Match(
-            body, @"\bmsi-sig:([A-Za-z0-9+/=]{86,92})(?![A-Za-z0-9+/=])",
+            body, $@"\b{System.Text.RegularExpressions.Regex.Escape(prefix)}:([A-Za-z0-9+/=]{{86,92}})(?![A-Za-z0-9+/=])",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         return match.Success && TryParseEd25519Signature(match.Groups[1].Value, out _)
             ? match.Groups[1].Value

@@ -29,8 +29,9 @@ public partial class MainWindow : Window
         var appearance = new StackPanel { Spacing = 8 };
         appearance.Children.Add(DeyttTheme.RawTextBlock(Copy("тема", "theme"), 14,
             DeyttTheme.Muted, FontWeight.SemiBold));
+        appearance.Children.Add(BuildStyleSelector());
         appearance.Children.Add(BuildThemeSelector());
-        appearance.Children.Add(SettingsEntry("Aa", Copy("Язык", "Language"),
+        appearance.Children.Add(SettingsEntry(NavigationIconKind.Settings, "Aa", Copy("Язык", "Language"),
             _language == "ru" ? "Русский" : "English", "›", () => _ = ShowLanguagePickerAsync()));
         var chromeRestart = _windowChromePreference != (_useSystemWindowChrome ? "system" : "deytt");
         appearance.Children.Add(ToggleEntry(Copy("Системные кнопки окна", "System window buttons"),
@@ -68,13 +69,13 @@ public partial class MainWindow : Window
                 ? Copy($"{presetPrefix}Обход VPN для списка · {customCount} правил", $"{presetPrefix}Bypass VPN for list · {customCount} rules")
                 : Copy($"{presetPrefix}Обход VPN для списка · базовые правила", $"{presetPrefix}Bypass VPN for list · base rules");
         }
-        connection.Children.Add(SettingsEntry("↗", Copy("Раздельное туннелирование", "Split tunneling"),
+        connection.Children.Add(SettingsEntry(NavigationIconKind.Routes, "↗", Copy("Раздельное туннелирование", "Split tunneling"),
             splitSubtitle, "›",
             ShowSplitTunnelingInfo));
-        connection.Children.Add(SettingsEntry("↻", Copy("Проверка маршрута", "Route check"),
+        connection.Children.Add(SettingsEntry(NavigationIconKind.Routes, "↻", Copy("Проверка маршрута", "Route check"),
             $"HTTP {_probeMethod} · {Copy("быстрая проверка, загрузка 1 с", "fast check, 1 s download")}", "›",
             () => _ = ShowProbeMethodPickerAsync()));
-        connection.Children.Add(SettingsEntry("↗", Copy("Служба VPN", "VPN service"),
+        connection.Children.Add(SettingsEntry(NavigationIconKind.Settings, "↗", Copy("Служба VPN", "VPN service"),
             _vpnServiceAvailable
                 ? Copy("Служба установлена · нажмите для проверки", "Service installed · click to repair")
                 : Copy("Требуются права администратора", "Administrator approval required"), "›",
@@ -91,7 +92,7 @@ public partial class MainWindow : Window
             : string.IsNullOrWhiteSpace(_account?.Username)
                 ? Copy("Аккаунт подключён", "Account connected")
                 : $"@{_account!.Username}";
-        subscription.Children.Add(SettingsEntry("✓", _sessionToken is null
+        subscription.Children.Add(SettingsEntry(NavigationIconKind.Profile, "✓", _sessionToken is null
                 ? Copy("Войти через Telegram", "Sign in through Telegram")
                 : Copy("Telegram подключён", "Telegram connected"), accountDetail, "›", () =>
             {
@@ -100,16 +101,16 @@ public partial class MainWindow : Window
                 else
                     ShowTab(MainTab.Profile);
             }, preserveCase: true));
-        subscription.Children.Add(SettingsEntry("↓", Copy("Импорт подписки", "Import subscription"),
+        subscription.Children.Add(SettingsEntry(NavigationIconKind.Routes, "↓", Copy("Импорт подписки", "Import subscription"),
             Copy("Вставить ссылку или подключить аккаунт", "Paste a link or connect an account"), "›",
             () => _ = ShowSetupWindowAsync()));
-        subscription.Children.Add(SettingsEntry("↗", Copy("Ссылки подписки", "Subscription links"),
+        subscription.Children.Add(SettingsEntry(NavigationIconKind.Routes, "↗", Copy("Ссылки подписки", "Subscription links"),
             WindowsImportLinkProtocol.IsRegistered()
                 ? Copy("Открывать ссылки deytt в приложении", "Open deytt links in this app")
                 : Copy("Назначить приложению ссылки deytt", "Use this app for deytt links"),
             WindowsImportLinkProtocol.IsRegistered() ? Copy("включено", "enabled") : Copy("включить", "enable"),
             ToggleImportLinkProtocol));
-        subscription.Children.Add(SettingsEntry("↗", Copy("Бот deytt", "deytt bot"),
+        subscription.Children.Add(SettingsEntry(NavigationIconKind.Help, "↗", Copy("Бот deytt", "deytt bot"),
             Copy("Другие действия в Telegram", "More actions in Telegram"), "›", () => OpenExternal("https://t.me/deyttbot")));
 
         page.Children.Add(SettingsAccordion(Copy("оформление", "appearance"), appearance,
@@ -120,11 +121,70 @@ public partial class MainWindow : Window
             _settingsPrivacyExpanded, () => _settingsPrivacyExpanded = !_settingsPrivacyExpanded));
         page.Children.Add(SettingsAccordion(Copy("подписка", "subscription"), subscription,
             _settingsSubscriptionExpanded, () => _settingsSubscriptionExpanded = !_settingsSubscriptionExpanded));
-        page.Children.Add(SettingsEntry("↻", Copy("Проверить обновления", "Check for updates"),
-            Copy("Текущая версия приложения", "Current app version"), "›", () => _ = ShowUpdateDialogAsync()));
+        page.Children.Add(DeyttTheme.IsMaterial
+            ? BuildSettingsVersionCard()
+            : SettingsEntry(NavigationIconKind.Settings, "↻", Copy("Проверить обновления", "Check for updates"),
+                Copy("Текущая версия приложения", "Current app version"), "›",
+                () => _ = ShowUpdateDialogAsync()));
         if (_preferencesIssue is not null)
             page.Children.Add(DeyttTheme.TextBlock(_preferencesIssue, 12, DeyttTheme.Coral));
         return page;
+    }
+
+    private Control BuildStyleSelector()
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 6 };
+        foreach (var style in new[] { "material", "classic" })
+        {
+            var active = DeyttTheme.IsMaterial == (style == "material");
+            var label = DeyttTheme.TextBlock(style == "material" ? "Material 3" : "Classic", 15,
+                active ? DeyttTheme.OnPrimary : DeyttTheme.Text, FontWeight.SemiBold);
+            label.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+            var button = DeyttTheme.Action(label, () => ChangeInterfaceStyle(style));
+            button.MinHeight = 48;
+            var segment = new Border
+            {
+                Background = DeyttTheme.Brush(active ? DeyttTheme.Blue : DeyttTheme.Surface2),
+                CornerRadius = new CornerRadius(active ? 24 : 14), Child = button,
+            };
+            Grid.SetColumn(segment, row.Children.Count);
+            row.Children.Add(segment);
+        }
+        return row;
+    }
+
+    private Control BuildSettingsVersionCard()
+    {
+        var installedVersion = WindowsUpdateClient.GetInstalledVersion() is { } version
+            ? version.Build >= 0 ? version.ToString(3) : version.ToString(2)
+            : "—";
+        var header = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 12,
+            MinHeight = 32,
+        };
+        header.Children.Add(DeyttTheme.RawTextBlock("deytt./connect", 15,
+            DeyttTheme.Text, FontWeight.SemiBold, DeyttTheme.Unbounded, wrap: false));
+        var versionLabel = DeyttTheme.RawTextBlock(installedVersion, 12,
+            DeyttTheme.Muted, FontWeight.Medium, DeyttTheme.JetBrainsMono, wrap: false);
+        versionLabel.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        Grid.SetColumn(versionLabel, 1);
+        header.Children.Add(versionLabel);
+
+        var content = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                header,
+                SettingsEntry(NavigationIconKind.Settings, "↻", Copy("Проверить обновления", "Check for updates"),
+                    Copy("Проверить доступность новой версии", "Check for a newer version"), "›",
+                    () => _ = ShowUpdateDialogAsync()),
+            },
+        };
+        return DeyttTheme.Card(content, DeyttTheme.Surface, DeyttTheme.Line,
+            18, new Thickness(14, 8));
     }
 
     private Control BuildThemeSelector()
@@ -208,25 +268,51 @@ public partial class MainWindow : Window
         };
     }
 
-    private Control SettingsEntry(string glyph, string title, string subtitle, string trailing,
+    private Control SettingsEntry(NavigationIconKind iconKind, string legacyGlyph, string title, string subtitle, string trailing,
         Action onClick, bool emphasis = false, bool preserveCase = false)
     {
-        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), MinHeight = 72 };
-        var icon = DeyttTheme.TextBlock(glyph, 20, emphasis ? DeyttTheme.Blue : DeyttTheme.Muted,
-            FontWeight.SemiBold, DeyttTheme.JetBrainsMono, wrap: false);
-        icon.Width = 32;
-        icon.TextAlignment = TextAlignment.Center;
+        var material = DeyttTheme.IsMaterial;
+        var content = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnSpacing = material ? 12 : 0,
+            MinHeight = 72,
+        };
+        Control icon = material
+            ? new Border
+            {
+                Width = 38,
+                Height = 38,
+                Background = DeyttTheme.Brush(DeyttTheme.Surface2),
+                CornerRadius = new CornerRadius(12),
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                Child = new NavigationIcon(iconKind, selected: emphasis),
+            }
+            : DeyttTheme.TextBlock(legacyGlyph, 20, emphasis ? DeyttTheme.Blue : DeyttTheme.Muted,
+                FontWeight.SemiBold, DeyttTheme.JetBrainsMono, wrap: false);
+        if (icon is TextBlock legacyIcon)
+        {
+            legacyIcon.Width = 32;
+            legacyIcon.TextAlignment = TextAlignment.Center;
+        }
         content.Children.Add(icon);
-        var labels = new StackPanel { Spacing = 3, Margin = new Thickness(16, 0, 8, 0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-        var titleText = preserveCase ? DeyttTheme.RawTextBlock(title, 17, DeyttTheme.Text, FontWeight.SemiBold)
-            : DeyttTheme.TextBlock(title, 17, DeyttTheme.Text, FontWeight.SemiBold);
-        var subtitleText = preserveCase ? DeyttTheme.RawTextBlock(subtitle, 13, DeyttTheme.Muted)
-            : DeyttTheme.TextBlock(subtitle, 13, DeyttTheme.Muted);
+        var labels = new StackPanel
+        {
+            Spacing = 3,
+            Margin = new Thickness(material ? 0 : 16, 0, 8, 0),
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        };
+        var titleSize = material && !preserveCase ? 16 : 17;
+        var subtitleSize = material ? 12 : 13;
+        var titleText = preserveCase ? DeyttTheme.RawTextBlock(title, titleSize, DeyttTheme.Text, FontWeight.SemiBold)
+            : DeyttTheme.TextBlock(title, titleSize, DeyttTheme.Text, FontWeight.SemiBold);
+        var subtitleText = preserveCase ? DeyttTheme.RawTextBlock(subtitle, subtitleSize, DeyttTheme.Muted)
+            : DeyttTheme.TextBlock(subtitle, subtitleSize, DeyttTheme.Muted);
         labels.Children.Add(titleText);
         labels.Children.Add(subtitleText);
         Grid.SetColumn(labels, 1);
         content.Children.Add(labels);
-        var arrow = DeyttTheme.TextBlock(trailing, 13, emphasis ? DeyttTheme.Sky : DeyttTheme.Muted,
+        var arrow = DeyttTheme.TextBlock(trailing, material ? 18 : 13, emphasis ? DeyttTheme.Sky : DeyttTheme.Muted,
             FontWeight.SemiBold, wrap: false);
         arrow.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
         Grid.SetColumn(arrow, 2);

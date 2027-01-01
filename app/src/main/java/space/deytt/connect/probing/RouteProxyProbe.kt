@@ -22,12 +22,14 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -50,6 +52,7 @@ object RouteProxyProbe {
     internal const val MAX_DOWNLOAD_BYTES = 32L * 1024 * 1024
     internal const val DOWNLOAD_CONNECT_TIMEOUT_MILLIS = 2_500
     internal const val SYSTEM_DOWNLOAD_CLEANUP_MILLIS = 1_000L
+    private const val SYSTEM_DOWNLOAD_STREAMS = 3
     internal val systemVpnProbeExecutor = ThreadPoolExecutor(
         0,
         4,
@@ -461,6 +464,208 @@ object RouteProxyProbe {
     }
 
     internal fun measureSystemDownloadEndpoint(
+        network: Network,
+        url: String,
+        tokenOrNull: String?,
+        connectTimeoutMillis: Int,
+        stillCurrent: () -> Boolean,
+        transferActive: () -> Boolean,
+        sampleMillis: Int,
+        totalDeadline: Long,
+        maximumBytes: Long,
+        onProgress: (Long) -> Unit,
+        activeConnection: AtomicReference<HttpsURLConnection?>,
+    ): Long {
+        val streamCount = if (tokenOrNull == null) SYSTEM_DOWNLOAD_STREAMS else 1
+        if (streamCount <= 1) {
+            return measureSingleSystemDownloadStream(
+                network, url, tokenOrNull, connectTimeoutMillis, stillCurrent, transferActive,
+                sampleMillis, totalDeadline, maximumBytes, onProgress, activeConnection,
+            )
+        }
+        val parsedUrl = URL(url)
+        val host = parsedUrl.host
+        val port = if (parsedUrl.port > 0) parsedUrl.port else PROBE_PORT
+        val path = parsedUrl.file.ifBlank { "/" }
+        check(stillCurrent()) { "Route changed during measurement" }
+        val address = network.getByName(host)
+        check(stillCurrent()) { "Route changed during measurement" }
+
+        val pool = Executors.newFixedThreadPool(streamCount) { task ->
+            Thread(task, "deytt-speed-stream").apply { isDaemon = true }
+        }
+        val sockets = java.util.Collections.synchronizedList(mutableListOf<Socket>())
+        val totalReceived = AtomicLong(0L)
+        val sampleStarted = AtomicLong(0L)
+        val trackerLock = Any()
+        var tracker: DownloadThroughputTracker? = null
+        var lastProgressAt = 0L
+        val firstFailure = AtomicReference<Throwable?>(null)
+        val perStreamMax = (maximumBytes / streamCount).coerceAtLeast(1L)
+
+        fun closeAllSockets() {
+            val snapshot = synchronized(sockets) { sockets.toList().also { sockets.clear() } }
+            snapshot.forEach { runCatching { it.close() } }
+            activeConnection.set(null)
+        }
+
+        val requestBytes = buildString {
+            append("GET ").append(path).append(" HTTP/1.1\r\n")
+            append("Host: ").append(host).append("\r\n")
+            append("User-Agent: deytt-connect/").append(BuildConfig.VERSION_NAME).append("\r\n")
+            append("Accept-Encoding: identity\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Connection: close\r\n\r\n")
+        }.toByteArray(Charsets.US_ASCII)
+
+        val futures = (0 until streamCount).map {
+            pool.submit {
+                var raw: Socket? = null
+                var tls: SSLSocket? = null
+                try {
+                    val connectDeadline = minOf(SystemClock.elapsedRealtime() + connectTimeoutMillis, totalDeadline)
+                    val tcp = network.socketFactory.createSocket().apply {
+                        tcpNoDelay = true
+                        runCatching { receiveBufferSize = DOWNLOAD_SOCKET_RCVBUF_BYTES }
+                    }
+                    raw = tcp
+                    sockets.add(tcp)
+                    tcp.connect(InetSocketAddress(address, port), remainingTimeout(connectDeadline))
+                    tcp.soTimeout = remainingTimeout(connectDeadline)
+                    val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                        .createSocket(tcp, host, port, true) as SSLSocket
+                    tls = ssl
+                    sockets.add(ssl)
+                    ssl.soTimeout = remainingTimeout(connectDeadline)
+                    ssl.startHandshake()
+                    if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ssl.session)) {
+                        throw SSLPeerUnverifiedException("TLS hostname verification failed")
+                    }
+                    check(stillCurrent()) { "Route changed during measurement" }
+                    ssl.outputStream.apply {
+                        write(requestBytes)
+                        flush()
+                    }
+                    val body = BufferedInputStream(ssl.inputStream, DOWNLOAD_BUFFER_BYTES)
+                    val response = readHttpResponse(ssl, body, connectDeadline)
+                    if (response.status != HTTP_OK) throw IOException("Download endpoint returned HTTP ${response.status}")
+                    validateDownloadContentType(response.headers["content-type"])
+                    val transferEncoding = response.headers["transfer-encoding"].orEmpty()
+                    val contentLength = response.headers["content-length"]?.toLongOrNull()?.takeIf { it >= 0L }
+                    val streamMax = minOf(contentLength ?: perStreamMax, perStreamMax)
+
+                    val started = SystemClock.elapsedRealtime()
+                    if (sampleStarted.compareAndSet(0L, started)) {
+                        synchronized(trackerLock) {
+                            if (tracker == null) {
+                                tracker = DownloadThroughputTracker(started)
+                                lastProgressAt = started
+                            }
+                        }
+                    }
+                    val effectiveStart = sampleStarted.get().takeIf { it > 0L } ?: started
+                    val sampleDeadline = effectiveStart + sampleMillis
+                    if (sampleDeadline >= totalDeadline) {
+                        throw IllegalStateException("Download setup exhausted the measurement budget")
+                    }
+
+                    val reportDelta: (Int) -> Unit = { delta ->
+                        val aggregate = totalReceived.addAndGet(delta.toLong())
+                        val progressAt = SystemClock.elapsedRealtime()
+                        val speedToReport = synchronized(trackerLock) {
+                            val t = tracker ?: return@synchronized null
+                            t.record(aggregate, progressAt)
+                            if (progressAt - lastProgressAt >= DOWNLOAD_PROGRESS_INTERVAL_MILLIS) {
+                                lastProgressAt = progressAt
+                                t.bytesPerSecond(aggregate, progressAt)
+                            } else null
+                        }
+                        if (speedToReport != null) onProgress(speedToReport)
+                    }
+
+                    if (transferEncoding.contains("chunked", ignoreCase = true)) {
+                        var lastChunkTotal = 0L
+                        countChunkedBody(ssl, body, minOf(sampleDeadline, totalDeadline), streamMax, { seen ->
+                            val delta = (seen - lastChunkTotal).toInt()
+                            if (delta > 0) {
+                                lastChunkTotal = seen
+                                reportDelta(delta)
+                            }
+                        })
+                    } else {
+                        var streamReceived = 0L
+                        val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                        while (streamReceived < streamMax) {
+                            check(isSystemDownloadTransferActive(transferActive) { Thread.currentThread().isInterrupted }) {
+                                "Measurement interrupted"
+                            }
+                            val now = SystemClock.elapsedRealtime()
+                            ssl.soTimeout = remainingSystemDownloadReadTimeoutMillis(now, sampleDeadline, totalDeadline) ?: break
+                            val count = try {
+                                body.read(buffer, 0, minOf(buffer.size.toLong(), streamMax - streamReceived).toInt())
+                            } catch (error: SocketTimeoutException) {
+                                if (totalReceived.get() > 0L && SystemClock.elapsedRealtime() >= sampleDeadline) break
+                                throw error
+                            }
+                            if (count < 0) {
+                                if (isPrematureDownloadEof(streamReceived, contentLength, streamMax)) {
+                                    throw IOException("Download endpoint ended before Content-Length")
+                                }
+                                break
+                            }
+                            if (count > 0) {
+                                streamReceived += count
+                                reportDelta(count)
+                            }
+                        }
+                    }
+                } catch (err: Throwable) {
+                    firstFailure.compareAndSet(null, err)
+                } finally {
+                    tls?.let { runCatching { it.close() }; sockets.remove(it) }
+                    raw?.let { runCatching { it.close() }; sockets.remove(it) }
+                }
+            }
+        }
+        try {
+            futures.forEach { future ->
+                try {
+                    future.get()
+                } catch (err: InterruptedException) {
+                    closeAllSockets()
+                    futures.forEach { it.cancel(true) }
+                    Thread.currentThread().interrupt()
+                    throw err
+                } catch (_: Throwable) {
+                    // Captured in firstFailure per worker.
+                }
+            }
+            val received = totalReceived.get()
+            if (received == 0L) {
+                when (val err = firstFailure.get()) {
+                    is IOException -> throw err
+                    is RuntimeException -> throw err
+                    null -> throw java.io.EOFException("Measurement did not complete")
+                    else -> throw IOException("Measurement failed", err)
+                }
+            }
+            val finishedAt = SystemClock.elapsedRealtime()
+            val bytesPerSecond = synchronized(trackerLock) {
+                val t = tracker ?: return@synchronized 0L
+                t.record(received, finishedAt)
+                t.bytesPerSecond(received, finishedAt)
+            }
+            if (bytesPerSecond <= 0L) throw SocketTimeoutException("Download stalled after warmup")
+            check(stillCurrent()) { "Route changed during measurement" }
+            check(!Thread.currentThread().isInterrupted) { "Measurement interrupted" }
+            return bytesPerSecond.also(onProgress)
+        } finally {
+            closeAllSockets()
+            pool.shutdownNow()
+        }
+    }
+
+    private fun measureSingleSystemDownloadStream(
         network: Network,
         url: String,
         tokenOrNull: String?,

@@ -78,6 +78,7 @@ public partial class MainWindow
 
         foreach (var country in _routes
                      .Where(value =>
+                         (OperatingSystem.IsWindows() || !string.Equals(value.Id, DeyttConnect.Protocol.LocalBypass.RouteId, StringComparison.Ordinal)) &&
                          !string.Equals(value.CountryCode, "AUTO", StringComparison.OrdinalIgnoreCase) &&
                          !string.Equals(value.CountryCode, "RU-DE", StringComparison.OrdinalIgnoreCase) &&
                          !string.Equals(value.Id, "auto", StringComparison.OrdinalIgnoreCase))

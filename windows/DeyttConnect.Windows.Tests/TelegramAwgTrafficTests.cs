@@ -30,6 +30,29 @@ public sealed class TelegramAwgTrafficTests
     }
 
     [Fact]
+    public async Task GetTrafficAsyncFetchesBothSectionsOnceAndParsesSpaceSeparatedUtcExpiry()
+    {
+        var calls = 0;
+        using var client = CreateClient((request, _) =>
+        {
+            calls++;
+            Assert.Equal("/api/tg/traffic", request.RequestUri!.AbsolutePath);
+            return Task.FromResult(JsonResponse(
+                """{"awg":null,"proxy":{"quota_bytes":50000000000,"used_bytes":3700000000,"expires_at":"2026-12-31 20:59:59","days_left":1}}"""));
+        });
+
+        var (awg, proxy) = await new TelegramApiClient(client).GetTrafficAsync(SessionToken);
+
+        Assert.Equal(1, calls);
+        Assert.Null(awg);
+        Assert.NotNull(proxy);
+        Assert.Equal(50_000_000_000, proxy.QuotaBytes);
+        Assert.Equal(3_700_000_000, proxy.UsedBytes);
+        Assert.Equal("2026-12-31T20:59:59.0000000+00:00", proxy.ExpiresAt);
+        Assert.Equal(1, proxy.DaysLeft);
+    }
+
+    [Fact]
     public async Task NullAwgIsAnAbsentOptionalQuota()
     {
         using var client = CreateClient((_, _) => Task.FromResult(JsonResponse("""{"awg":null}""")));

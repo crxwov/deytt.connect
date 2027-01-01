@@ -21,29 +21,6 @@ namespace DeyttConnect.Windows.Views;
 
 public partial class MainWindow : Window
 {
-    private async Task<(string State, TelegramAwgTraffic? Traffic)> LoadAwgTrafficForRefreshAsync(
-        string token,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var traffic = await _telegramApi.GetAwgTrafficAsync(token, cancellationToken);
-            return (traffic is null ? "absent" : "ready", traffic);
-        }
-        catch (TelegramApiException error) when (error.IsUnauthorized)
-        {
-            throw;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw new OperationCanceledException(cancellationToken);
-        }
-        catch (Exception error) when (error is TelegramApiException or HttpRequestException or OperationCanceledException or IOException)
-        {
-            return ("error", null);
-        }
-    }
-
     private async Task RefreshSignedInAccountAsync()
     {
         Services.UiDiagnostics.Log($"subscription refresh requested (inProgress={_profileRefreshInProgress})");
@@ -101,7 +78,9 @@ public partial class MainWindow : Window
             success = await task;
             if (!success)
             {
-                failureReason = _profileLoadIssue ?? Copy("Активная подписка не найдена", "No active subscription found");
+                failureReason = _profileLoadIssue ?? (_account?.Subscription?.IsExpired == true
+                    ? Copy("Подписка истекла", "Subscription expired")
+                    : Copy("Активная подписка не найдена", "No active subscription found"));
             }
         }
         catch (TelegramApiException error) when (error.IsUnauthorized)
@@ -164,42 +143,13 @@ public partial class MainWindow : Window
             ShowTab(MainTab.Profile);
 
             var subscription = account.Subscription;
-            if (subscription?.PaidActive == true && subscription.UnlimitedTime)
-            {
-                var contact = await ChooseOptionAsync(
-                    Copy("Бессрочная подписка", "Lifetime subscription"),
-                    Copy("Продлевать её не нужно. Если хотите изменить условия, напишите в поддержку.",
-                        "No renewal is needed. Contact support if you want to change your plan."),
-                    [
-                        (Copy("Открыть поддержку", "Open support"), Copy("В приложении", "In app"), "support"),
-                        (Copy("Открыть Telegram", "Open Telegram"), Copy("Бот DEYTT", "DEYTT bot"), "telegram"),
-                    ]);
-                if (contact == "support")
-                    await ShowSupportWindowAsync();
-                else if (contact == "telegram")
-                    OpenExternal("https://t.me/deyttbot");
-                return;
-            }
-
-            if (subscription?.PaidActive == true && subscription.DeviceLimit is null)
-            {
-                var contact = await ChooseOptionAsync(
-                    Copy("План без лимита устройств", "Unlimited device plan"),
-                    Copy("Поддержка поможет продлить его с сохранением индивидуальных условий.",
-                        "Support can renew it while preserving your custom terms."),
-                    [
-                        (Copy("Открыть поддержку", "Open support"), Copy("В приложении", "In app"), "support"),
-                        (Copy("Открыть Telegram", "Open Telegram"), Copy("Бот DEYTT", "DEYTT bot"), "telegram"),
-                    ]);
-                if (contact == "support")
-                    await ShowSupportWindowAsync();
-                else if (contact == "telegram")
-                    OpenExternal("https://t.me/deyttbot");
-                return;
-            }
-
             if (subscription?.PaidActive == true)
             {
+                if (subscription.DeviceLimit is null)
+                {
+                    await ChooseSubscriptionDurationAsync(token);
+                    return;
+                }
                 var change = await ChooseOptionAsync(
                     Copy("Управление подпиской", "Manage subscription"),
                     Copy("Выберите, что хотите изменить.", "Choose what you want to change."),
@@ -216,8 +166,8 @@ public partial class MainWindow : Window
                     if (maximum == 0)
                     {
                         ShowInfoDialog(Copy("Лимит устройств", "Device limit"),
-                            Copy("Для текущего плана уже достигнут доступный лимит. Изменить условия поможет поддержка.",
-                                "Your plan has reached the available device limit. Contact support to change it."));
+                            Copy("Для текущего плана уже достигнут доступный лимит.",
+                                "Your plan has reached the available device limit."));
                         return;
                     }
                     var extra = await ShowNumberDialogAsync(Copy("Сколько добавить?", "How many to add?"),
@@ -234,8 +184,8 @@ public partial class MainWindow : Window
             if (tariffs.Count == 0)
             {
                 ShowInfoDialog(Copy("Планы временно недоступны", "Plans are unavailable"),
-                    Copy("Попробуйте снова позже или напишите в поддержку.",
-                        "Try again later or contact support."));
+                    Copy("Попробуйте снова позже.",
+                        "Try again later."));
                 return;
             }
 
@@ -418,6 +368,89 @@ public partial class MainWindow : Window
             _profileActionStatus = BillingError(error);
             _profileActionRetry = () => RetryPaymentFlowAsync(token);
             ShowTab(MainTab.Profile);
+        }
+        finally
+        {
+            _paymentFlow.ExitBillingFlow();
+        }
+    }
+
+    private async Task FetchAndPushRenewQuoteAsync(RouteGlobeWebView map, string kind, int months, int? devices)
+    {
+        var token = _sessionToken;
+        if (token is null)
+        {
+            map.SetRenewQuote(new { loading = false, error = Copy("войдите в telegram", "sign in with telegram") });
+            return;
+        }
+        try
+        {
+            map.SetRenewQuote(new { loading = true });
+            var effectiveKind = kind == "custom" && devices is >= 1 and <= 10 ? "custom" : "add_time";
+            var quote = await _telegramApi.GetQuoteAsync(
+                token,
+                effectiveKind,
+                plan: null,
+                months: months,
+                devices: effectiveKind == "custom" ? devices : null,
+                extra: null);
+            if (_sessionToken != token) return;
+            map.SetRenewQuote(new
+            {
+                loading = false,
+                rubles = quote.Rubles,
+                stars = quote.Stars,
+                name = quote.Name,
+                months = quote.Months,
+                devices = quote.Devices,
+            });
+        }
+        catch (TelegramApiException error) when (error.IsUnauthorized)
+        {
+            ClearLocalSession();
+            map.SetRenewQuote(new { loading = false, error = Copy("сеанс истёк", "session expired") });
+        }
+        catch (Exception error) when (error is TelegramApiException or HttpRequestException or TaskCanceledException or IOException)
+        {
+            map.SetRenewQuote(new { loading = false, error = BillingError(error) });
+        }
+    }
+
+    private async Task StartDirectPlategaCheckoutAsync(RouteGlobeWebView map, string kind, int months, int? devices)
+    {
+        var token = _sessionToken;
+        if (token is null)
+        {
+            ShowSignInDialog();
+            return;
+        }
+        if (!_paymentFlow.TryEnterBillingFlow())
+            return;
+        try
+        {
+            map.SetRenewQuote(new { loading = true });
+            var effectiveKind = kind == "custom" && devices is >= 1 and <= 10 ? "custom" : "add_time";
+            var checkout = await _telegramApi.CreateCheckoutAsync(
+                token,
+                effectiveKind,
+                "platega",
+                plan: null,
+                months: months,
+                devices: effectiveKind == "custom" ? devices : null,
+                extra: null);
+            if (_sessionToken != token) return;
+            map.SetRenewQuote(new { loading = false });
+            await PresentCheckoutAsync(checkout);
+        }
+        catch (TelegramApiException error) when (error.IsUnauthorized)
+        {
+            ClearLocalSession();
+            ShowInfoDialog(Copy("Сеанс истёк", "Session expired"),
+                Copy("Войди через Telegram ещё раз.", "Sign in with Telegram again."));
+        }
+        catch (Exception error) when (error is TelegramApiException or HttpRequestException or TaskCanceledException or IOException)
+        {
+            map.SetRenewQuote(new { loading = false, error = BillingError(error) });
         }
         finally
         {

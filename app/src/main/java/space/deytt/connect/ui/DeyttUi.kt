@@ -49,31 +49,30 @@ object DeyttUi {
     internal val materialLight get() = style == InterfaceStyle.MATERIAL && !materialDark
     internal val materialTheme get() = if (materialDark) R.style.ConnectMaterialDark else R.style.ConnectMaterial
 
-    private fun color(classic: Int, material: Int, dark: Int, signal: Int) = when (style) {
+    private fun color(classic: Int, material: Int, dark: Int) = when (style) {
         InterfaceStyle.CLASSIC -> classic
         InterfaceStyle.MATERIAL -> if (materialDark) dark else material
-        InterfaceStyle.SIGNAL -> signal
     }
 
-    val BG get() = color(0xFF000000.toInt(), 0xFFF4EFFA.toInt(), 0xFF15131D.toInt(), 0xFF080A09.toInt())
-    val MAP_SURFACE get() = color(0xFF080808.toInt(), 0xFFEAE2F7.toInt(), 0xFF332E40.toInt(), 0xFF080808.toInt())
-    val SURFACE get() = color(0xFF101010.toInt(), 0xFFFFFFFF.toInt(), 0xFF27232F.toInt(), 0xFF101310.toInt())
-    val SHEET_SURFACE get() = color(0xFF171717.toInt(), 0xFFFBF8FF.toInt(), 0xFF211E2A.toInt(), 0xFF121613.toInt())
-    val SURFACE_2 get() = color(0xFF171717.toInt(), 0xFFEAE2F7.toInt(), 0xFF332E40.toInt(), 0xFF181C18.toInt())
-    val SELECTED get() = color(0xFF202020.toInt(), 0xFFDED0FC.toInt(), 0xFF44365F.toInt(), 0xFF283320.toInt())
-    val LINE get() = color(0xFF2A2A2A.toInt(), 0xFFD6CDE4.toInt(), 0xFF50485F.toInt(), 0xFF343C31.toInt())
+    val BG get() = color(0xFF000000.toInt(), 0xFFF4EFFA.toInt(), 0xFF15131D.toInt())
+    val MAP_SURFACE get() = color(0xFF080808.toInt(), 0xFFEAE2F7.toInt(), 0xFF332E40.toInt())
+    val SURFACE get() = color(0xFF101010.toInt(), 0xFFFFFFFF.toInt(), 0xFF27232F.toInt())
+    val SHEET_SURFACE get() = color(0xFF171717.toInt(), 0xFFFBF8FF.toInt(), 0xFF211E2A.toInt())
+    val SURFACE_2 get() = color(0xFF171717.toInt(), 0xFFEAE2F7.toInt(), 0xFF332E40.toInt())
+    val SELECTED get() = color(0xFF202020.toInt(), 0xFFDED0FC.toInt(), 0xFF44365F.toInt())
+    val LINE get() = color(0xFF2A2A2A.toInt(), 0xFFD6CDE4.toInt(), 0xFF50485F.toInt())
     val MAP_LINE get() = LINE
-    val ROW_FILL get() = color(0xAC191919.toInt(), 0xFFFFFFFF.toInt(), 0xFF27232F.toInt(), 0xFF121612.toInt())
-    val CARD_FILL get() = color(0xBB171717.toInt(), 0xFFFFFFFF.toInt(), 0xFF27232F.toInt(), 0xFF121612.toInt())
-    val CARD_SELECTED_FILL get() = color(0xD0202020.toInt(), 0xFFDED0FC.toInt(), 0xFF44365F.toInt(), 0xFF202B18.toInt())
-    val SELECTED_LINE get() = color(0xFF6D6D6D.toInt(), 0xFF655096.toInt(), 0xFFCFBCFF.toInt(), 0xFFC1FF59.toInt())
-    val TEXT get() = color(0xFFF5F5F5.toInt(), 0xFF282137.toInt(), 0xFFF3EDFC.toInt(), 0xFFF3F6ED.toInt())
-    val MUTED get() = color(0xFFA0A0A0.toInt(), 0xFF60576D.toInt(), 0xFFCCC3DB.toInt(), 0xFFB0BAA9.toInt())
-    val ACTIVE get() = color(0xFFE5E7E9.toInt(), 0xFF655096.toInt(), 0xFFCFBCFF.toInt(), 0xFFC1FF59.toInt())
-    val SKY get() = color(0xFF8DBDC5.toInt(), 0xFF655096.toInt(), 0xFFCFBCFF.toInt(), 0xFFC1FF59.toInt())
-    val MINT get() = color(0xFF91D4BC.toInt(), 0xFF196554.toInt(), 0xFF8EE2C2.toInt(), 0xFF91D4BC.toInt())
-    val CORAL get() = color(0xFFFF9AA5.toInt(), 0xFFA82D46.toInt(), 0xFFFFB2C0.toInt(), 0xFFFF9AA5.toInt())
-    val AMBER get() = color(0xFFDEBD83.toInt(), 0xFF805215.toInt(), 0xFFF7C985.toInt(), 0xFFDEBD83.toInt())
+    val ROW_FILL get() = color(0xAC191919.toInt(), 0xFFFFFFFF.toInt(), 0xFF27232F.toInt())
+    val CARD_FILL get() = color(0xBB171717.toInt(), 0xFFFFFFFF.toInt(), 0xFF27232F.toInt())
+    val CARD_SELECTED_FILL get() = color(0xD0202020.toInt(), 0xFFDED0FC.toInt(), 0xFF44365F.toInt())
+    val SELECTED_LINE get() = color(0xFF6D6D6D.toInt(), 0xFF655096.toInt(), 0xFFCFBCFF.toInt())
+    val TEXT get() = color(0xFFF5F5F5.toInt(), 0xFF282137.toInt(), 0xFFF3EDFC.toInt())
+    val MUTED get() = color(0xFFA0A0A0.toInt(), 0xFF60576D.toInt(), 0xFFCCC3DB.toInt())
+    val ACTIVE get() = color(0xFFE5E7E9.toInt(), 0xFF655096.toInt(), 0xFFCFBCFF.toInt())
+    val SKY get() = color(0xFF8DBDC5.toInt(), 0xFF655096.toInt(), 0xFFCFBCFF.toInt())
+    val MINT get() = color(0xFF91D4BC.toInt(), 0xFF196554.toInt(), 0xFF8EE2C2.toInt())
+    val CORAL get() = color(0xFFFF9AA5.toInt(), 0xFFA82D46.toInt(), 0xFFFFB2C0.toInt())
+    val AMBER get() = color(0xFFDEBD83.toInt(), 0xFF805215.toInt(), 0xFFF7C985.toInt())
 
     const val CONTROL_RADIUS = 16f
     const val PANEL_RADIUS = 20f
@@ -89,17 +88,18 @@ object DeyttUi {
     private val typefaceCache = mutableMapOf<String, Typeface>()
     private val pressInterpolator by lazy { PathInterpolator(.23f, 1f, .32f, 1f) }
     internal val appleEase by lazy { PathInterpolator(0.22f, 1f, 0.36f, 1f) }
-    internal val appleSpring by lazy { android.view.animation.OvershootInterpolator(1.25f) }
+    internal val appleSpring by lazy { android.view.animation.OvershootInterpolator(1.65f) }
 
     fun Activity.motionAllowed(): Boolean =
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()) && !prefersReducedMotion()
 
-    fun Activity.animateSpringPop(view: View, fromScale: Float = 0.95f) {
+    fun Activity.animateSpringPop(view: View, fromScale: Float = 0.88f) {
         view.animate().cancel()
+        view.translationY = 0f
+        view.alpha = 1f
         if (!motionAllowed()) {
             view.scaleX = 1f
             view.scaleY = 1f
-            view.alpha = 1f
             return
         }
         view.scaleX = fromScale
@@ -107,7 +107,7 @@ object DeyttUi {
         view.animate()
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(260L)
+            .setDuration(320L)
             .setInterpolator(appleSpring)
             .start()
     }
@@ -118,16 +118,19 @@ object DeyttUi {
             view.scaleX = 1f
             view.scaleY = 1f
             view.alpha = 1f
+            view.translationY = 0f
             return
         }
-        view.alpha = 0.35f
-        view.scaleX = 0.94f
-        view.scaleY = 0.94f
+        view.alpha = 0.25f
+        view.scaleX = 0.86f
+        view.scaleY = 0.86f
+        view.translationY = dp(8).toFloat()
         view.animate()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(240L)
+            .translationY(0f)
+            .setDuration(320L)
             .setInterpolator(appleSpring)
             .start()
     }
@@ -135,6 +138,10 @@ object DeyttUi {
     fun Activity.animateErrorShake(view: View) {
         view.animate().cancel()
         view.translationX = 0f
+        view.translationY = 0f
+        view.alpha = 1f
+        view.scaleX = 1f
+        view.scaleY = 1f
         if (!motionAllowed()) return
         val step = dp(6).toFloat()
         android.animation.ObjectAnimator.ofFloat(
@@ -154,12 +161,20 @@ object DeyttUi {
     }
 
     internal fun Activity.typeface(family: FontFamily, weight: Int): Typeface =
-        if (style == InterfaceStyle.MATERIAL) {
+        if (style == InterfaceStyle.MATERIAL && AppLanguage.current(this) == AppLanguage.RU) {
+            val textWeight = when {
+                weight >= 650 -> 620
+                weight >= 550 -> 520
+                else -> weight
+            }
+            bundledTypeface(FontFamily.INTER_TIGHT, textWeight)
+        } else if (style == InterfaceStyle.MATERIAL) {
             if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, weight, false)
             else Typeface.create("sans-serif", if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
-        } else if (style == InterfaceStyle.SIGNAL && family == FontFamily.UNBOUNDED) {
-            Typeface.create("sans-serif-condensed", Typeface.BOLD)
-        } else typefaceCache.getOrPut("${family.name}-$weight") {
+        } else bundledTypeface(family, weight)
+
+    private fun Activity.bundledTypeface(family: FontFamily, weight: Int): Typeface =
+        typefaceCache.getOrPut("${family.name}-$weight") {
             val fallbackStyle = if (weight >= 600) Typeface.BOLD else Typeface.NORMAL
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 runCatching {
@@ -227,25 +242,31 @@ object DeyttUi {
                 })
             }
             addView(text(uiCopy(title), 26f, TEXT).apply {
-                letterSpacing = -.035f
+                letterSpacing = if (DeyttUi.style == InterfaceStyle.MATERIAL && AppLanguage.current(context) == AppLanguage.RU) 0f else -.035f
                 typeface = typeface(FontFamily.UNBOUNDED, 700)
                 setPadding(0, dp(5), 0, dp(7))
             })
+        }
+
+    internal fun Activity.connectWordmark(size: Float): TextView =
+        displayText("./connect", size).apply {
+            tag = "deytt-wordmark"
+            gravity = Gravity.CENTER_VERTICAL
+            if (DeyttUi.style == InterfaceStyle.MATERIAL) {
+                typeface = bundledTypeface(FontFamily.UNBOUNDED, 700)
+            }
+            text = android.text.SpannableString("./connect").apply {
+                setSpan(android.text.style.ForegroundColorSpan(SKY), 0, 2, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            letterSpacing = -.035f
+            contentDescription = uiCopy("./connect")
         }
 
     fun Activity.brandHeader(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         foreground = ripple(24f)
-        addView(displayText("./connect", 18f).apply {
-            tag = "deytt-wordmark"
-            gravity = Gravity.CENTER_VERTICAL
-            text = android.text.SpannableString("./connect").apply {
-                setSpan(android.text.style.ForegroundColorSpan(SKY), 0, 2, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            letterSpacing = -.035f
-            contentDescription = uiCopy("./connect")
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addView(connectWordmark(18f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         addView(Space(this@brandHeader), LinearLayout.LayoutParams(0, 1, 1f))
         val profileControl = FrameLayout(this@brandHeader).apply {
             tag = "telegram-profile-control"
@@ -301,13 +322,16 @@ object DeyttUi {
             textSize = size
             setTextColor(color)
             typeface = typeface(FontFamily.INTER_TIGHT, if (style == Typeface.BOLD) 560 else 400)
+            if (DeyttUi.style == InterfaceStyle.MATERIAL && AppLanguage.current(context) == AppLanguage.RU) {
+                letterSpacing = .015f
+            }
             includeFontPadding = false
         }
 
     fun Activity.displayText(value: String, size: Float = 22f, color: Int = TEXT): TextView =
         text(value, size, color, Typeface.BOLD).apply {
             typeface = typeface(FontFamily.UNBOUNDED, 650)
-            letterSpacing = -.025f
+            if (DeyttUi.style != InterfaceStyle.MATERIAL || AppLanguage.current(context) != AppLanguage.RU) letterSpacing = -.025f
         }
 
     fun Activity.mono(value: String, size: Float, color: Int = MUTED, weight: Int = 560): TextView =
@@ -551,13 +575,13 @@ object DeyttUi {
 
     fun Activity.pressFeedback(view: View, pressedScale: Float = .965f) {
         var inside = false
-        val targetPressedScale = if (style == InterfaceStyle.MATERIAL) .945f else minOf(pressedScale, 0.97f)
+        val targetPressedScale = if (style == InterfaceStyle.MATERIAL) .925f else minOf(pressedScale, 0.945f)
         fun animateScale(target: View, scale: Float, alpha: Float, duration: Long, interpolator: android.view.animation.Interpolator) {
             target.animate().cancel()
             if (motionAllowed()) {
                 val material = style == InterfaceStyle.MATERIAL
-                target.animate().scaleX(scale).scaleY(if (material) 1f + (1f - scale) * .45f else scale).alpha(alpha)
-                    .setDuration(if (material && scale == 1f) 340L else duration).setInterpolator(interpolator).start()
+                target.animate().scaleX(scale).scaleY(if (material) 1f + (1f - scale) * .60f else scale).alpha(alpha)
+                    .setDuration(if (scale == 1f) 340L else duration).setInterpolator(interpolator).start()
             } else {
                 target.scaleX = 1f
                 target.scaleY = 1f
@@ -609,7 +633,6 @@ object DeyttUi {
         GradientDrawable().apply {
             setColor(fill)
             cornerRadius = when (style) {
-                InterfaceStyle.SIGNAL -> radius.coerceAtMost(5f)
                 InterfaceStyle.MATERIAL -> if (radius == CONTROL_RADIUS) 24f else radius
                 InterfaceStyle.CLASSIC -> radius
             } * resources.displayMetrics.density

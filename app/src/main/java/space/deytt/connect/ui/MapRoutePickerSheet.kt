@@ -54,11 +54,16 @@ internal class MapRoutePickerSheet(
         }
         val countryCode = node.uppercase().takeIf(RouteCatalog::isCountryCode) ?: return
         val config = SubscriptionStore(host).readCurrent() ?: return
-        val routes = RouteCatalog.from(config, AwgProfileStore(host).profiles(), OpenFluxProfileStore(host).profiles(host))
+        val routes = RouteCatalog.from(
+            config,
+            AwgProfileStore(host).profiles(),
+            OpenFluxProfileStore(host).profiles(host),
+            hasL3apProfile = space.deytt.connect.storage.L3apProfileStore.load(host) != null,
+        )
         val automatic = routes.firstOrNull { it.protocol == RouteProtocol.AUTO }
         val countryRoutes = routes.filter {
             it.countryCode == countryCode && (
-                it.engine == TunnelEngine.AMNEZIAWG || it.engine == TunnelEngine.OPENFLUX ||
+                it.engine == TunnelEngine.AMNEZIAWG || it.engine == TunnelEngine.OPENFLUX || it.engine == TunnelEngine.L3AP ||
                     it.engine == TunnelEngine.LIBBOX &&
                     it.protocol in setOf(RouteProtocol.VLESS, RouteProtocol.TROJAN, RouteProtocol.HYSTERIA2, RouteProtocol.TUIC, RouteProtocol.ANYTLS, RouteProtocol.LTE)
                 )

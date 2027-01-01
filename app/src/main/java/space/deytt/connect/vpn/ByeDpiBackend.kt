@@ -88,7 +88,17 @@ class ByeDpiBackend private constructor(
                     val deadline = android.os.SystemClock.elapsedRealtime() + 3000
                     while (true) {
                         current()
-                        check(alive(process)) { "ByeDPI завершился при запуске" }
+                        check(alive(process)) {
+                            val stderr = runCatching {
+                                val buf = ByteArray(512)
+                                val n = process.errorStream.read(buf)
+                                if (n > 0) String(buf, 0, n, Charsets.UTF_8).trim() else ""
+                            }.getOrDefault("")
+                            if (stderr.isNotEmpty()) {
+                                android.util.Log.w("deytt-byedpi", "ByeDPI exited early: $stderr")
+                                "ByeDPI завершился при запуске: $stderr"
+                            } else "ByeDPI завершился при запуске"
+                        }
                         val ready = runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 100) } }.isSuccess
                         if (ready) return backend
                         check(android.os.SystemClock.elapsedRealtime() < deadline) { "ByeDPI не открыл локальный socks" }

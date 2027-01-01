@@ -315,7 +315,9 @@ object SplitTunnelProfile {
         geoRuleSets: LocalGeoRuleSets? = null,
         ownPackage: String? = BuildConfig.APPLICATION_ID,
     ): String {
-        return forLocalProxy(config, port, username, password, AWG_OUTBOUND, customDomains, customPackages, mode, geoRuleSets, ownPackage)
+        val root = JSONObject(forLocalProxy(config, port, username, password, AWG_OUTBOUND, customDomains, customPackages, mode, geoRuleSets, ownPackage))
+        rewriteUdpDnsToDoh(root, AWG_OUTBOUND)
+        return root.toString()
     }
 
     fun forL3ap(
@@ -330,6 +332,11 @@ object SplitTunnelProfile {
         ownPackage: String? = BuildConfig.APPLICATION_ID,
     ): String {
         val root = JSONObject(forLocalProxy(config, port, username, password, L3AP_OUTBOUND, customDomains, customPackages, mode, geoRuleSets, ownPackage))
+        rewriteUdpDnsToDoh(root, L3AP_OUTBOUND)
+        return root.toString()
+    }
+
+    private fun rewriteUdpDnsToDoh(root: JSONObject, outbound: String) {
         val dns = root.optJSONObject("dns") ?: JSONObject().also { root.put("dns", it) }
         val servers = dns.optJSONArray("servers") ?: JSONArray().also { dns.put("servers", it) }
         for (i in 0 until servers.length()) {
@@ -340,16 +347,15 @@ object SplitTunnelProfile {
                 val addr = server.optString("server").ifBlank { "1.1.1.1" }
                 servers.put(i, JSONObject().put("type", "https").put("tag", tag)
                     .put("server", addr).put("server_port", 443).put("path", "/dns-query")
-                    .put("detour", L3AP_OUTBOUND))
+                    .put("detour", outbound))
             }
         }
         if ((0 until servers.length()).none { servers.optJSONObject(it)?.optString("tag") != "local-dns" }) {
             servers.put(JSONObject().put("type", "https").put("tag", "remote-dns")
                 .put("server", "1.1.1.1").put("server_port", 443).put("path", "/dns-query")
-                .put("detour", L3AP_OUTBOUND))
+                .put("detour", outbound))
             dns.put("final", "remote-dns")
         }
-        return root.toString()
     }
 
     fun forOpenFlux(

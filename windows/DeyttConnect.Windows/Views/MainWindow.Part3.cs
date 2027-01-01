@@ -39,7 +39,7 @@ public partial class MainWindow : Window
         if (!_compactLayout)
         {
             var title = DeyttTheme.TextBlock(label.ToLowerInvariant(), 13.5,
-                selected ? Colors.White : Color.Parse("#94A3B8"),
+                selected ? DeyttTheme.OnSelected : DeyttTheme.Muted,
                 selected ? FontWeight.SemiBold : FontWeight.Medium, wrap: false);
             title.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
             Grid.SetColumn(title, 1);
@@ -52,10 +52,10 @@ public partial class MainWindow : Window
         var navigationSurface = new Border
         {
             Background = selected
-                ? new SolidColorBrush(Color.FromArgb(38, 255, 255, 255))
+                ? DeyttTheme.Brush(DeyttTheme.Selected)
                 : Brushes.Transparent,
             BorderBrush = selected
-                ? new SolidColorBrush(Color.FromArgb(64, 255, 255, 255))
+                ? DeyttTheme.Brush(DeyttTheme.SelectedLine)
                 : Brushes.Transparent,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(14),
@@ -154,34 +154,32 @@ public partial class MainWindow : Window
     private bool IsVpnDisplayConnected() =>
         WindowsTunnelHealth.IsFreshlyConnected(_vpnSnapshot, DateTimeOffset.UtcNow);
 
-    internal static bool CanRunRouteDiagnostics(bool isWindows, WindowsTunnelSnapshot snapshot,
+    internal static bool CanRunRouteDiagnostics(bool supportsConnectedProbing, WindowsTunnelSnapshot snapshot,
         bool vpnActionInProgress, DateTimeOffset now) =>
         !vpnActionInProgress &&
         (snapshot.State is "disconnected" or "idle" ||
-         isWindows && WindowsTunnelHealth.IsFreshlyConnected(snapshot, now));
+         supportsConnectedProbing && WindowsTunnelHealth.IsFreshlyConnected(snapshot, now));
 
     private bool CanRunRouteDiagnostics() =>
-        CanRunRouteDiagnostics(OperatingSystem.IsWindows(), _vpnSnapshot, _vpnActionInProgress,
-            DateTimeOffset.UtcNow);
+        CanRunRouteDiagnostics(OperatingSystem.IsWindows() || OperatingSystem.IsLinux(),
+            _vpnSnapshot, _vpnActionInProgress, DateTimeOffset.UtcNow);
 
     private static bool IsRouteProbeTransitioning(string state) =>
         state is "starting" or "checking" or "stopping" or "health_checking" or "degraded" or "unknown";
 
     private bool NeedsRouteProbeDisconnect() =>
-        !OperatingSystem.IsWindows() && _vpnSnapshot.State == "connected";
+        !OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && _vpnSnapshot.State == "connected";
 
     private void StartRouteDiagnostics()
     {
         if (_qaFixture || _activeTab != MainTab.Routes)
             return;
-        if (OperatingSystem.IsWindows() && IsVpnDisplayConnected())
+        if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && IsVpnDisplayConnected())
             RefreshHomeConnectionMeasurement();
         if (_homeProbeCancellation is not null)
             return;
         if (_pendingRouteProbeQueue.Count > 0)
             StartNextCountryProbe();
-        else
-            StartRouteOverviewProbe();
     }
 
     private static bool IsVpnTunnelActive(string state) =>
@@ -207,7 +205,7 @@ public partial class MainWindow : Window
         }
 
         var switchedLayout = _responsiveLayoutInitialized;
-        var homeLayoutChanged = _responsiveLayoutInitialized && _shortCompactLayout != shortCompact;
+        var compactHeightChanged = _responsiveLayoutInitialized && _shortCompactLayout != shortCompact;
         _responsiveLayoutInitialized = true;
         _compactLayout = compact;
         _mediumLayout = medium;
@@ -248,7 +246,7 @@ public partial class MainWindow : Window
         UpdateHomeColumns();
         if (switchedLayout && _activeTab is (MainTab.Routes or MainTab.Profile or MainTab.Settings))
             RenderActiveTabPreservingScroll();
-        else if (homeLayoutChanged && _activeTab == MainTab.Home)
+        else if (compactHeightChanged && _activeTab == MainTab.Home)
             RenderActiveTabPreservingScroll();
     }
 
@@ -321,6 +319,17 @@ public partial class MainWindow : Window
             PageHost.Width = availableWidth;
     }
 
+    private void ChangeInterfaceStyle(string style)
+    {
+        DeyttTheme.IsMaterial = style == "material";
+        if (DeyttTheme.IsMaterial && _themePreference == "legacy")
+            _themePreference = "dark";
+        ApplyVisualPreferences();
+        SavePreferences();
+        if (_activeSetupView is null)
+            RenderActiveTabPreservingScroll();
+    }
+
     private void ApplyVisualPreferences()
     {
         var dark = _themePreference switch
@@ -336,15 +345,21 @@ public partial class MainWindow : Window
             : Avalonia.Styling.ThemeVariant.Light;
         if (Application.Current is { } application)
         {
+            application.Resources["AppBrandBrush"] = DeyttTheme.Brush(DeyttTheme.DialogAccent);
             application.Resources["AppTextBrush"] = DeyttTheme.Brush(DeyttTheme.Text);
             application.Resources["AppFocusBrush"] = DeyttTheme.Brush(DeyttTheme.Blue);
         }
         Background = DeyttTheme.Brush(DeyttTheme.Background);
         ShellGrid.Background = DeyttTheme.Brush(DeyttTheme.Background);
+        WorkspaceHeader.IsVisible = UseNativeDesktopShell;
         WorkspaceHeader.Background = DeyttTheme.Brush(DeyttTheme.Header);
         WorkspaceHeader.BorderBrush = Brushes.Transparent;
         WorkspaceHeader.BorderThickness = new Thickness(0);
-        WorkspaceBrand.Foreground = Brushes.White;
+        WorkspaceBrand.Foreground = DeyttTheme.Brush(DeyttTheme.Text);
+        NavDockBorder.Background = DeyttTheme.Brush(DeyttTheme.Surface);
+        NavDockBorder.BorderBrush = DeyttTheme.Brush(DeyttTheme.Line);
+        if (_routeGlobe is { } globe)
+            globe.MaterialTheme = DeyttTheme.IsMaterial;
 
         ThemeToggleButton.Content = new NavigationIcon(
             dark ? NavigationIconKind.ThemeLight : NavigationIconKind.ThemeDark, selected: false);
@@ -353,8 +368,12 @@ public partial class MainWindow : Window
         ThemeToggleButton.IsVisible = false;
         foreach (var control in new[] { MinimizeWindowButton, MaximizeWindowButton, CloseWindowButton })
         {
-            control.Background = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
-            control.BorderBrush = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255));
+            control.Background = DeyttTheme.Brush(DeyttTheme.IsMaterial
+                ? DeyttTheme.Surface2
+                : Color.FromArgb(18, 255, 255, 255));
+            control.BorderBrush = DeyttTheme.Brush(DeyttTheme.IsMaterial
+                ? DeyttTheme.Line
+                : Color.FromArgb(36, 255, 255, 255));
             control.BorderThickness = new Thickness(1);
             control.CornerRadius = new CornerRadius(12);
             control.Foreground = DeyttTheme.Brush(DeyttTheme.Text);

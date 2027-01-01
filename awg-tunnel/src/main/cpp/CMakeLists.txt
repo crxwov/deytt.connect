@@ -88,7 +88,7 @@ else()
             GOOS=android "GOARCH=${DEYTT_GO_ARCH}" GOARM=7 CGO_ENABLED=1
             "CC=${CMAKE_C_COMPILER}"
             "CGO_CFLAGS=--target=${CMAKE_C_COMPILER_TARGET} --sysroot=${CMAKE_SYSROOT}"
-            "CGO_LDFLAGS=--target=${CMAKE_C_COMPILER_TARGET} --sysroot=${CMAKE_SYSROOT} -Wl,-z,max-page-size=16384 -Wl,-soname,libdeytt-awg.so"
+            "CGO_LDFLAGS=--target=${CMAKE_C_COMPILER_TARGET} --sysroot=${CMAKE_SYSROOT} -Wl,-z,max-page-size=16384 -Wl,-soname,libdeytt-awg.so -llog"
             "${DEYTT_GO_EXECUTABLE}" build -mod=readonly -trimpath -buildvcs=false -buildmode=c-shared
             -ldflags=-buildid= -o "${DEYTT_GO_OUTPUT}" .
         WORKING_DIRECTORY "${DEYTT_GO_SOURCE}"

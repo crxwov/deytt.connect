@@ -81,6 +81,13 @@ public partial class MainWindow
         }
         else if (kind == WindowsUpdatePackageKind.PortableZip)
             await WindowsUpdateClient.OpenVerifiedPackageInExplorerAsync(package, cancellationToken);
+        else if (OperatingSystem.IsLinux())
+        {
+            var launched = await WindowsUpdateClient.LaunchVerifiedLinuxPackageInstallerAsync(
+                package, kind, cancellationToken);
+            if (!launched)
+                await WindowsUpdateClient.OpenVerifiedPackageInExplorerAsync(package, cancellationToken);
+        }
         return package;
     }
 }

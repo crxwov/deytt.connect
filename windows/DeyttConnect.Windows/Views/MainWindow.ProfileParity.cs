@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -240,6 +241,14 @@ public partial class MainWindow
         SetTelegramAvatar(null);
     }
 
+    private void HandleProfileAccountEntryRequested()
+    {
+        if (_sessionToken is null)
+            ShowSignInDialog();
+        else
+            ShowTelegramAccountMenu();
+    }
+
     private void ShowTelegramAccountMenu()
     {
         var token = _sessionToken;
@@ -249,45 +258,54 @@ public partial class MainWindow
             return;
         }
 
-        var name = AccountDisplayName(_account, signedIn: true);
-        var username = _account is null || string.IsNullOrWhiteSpace(_account.Username)
-            ? string.Empty
-            : $"@{_account.Username}";
-        var content = new StackPanel { Spacing = 12 };
+        var content = new StackPanel { Spacing = 8 };
         content.Children.Add(DeyttTheme.TextBlock("./c · TELEGRAM", 9, DeyttTheme.Muted,
             FontWeight.SemiBold, DeyttTheme.JetBrainsMono));
-        content.Children.Add(DeyttTheme.TextBlock(Copy("Аккаунт подключён", "Account connected"),
-            21, DeyttTheme.Text, FontWeight.Bold));
-        content.Children.Add(DeyttTheme.TextBlock(
-            string.Join("\n", new[] { name, username }.Where(value => !string.IsNullOrWhiteSpace(value))),
-            14, DeyttTheme.Muted));
-        content.Children.Add(DeyttTheme.TextBlock(
+        var heading = DeyttTheme.TextBlock(Copy("Аккаунт подключён", "Account connected"),
+            20, DeyttTheme.Text, FontWeight.Bold);
+        heading.Margin = new Thickness(0, 2, 0, 0);
+        content.Children.Add(heading);
+        var description = DeyttTheme.TextBlock(
             Copy("Профиль и сессия связаны с Telegram. Переподключение загрузит свежие профили; отключение завершит эту сессию.",
                 "Your profile and session are linked to Telegram. Reconnect to refresh profiles, or disconnect to end this account session."),
-            13, DeyttTheme.Muted));
+            13, DeyttTheme.Muted);
+        description.Margin = new Thickness(0, 0, 0, 6);
+        content.Children.Add(description);
 
         ShellContentDialog? dialog = null;
-        var reconnect = DeyttTheme.PrimaryButton(Copy("Переподключить", "Reconnect"), () =>
+        var reconnect = CreateTelegramAccountAction(Copy("Переподключить", "Reconnect"),
+            "TelegramAccountReconnectButton", DeyttTheme.Text, () =>
         {
             dialog?.Close();
             if (_sessionToken == token)
                 _ = ShowSetupWindowAsync(forceFreshPairing: true);
         });
         content.Children.Add(reconnect);
-        var disconnect = DeyttTheme.Action(
-            DeyttTheme.TextBlock(Copy("Отключить аккаунт", "Disconnect account"), 14,
-                DeyttTheme.Coral, FontWeight.SemiBold),
-            () =>
+        var disconnect = CreateTelegramAccountAction(Copy("Отключить аккаунт", "Disconnect account"),
+            "TelegramAccountDisconnectButton", DeyttTheme.Coral, () =>
             {
                 dialog?.Close();
                 _ = ConfirmTelegramDisconnectAsync(token);
             });
         content.Children.Add(disconnect);
-        content.Children.Add(DeyttTheme.Action(
-            DeyttTheme.TextBlock(Copy("Закрыть", "Close"), 13, DeyttTheme.Muted),
-            () => dialog?.Close()));
         _ = ShowContentInShellAsync(Copy("Telegram", "Telegram"), content, 500,
             shellDialog => dialog = shellDialog);
+    }
+
+    private static Button CreateTelegramAccountAction(string label, string automationId, Color color,
+        Action onClick)
+    {
+        var button = new Button
+        {
+            Content = DeyttTheme.TextBlock(label, 14, color, FontWeight.SemiBold),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MinHeight = 48,
+        };
+        DeyttTheme.StyleDialogButton(button);
+        button.MinHeight = 48;
+        AutomationProperties.SetAutomationId(button, automationId);
+        button.Click += (_, _) => onClick();
+        return button;
     }
 
     private async Task ConfirmTelegramDisconnectAsync(string token)

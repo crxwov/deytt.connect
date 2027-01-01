@@ -36,7 +36,7 @@ public sealed partial class SetupWindow : UserControl
         _body.Children.Add(BuildPrimary(Copy("Повторить", "Retry"), () =>
         {
             if (_sessionToken is { } token)
-                _ = RefreshSubscriptionAsync(token, completeAfterVerification: _completeAfterPairing);
+                _ = RefreshSubscriptionAsync(token);
         }));
         _body.Children.Add(BuildTextButton(Copy("Войти в другой аккаунт", "Sign in to another account"), () =>
         {
@@ -54,14 +54,19 @@ public sealed partial class SetupWindow : UserControl
             : Copy(accountName is { Length: > 0 } ? $"Аккаунт {accountName} подключён." : "Аккаунт подключён.",
                 accountName is { Length: > 0 } ? $"Account {accountName} is connected." : "Account is connected."),
             15, DeyttTheme.Text, FontWeight.SemiBold));
-        _body.Children.Add(DeyttTheme.TextBlock(Copy(
-            "Активная подписка не найдена. Обнови аккаунт или импортируй ссылку подписки, если она у тебя есть.",
-            "No active subscription was found. Refresh your account or import a subscription link."),
+        var expired = _account?.Subscription?.IsExpired == true;
+        _body.Children.Add(DeyttTheme.TextBlock(expired
+            ? Copy(
+                "Срок действия подписки закончился. Продли её в Telegram-боте и нажми «Обновить подписку» или импортируй ссылку.",
+                "Your subscription has expired. Renew it in the Telegram bot and click Refresh subscription, or import a link.")
+            : Copy(
+                "Активная подписка не найдена. Обнови аккаунт или импортируй ссылку подписки, если она у тебя есть.",
+                "No active subscription was found. Refresh your account or import a subscription link."),
             13, DeyttTheme.Muted));
         _body.Children.Add(BuildPrimary(Copy("Обновить подписку", "Refresh subscription"), () =>
         {
             if (_sessionToken is { } token)
-                _ = RefreshSubscriptionAsync(token, completeAfterVerification: _completeAfterPairing);
+                _ = RefreshSubscriptionAsync(token);
         }));
         if (_options.ImportUrlAsync is not null)
             _body.Children.Add(BuildTextButton(Copy("Импортировать ссылку", "Import a link"), () => Render(ViewState.ImportUrl)));
@@ -91,7 +96,7 @@ public sealed partial class SetupWindow : UserControl
             _body.Children.Add(BuildPrimary(Copy("Повторить проверку", "Retry the check"), () =>
             {
                 if (_sessionToken is { } token)
-                    _ = RefreshSubscriptionAsync(token, completeAfterVerification: _completeAfterPairing);
+                    _ = RefreshSubscriptionAsync(token);
             }));
             _body.Children.Add(BuildTextButton(
                 _transferRequestSent
@@ -225,86 +230,37 @@ public sealed partial class SetupWindow : UserControl
             () => Render(ViewState.Username)));
     }
 
-    private void BuildSuccessView()
-    {
-        if (_payload is null || _subscription is null || _selectedRoute is null)
-            return;
-
-        var accountName = _payload.Account?.FirstName is { Length: > 0 } name
-            ? name
-            : _payload.Account?.Username;
-        var readiness = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        readiness.Children.Add(DeyttTheme.TextBlock(Copy(
-            accountName is { Length: > 0 } ? $"Готово, {accountName}." : "Подписка готова.",
-            accountName is { Length: > 0 } ? $"You're all set, {accountName}." : "Your subscription is ready."),
-            15, DeyttTheme.Text, FontWeight.SemiBold));
-        readiness.Children.Add(DeyttTheme.TextBlock(Copy(
-            "Выбери первый маршрут. Его и профиль подписки приложение получит при продолжении.",
-            "Choose your first route. The app will import it and your subscription profile when you continue."),
-            12, DeyttTheme.Muted));
-        _body.Children.Add(DeyttTheme.DialogPanel(readiness, 16, new Thickness(16, 14)));
-
-        var routeList = new StackPanel { Spacing = 8 };
-        foreach (var route in _subscription.Routes)
-            routeList.Children.Add(BuildRouteChoice(route));
-        _body.Children.Add(new ScrollViewer
-        {
-            MaxHeight = 265,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-            Content = routeList,
-        });
-        _body.Children.Add(BuildPrimary(Copy("Импортировать подписку", "Import subscription"), () => _ = CompleteImportAsync()));
-        _body.Children.Add(DeyttTheme.TextBlock(Copy(
-            "Выбранный маршрут можно изменить позже в разделе маршрутов.",
-            "You can change the selected route later in Routes."),
-            11, DeyttTheme.Muted));
-    }
-
-    private Button BuildRouteChoice(WindowsRoute route)
-    {
-        var isSelected = _selectedRoute?.Id == route.Id;
-        var details = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        details.Children.Add(DeyttTheme.TextBlock(GetRouteTitle(route), 14,
-            DeyttTheme.Text, FontWeight.SemiBold));
-        details.Children.Add(DeyttTheme.TextBlock(
-            route.Protocol == "AUTO" ? GetRouteProtocol(route) : $"{GetRouteProtocol(route)}  ·  {route.CountryCode}",
-            11, DeyttTheme.Muted));
-
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12 };
-        row.Children.Add(RouteFlagVisual.Create(route.CountryCode, 34, 24));
-        Grid.SetColumn(details, 1);
-        row.Children.Add(details);
-        return DeyttTheme.DialogChoice(row, isSelected, () =>
-        {
-            _selectedRoute = route;
-            Render(ViewState.Success, Copy($"Выбран маршрут «{GetRouteTitle(route)} · {GetRouteProtocol(route)}».",
-                $"Selected route: {GetRouteTitle(route)} · {GetRouteProtocol(route)}."), DeyttTheme.Mint);
-        });
-    }
-
     private Border BuildPrimary(string label, Action action)
     {
-        var text = DeyttTheme.TextBlock(label, 15, Colors.White, FontWeight.SemiBold, wrap: false);
+        var text = DeyttTheme.TextBlock(label, 15,
+            DeyttTheme.IsMaterial ? DeyttTheme.OnPrimary : Colors.White, FontWeight.SemiBold, wrap: false);
         text.HorizontalAlignment = HorizontalAlignment.Stretch;
         text.TextAlignment = TextAlignment.Center;
         var surface = DeyttTheme.DialogPrimaryButton(text, action);
         var button = (Button)surface.Child!;
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        button.MinHeight = 52;
+        button.MinHeight = DeyttTheme.IsMaterial ? 48 : 52;
         _primaryButton = button;
         _primaryLabel = text;
-        surface.MinHeight = 52;
+        surface.MinHeight = button.MinHeight;
         return surface;
     }
 
     private Button BuildTextButton(string label, Action action)
     {
         var button = DeyttTheme.Action(
-            DeyttTheme.TextBlock(label, 13, DeyttTheme.DialogAccent, FontWeight.SemiBold), action);
+            DeyttTheme.TextBlock(label, 13, AccentColor, FontWeight.SemiBold), action);
         DeyttTheme.StyleDialogButton(button);
-        button.Foreground = DeyttTheme.Brush(DeyttTheme.DialogAccent);
+        if (DeyttTheme.IsMaterial)
+        {
+            button.Background = DeyttTheme.Brush(Colors.Transparent);
+            button.BorderBrush = DeyttTheme.Brush(Colors.Transparent);
+            button.BorderThickness = new Thickness(0);
+            button.CornerRadius = new CornerRadius(20);
+            button.Padding = new Thickness(12, 8);
+        }
+        button.Foreground = DeyttTheme.Brush(AccentColor);
         button.HorizontalAlignment = HorizontalAlignment.Left;
         button.MinHeight = 36;
         return button;
@@ -320,13 +276,24 @@ public sealed partial class SetupWindow : UserControl
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         DeyttTheme.StyleDialogInput(input);
+        if (DeyttTheme.IsMaterial)
+        {
+            input.Background = DeyttTheme.Brush(DeyttTheme.Surface2);
+            input.Foreground = DeyttTheme.Brush(DeyttTheme.Text);
+            input.BorderBrush = DeyttTheme.Brush(DeyttTheme.Line);
+            input.SelectionBrush = DeyttTheme.Brush(DeyttTheme.SelectedLine);
+            input.CaretBrush = DeyttTheme.Brush(DeyttTheme.Blue);
+            input.GotFocus += (_, _) => input.BorderBrush = DeyttTheme.Brush(DeyttTheme.Blue);
+            input.LostFocus += (_, _) => input.BorderBrush = DeyttTheme.Brush(DeyttTheme.Line);
+        }
         input.MinHeight = minHeight;
         return input;
     }
 
     private Control BuildHeader()
     {
-        var heading = new StackPanel { Spacing = 9 };
+        var heading = new StackPanel { Spacing = DeyttTheme.IsMaterial ? 12 : 9 };
+        _heading = heading;
         var brandLine = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -341,11 +308,64 @@ public sealed partial class SetupWindow : UserControl
                 Height = 34,
                 Stretch = Stretch.Uniform,
             });
-        brandLine.Children.Add(DeyttTheme.TextBlock("deytt./connect", 13, DeyttTheme.DialogAccent,
-            FontWeight.SemiBold, wrap: false));
-        heading.Children.Add(brandLine);
-        heading.Children.Add(_headline);
-        heading.Children.Add(_intro);
+        _brand = DeyttTheme.TextBlock("deytt./connect", 13, AccentColor,
+            FontWeight.SemiBold, wrap: false);
+        brandLine.Children.Add(_brand);
+
+        var topLine = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(brandLine, 0);
+        topLine.Children.Add(brandLine);
+        if (_options.InterfaceStyleChanged is not null)
+        {
+            var styleChoices = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            _materialStyleButton = BuildInterfaceStyleButton(true, Copy("material", "material"));
+            _classicStyleButton = BuildInterfaceStyleButton(false, Copy("классика", "classic"));
+            styleChoices.Children.Add(_materialStyleButton);
+            styleChoices.Children.Add(_classicStyleButton);
+            Grid.SetColumn(styleChoices, 1);
+            topLine.Children.Add(styleChoices);
+        }
+        heading.Children.Add(topLine);
+        var title = new StackPanel
+        {
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { _headline, _intro },
+        };
+        var stateIconTile = new Border
+        {
+            Width = 48,
+            Height = 48,
+            Background = DeyttTheme.Brush(DeyttTheme.Background),
+            BorderBrush = DeyttTheme.Brush(DeyttTheme.Line),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(12),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = DeyttTheme.IsMaterial,
+        };
+        _stateIconTile = stateIconTile;
+        var titleRow = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnSpacing = DeyttTheme.IsMaterial ? 16 : 0,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _titleRow = titleRow;
+        Grid.SetColumn(title, 1);
+        titleRow.Children.Add(stateIconTile);
+        titleRow.Children.Add(title);
+        heading.Children.Add(titleRow);
 
         var header = new Grid
         {
@@ -365,11 +385,30 @@ public sealed partial class SetupWindow : UserControl
         return header;
     }
 
+    private Button BuildInterfaceStyleButton(bool material, string label)
+    {
+        var text = DeyttTheme.TextBlock(label, 11, DeyttTheme.Muted, FontWeight.SemiBold, wrap: false);
+        var surface = new Border
+        {
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(11),
+            Padding = new Thickness(10, 5),
+            Child = text,
+        };
+        var button = DeyttTheme.Action(surface, () => SelectInterfaceStyle(material));
+        button.Name = material ? "MaterialStyleChoice" : "ClassicStyleChoice";
+        Avalonia.Automation.AutomationProperties.SetName(button, label);
+        button.MinHeight = 32;
+        button.Padding = new Thickness(0);
+        StyleInterfaceButton(button, material == _isMaterialStyle);
+        return button;
+    }
+
     private Control BuildSteps()
     {
         var progress = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*,*"),
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
             ColumnSpacing = 8,
         };
         for (var index = 0; index < _stepBars.Length; index++)
@@ -387,11 +426,11 @@ public sealed partial class SetupWindow : UserControl
 
         var labels = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*,*"),
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
             ColumnSpacing = 8,
             Margin = new Thickness(0, 8, 0, 0),
         };
-        var values = new[] { Copy("telegram", "telegram"), Copy("подписка", "subscription"), Copy("маршрут", "route") };
+        var values = new[] { Copy("telegram", "telegram"), Copy("подписка", "subscription") };
         for (var index = 0; index < values.Length; index++)
         {
             var label = DeyttTheme.TextBlock(values[index], 12, DeyttTheme.Muted,
@@ -405,11 +444,31 @@ public sealed partial class SetupWindow : UserControl
 
     private void SetHeader(ViewState state)
     {
+        if (_stateIconTile is not null)
+        {
+            var icon = state switch
+            {
+                ViewState.DeviceConflict => NavigationIconKind.Devices,
+                ViewState.RefreshError => NavigationIconKind.Help,
+                ViewState.Refreshing or ViewState.ImportingUrl or ViewState.NoSubscription or
+                    ViewState.ImportUrl => NavigationIconKind.Routes,
+                _ => NavigationIconKind.Profile,
+            };
+            _stateIconTile.Child = new NavigationIcon(icon, selected: true);
+            Avalonia.Automation.AutomationProperties.SetName(_stateIconTile, state switch
+            {
+                ViewState.DeviceConflict => Copy("устройства", "devices"),
+                ViewState.RefreshError => Copy("помощь", "help"),
+                ViewState.Refreshing or ViewState.ImportingUrl => Copy("маршруты загружаются", "loading routes"),
+                ViewState.NoSubscription or ViewState.ImportUrl => Copy("маршруты", "routes"),
+                _ => Copy("telegram", "telegram"),
+            });
+        }
         (_headline.Text, _intro.Text) = state switch
         {
             ViewState.Username => (_language == "en" ? "Set up ./Connect" : "Подключите ./Connect",
-                Copy("Войдите через Telegram, чтобы загрузить подписку и выбрать первый маршрут.",
-                    "Sign in with Telegram to load your subscription and choose the first route.")),
+                Copy("Войдите через Telegram, чтобы загрузить подписку.",
+                    "Sign in with Telegram to load your subscription.")),
             ViewState.Code => (Copy("Подтвердите вход", "Confirm sign-in"),
                 Copy("Одноразовый код связывает приложение с вашим Telegram-аккаунтом.",
                     "A one-time code links this app to your Telegram account.")),
@@ -422,18 +481,19 @@ public sealed partial class SetupWindow : UserControl
             ViewState.RefreshError => (Copy("Не удалось обновить", "Could not refresh"),
                 Copy("Сохранённый сеанс можно использовать для следующей попытки.",
                     "Your saved session is ready for another attempt.")),
-            ViewState.NoSubscription => (Copy("Подписка не найдена", "No subscription found"),
-                Copy("Подключите аккаунт с подпиской или импортируйте ссылку.",
-                    "Sign in to an account with a subscription or import a link.")),
+            ViewState.NoSubscription => _account?.Subscription?.IsExpired == true
+                ? (Copy("Подписка истекла", "Subscription expired"),
+                    Copy("Продлите подписку в Telegram-боте или импортируйте ссылку.",
+                        "Renew your subscription in the Telegram bot or import a link."))
+                : (Copy("Подписка не найдена", "No subscription found"),
+                    Copy("Подключите аккаунт с подпиской или импортируйте ссылку.",
+                        "Sign in to an account with a subscription or import a link.")),
             ViewState.ImportUrl or ViewState.ImportingUrl => (Copy("Импорт подписки", "Import subscription"),
-                Copy("Ссылка подготовит профиль для первого маршрута.",
-                    "The link will load a profile for your first route.")),
-            ViewState.Success => (Copy("Маршруты готовы", "Routes are ready"),
-                Copy("Выберите маршрут, чтобы завершить настройку подписки.",
-                    "Choose a route to finish setting up your subscription.")),
+                Copy("Ссылка загрузит профиль и маршруты подписки.",
+                    "The link will load your subscription profile and routes.")),
             _ => (_language == "en" ? "Set up ./Connect" : "Подключите ./Connect",
-                Copy("Войдите через Telegram, чтобы загрузить подписку и выбрать первый маршрут.",
-                    "Sign in with Telegram to load your subscription and choose the first route.")),
+                Copy("Войдите через Telegram, чтобы загрузить подписку.",
+                    "Sign in with Telegram to load your subscription.")),
         };
         _headline.Text = _headline.Text.ToLowerInvariant();
         _intro.Text = _intro.Text.ToLowerInvariant();

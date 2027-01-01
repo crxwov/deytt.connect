@@ -17,6 +17,9 @@ type Backend struct {
 	device *device.Device
 }
 
+// Logf receives diagnostic messages on Android without coupling unit tests to CGO.
+var Logf = func(string, ...any) {}
+
 func Start(settings, addresses, dns string, mtu int, username, password string, protect func(int) bool) (*Backend, error) {
 	local, err := parseAddresses(addresses)
 	if err != nil || len(local) == 0 || mtu < 576 || mtu > 65535 || protect == nil {
@@ -31,14 +34,19 @@ func Start(settings, addresses, dns string, mtu int, username, password string, 
 		return nil, err
 	}
 	bind := &protectedBind{Bind: conn.NewStdNetBind(), protect: protect}
-	dev := device.NewDevice(tun, bind, &device.Logger{Verbosef: func(string, ...any) {}, Errorf: func(string, ...any) {}})
+	dev := device.NewDevice(tun, bind, &device.Logger{
+		Verbosef: func(string, ...any) {},
+		Errorf:   func(format string, args ...any) { Logf("awg-go error: "+format, args...) },
+	})
 	if err = dev.IpcSet(settings); err != nil {
 		dev.Close()
+		Logf("IpcSet rejected: %v", err)
 		return nil, errors.New("tunnel configuration rejected")
 	}
 	dev.DisableSomeRoamingForBrokenMobileSemantics()
 	if err = dev.Up(); err != nil {
 		dev.Close()
+		Logf("device Up failed: %v", err)
 		return nil, errors.New("tunnel activation failed")
 	}
 	server, err := NewServer(network, username, password)

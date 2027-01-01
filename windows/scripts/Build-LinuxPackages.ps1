@@ -24,6 +24,10 @@ if ($engineInfo -notcontains 'Source project: Amnezia Box' -or
     (Get-FileHash -LiteralPath $engine -Algorithm SHA256).Hash -ne $expectedEngineHash) {
     throw 'The Amnezia Box engine does not match the Linux build metadata.'
 }
+$nativeCore = Join-Path $windows 'DeyttConnect.Protocol/native/linux-x64/libdeytt_core.so'
+if (!(Test-Path -LiteralPath $nativeCore -PathType Leaf)) {
+    throw 'Build libdeytt_core.so with bash scripts/build-rust-core.sh on Linux/WSL first.'
+}
 $output = New-Item -ItemType Directory -Force -Path $OutputDirectory
 $stage = New-Item -ItemType Directory -Path (Join-Path $output.FullName 'stage')
 $dist = New-Item -ItemType Directory -Path (Join-Path $output.FullName 'dist')
@@ -60,6 +64,13 @@ Copy-Item -LiteralPath (Join-Path $EngineDirectory 'LICENSE') -Destination (Join
 Copy-Item -LiteralPath $engineSource -Destination $app
 Copy-Item -LiteralPath (Join-Path $XrayDirectory 'xray') -Destination $app
 Copy-Item -LiteralPath (Join-Path $XrayDirectory 'LICENSE') -Destination (Join-Path $app 'xray-LICENSE')
+Copy-Item -LiteralPath $nativeCore -Destination (Join-Path $app 'libdeytt_core.so')
+if (!(Test-Path -LiteralPath (Join-Path $app 'libdeytt_core.so') -PathType Leaf)) {
+    throw 'libdeytt_core.so is missing from the staged Linux payload.'
+}
+if (Test-Path -LiteralPath (Join-Path $app 'deytt_core.dll')) {
+    throw 'Windows deytt_core.dll must not be included in the Linux package.'
+}
 Get-ChildItem -LiteralPath $app -Filter '*.pdb' -File -Recurse | Remove-Item -Force
 
 foreach ($file in @('deytt-connect.service', 'deytt-connect.socket', 'deytt-connect.desktop',

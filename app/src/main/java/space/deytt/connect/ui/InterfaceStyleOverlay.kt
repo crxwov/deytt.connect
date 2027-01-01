@@ -50,7 +50,7 @@ internal class InterfaceStyleOverlay(
 
     private val isEn = AppLanguage.current(host) == AppLanguage.EN
     private var previewStyle: InterfaceStyle = DeyttUi.style
-    private var previewDark: Boolean = if (previewStyle == InterfaceStyle.MATERIAL) DeyttUi.materialDark else true
+    private var previewMaterialDark: Boolean = DeyttUi.materialDark
     private var dismissed = false
     private val originalLightBars = DeyttUi.materialLight
 
@@ -199,11 +199,6 @@ internal class InterfaceStyleOverlay(
                 "material 3",
                 if (isEn) "expressive" else "мягкий цвет",
             ),
-            Triple(
-                InterfaceStyle.SIGNAL,
-                "signal",
-                if (isEn) "high contrast" else "контраст",
-            ),
         )
         entries.forEachIndexed { idx, (style, name, sub) ->
             if (idx > 0) cardsRow.addView(Space(host), LinearLayout.LayoutParams(dp(10), 0))
@@ -244,8 +239,8 @@ internal class InterfaceStyleOverlay(
             addView(darkDot, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(8) })
             addView(darkText)
             setOnClickListener {
-                if (previewDark) return@setOnClickListener
-                previewDark = true
+                if (!previewStyle.supportsLightScheme || previewMaterialDark) return@setOnClickListener
+                previewMaterialDark = true
                 renderPreview(animate = true)
             }
         }
@@ -262,8 +257,8 @@ internal class InterfaceStyleOverlay(
             addView(lightDot, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(8) })
             addView(lightText)
             setOnClickListener {
-                if (!previewStyle.supportsLightScheme || !previewDark) return@setOnClickListener
-                previewDark = false
+                if (!previewStyle.supportsLightScheme || !previewMaterialDark) return@setOnClickListener
+                previewMaterialDark = false
                 renderPreview(animate = true)
             }
         }
@@ -272,7 +267,7 @@ internal class InterfaceStyleOverlay(
         scrollContent.addView(schemePill)
 
         schemeNote = TextView(host).apply {
-            text = if (isEn) "light scheme is available in material 3" else "светлая схема доступна в material 3"
+            text = if (isEn) "switch to material 3 to change the color scheme" else "переключись на material 3, чтобы сменить цветовую схему"
             textSize = 11.5f
             typeface = bodyFont
             gravity = Gravity.CENTER
@@ -294,9 +289,9 @@ internal class InterfaceStyleOverlay(
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(54))
             setOnClickListener {
                 val changed = previewStyle != DeyttUi.style ||
-                    (previewStyle.supportsLightScheme && previewDark != DeyttUi.materialDark)
+                    (previewStyle.supportsLightScheme && previewMaterialDark != DeyttUi.materialDark)
                 if (changed) {
-                    onApply(previewStyle, previewDark)
+                    onApply(previewStyle, previewMaterialDark)
                 } else {
                     dismiss()
                 }
@@ -340,7 +335,6 @@ internal class InterfaceStyleOverlay(
         val swatches = when (style) {
             InterfaceStyle.CLASSIC -> intArrayOf(0xFF000000.toInt(), 0xFF202020.toInt(), 0xFFE5E7E9.toInt())
             InterfaceStyle.MATERIAL -> intArrayOf(0xFF655096.toInt(), 0xFFCFBCFF.toInt(), 0xFF8BF2CC.toInt())
-            InterfaceStyle.SIGNAL -> intArrayOf(0xFF080A09.toInt(), 0xFFC1FF59.toInt(), 0xFF343C31.toInt())
         }
         val card = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
@@ -350,7 +344,6 @@ internal class InterfaceStyleOverlay(
             setOnClickListener {
                 if (previewStyle == style) return@setOnClickListener
                 previewStyle = style
-                if (!style.supportsLightScheme) previewDark = true
                 renderPreview(animate = true)
             }
         }
@@ -406,7 +399,7 @@ internal class InterfaceStyleOverlay(
     }
 
     private fun renderPreview(animate: Boolean) {
-        withPreviewTokens(previewStyle, previewDark) {
+        withPreviewTokens(previewStyle, previewMaterialDark) {
             val bg = DeyttUi.BG
             val surface = DeyttUi.SURFACE
             val surface2 = DeyttUi.SURFACE_2
@@ -441,7 +434,7 @@ internal class InterfaceStyleOverlay(
             }
 
             // Recolor the live WebGL2 globe
-            globe.applyPalette(previewStyle == InterfaceStyle.MATERIAL, previewDark)
+            globe.applyPalette(previewStyle == InterfaceStyle.MATERIAL, previewMaterialDark)
 
             // Rebuild the real Home UI preview inside previewStage
             previewStage.background = DeyttUi.starfieldBackground(host, allowMotion = false)
@@ -475,6 +468,7 @@ internal class InterfaceStyleOverlay(
 
             // Update scheme pill
             val supportsLight = previewStyle.supportsLightScheme
+            val darkSelected = !supportsLight || previewMaterialDark
             schemePill.background = GradientDrawable().apply {
                 setColor(surface)
                 cornerRadius = dpF(25f)
@@ -483,7 +477,7 @@ internal class InterfaceStyleOverlay(
             darkDot.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0xFF1A1724.toInt())
-                setStroke(dp(1), if (previewDark) accentText else line)
+                setStroke(dp(1), if (darkSelected) accentText else line)
             }
             lightDot.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -491,18 +485,20 @@ internal class InterfaceStyleOverlay(
                 setStroke(dp(1), 0x44000000)
             }
 
-            darkSegment.background = if (previewDark) GradientDrawable().apply {
+            darkSegment.background = if (darkSelected) GradientDrawable().apply {
                 setColor(accent)
                 cornerRadius = dpF(21f)
             } else null
-            darkText.setTextColor(if (previewDark) accentText else muted)
+            darkText.setTextColor(if (darkSelected) accentText else muted)
 
-            lightSegment.background = if (!previewDark && supportsLight) GradientDrawable().apply {
+            lightSegment.background = if (!darkSelected) GradientDrawable().apply {
                 setColor(accent)
                 cornerRadius = dpF(21f)
             } else null
-            lightText.setTextColor(if (!previewDark && supportsLight) accentText else muted)
+            lightText.setTextColor(if (!darkSelected) accentText else muted)
+            darkSegment.alpha = if (supportsLight) 1f else 0.4f
             lightSegment.alpha = if (supportsLight) 1f else 0.4f
+            darkSegment.isEnabled = supportsLight
             lightSegment.isEnabled = supportsLight
             schemeNote.visibility = if (supportsLight) View.INVISIBLE else View.VISIBLE
 
@@ -513,7 +509,7 @@ internal class InterfaceStyleOverlay(
             }
         }
         val changed = previewStyle != DeyttUi.style ||
-            (previewStyle.supportsLightScheme && previewDark != DeyttUi.materialDark)
+            (previewStyle.supportsLightScheme && previewMaterialDark != DeyttUi.materialDark)
         applyButton.text = when {
             changed -> if (isEn) "apply" else "применить"
             else -> if (isEn) "done" else "готово"
@@ -523,12 +519,11 @@ internal class InterfaceStyleOverlay(
     private fun buildRealHomePreview(): View = with(DeyttUi) {
         val classic = DeyttUi.style == InterfaceStyle.CLASSIC
         val material = DeyttUi.style == InterfaceStyle.MATERIAL
-        val signal = DeyttUi.style == InterfaceStyle.SIGNAL
         val outer = FrameLayout(host)
 
         val column = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
-            val dockBottom = if (classic || material) dp(8) else 0
+            val dockBottom = dp(8)
             val barHeight = dp(if (material) 68 else LiquidGlassDock.HEIGHT_DP)
             setPadding(dp(20), dp(42), dp(20), barHeight + dockBottom + dp(24))
         }
@@ -537,7 +532,7 @@ internal class InterfaceStyleOverlay(
         val header = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(host.displayText("./connect", 17f), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(if (material) host.connectWordmark(17f) else host.displayText("./connect", 17f), LinearLayout.LayoutParams(0, -2, 1f))
             if (previewData.avatar != null) {
                 addView(ImageView(host).apply {
                     setImageBitmap(previewData.avatar)
@@ -594,14 +589,14 @@ internal class InterfaceStyleOverlay(
         routeHeading.addView(LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
-            val title = host.displayText(previewData.title.ifBlank { "auto-select" }, if (signal) 32f else 23f).apply {
+            val title = host.displayText(previewData.title.ifBlank { "auto-select" }, 23f).apply {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
             val sub = host.mono(
                 previewData.subtitle.ifBlank { "auto" },
                 11f,
-                if (signal) DeyttUi.ACTIVE else DeyttUi.MUTED,
+                DeyttUi.MUTED,
             ).apply { setPadding(0, dp(4), 0, 0) }
             addView(title)
             addView(sub)
@@ -623,7 +618,6 @@ internal class InterfaceStyleOverlay(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(2), 0, dp(2))
-            if (signal) background = host.rounded(DeyttUi.ROW_FILL, DeyttUi.PANEL_RADIUS)
             fun metricCell(label: String, value: String, isPing: Boolean): LinearLayout =
                 LinearLayout(host).apply {
                     orientation = LinearLayout.VERTICAL
@@ -644,7 +638,6 @@ internal class InterfaceStyleOverlay(
                         gravity = Gravity.START or Gravity.CENTER_VERTICAL
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        if (signal) typeface = host.typeface(DeyttUi.FontFamily.JETBRAINS_MONO, 650)
                     }
                     addView(valueView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
                 }
@@ -671,15 +664,10 @@ internal class InterfaceStyleOverlay(
                 textSize = 15f
                 background = host.connectionSurface(previewData.phase)
                 setTextColor(if (previewData.phase == VpnPhase.IDLE) 0xFF0A0A0A.toInt() else DeyttUi.TEXT)
-                if (signal) typeface = host.typeface(DeyttUi.FontFamily.JETBRAINS_MONO, 700)
             }
         }
 
-        if (signal) {
-            column.addView(metrics)
-            column.addView(spacer(12, host))
-            column.addView(action, LinearLayout.LayoutParams(-1, dp(64)))
-        } else if (material) {
+        if (material) {
             val controls = LinearLayout(host).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(action, LinearLayout.LayoutParams(0, -1, 1f))
@@ -718,22 +706,17 @@ internal class InterfaceStyleOverlay(
         outer.addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // Real Bottom Navigation Dock (exact match to MainActivity.kt:475-481)
-        val dockSide = if (classic || material) dp(16) else 0
-        val dockBottomGap = if (classic || material) dp(8) else 0
+        val dockSide = dp(16)
+        val dockBottomGap = dp(8)
         val barHeight = dp(if (material) 68 else LiquidGlassDock.HEIGHT_DP)
         val nav: View = if (classic) {
             LiquidGlassDock(host, 0, { previewStage }, {}, useRefraction = false)
         } else {
             StyledNavigation(host, 0, {})
         }
-        val dockWidth = when {
-            classic -> dp(256)
-            material -> minOf(dp(300), screenW - 2 * dockSide)
-            else -> LayoutParams.MATCH_PARENT
-        }
+        val dockWidth = if (classic) dp(256) else minOf(dp(300), screenW - 2 * dockSide)
         val dockWrapper = FrameLayout(host).apply {
             setPadding(dockSide, 0, dockSide, dockBottomGap)
-            if (signal) setBackgroundColor(DeyttUi.SURFACE)
             addView(nav, LayoutParams(dockWidth, barHeight, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
         }
         outer.addView(dockWrapper, LayoutParams(LayoutParams.MATCH_PARENT, barHeight + dockBottomGap, Gravity.BOTTOM))

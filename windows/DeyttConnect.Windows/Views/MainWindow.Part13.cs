@@ -10,6 +10,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Win32;
@@ -31,6 +32,17 @@ public partial class MainWindow : Window
                 "Checkout is ready. You can check its status from Profile.");
         ShowTab(MainTab.Profile);
 
+        var isWebCheckout = Uri.TryCreate(checkout.PaymentUrl, UriKind.Absolute, out var uri) &&
+            uri.Scheme == Uri.UriSchemeHttps &&
+            !uri.Host.Equals("t.me", StringComparison.OrdinalIgnoreCase) &&
+            !uri.Host.EndsWith(".t.me", StringComparison.OrdinalIgnoreCase);
+
+        if (isWebCheckout && OperatingSystem.IsWindows())
+        {
+            await ShowInAppPaymentAsync(checkout);
+            return;
+        }
+
         var nextStep = await ChooseOptionAsync(Copy("Счёт готов", "Checkout is ready"),
             Copy("Откройте защищённую страницу оплаты. Приложение не запрашивает данные карты.",
                 "Open the secure payment page. The app never asks for card details."),
@@ -43,6 +55,144 @@ public partial class MainWindow : Window
         if (nextStep == "open")
             OpenExternal(checkout.PaymentUrl);
         else if (nextStep == "check")
+            await CheckPaymentStatusAsync();
+    }
+
+    private async Task ShowInAppPaymentAsync(TelegramCheckout checkout)
+    {
+        var host = ModalOverlayHost;
+        var hasPendingId = _paymentFlow.PendingPaymentId is not null;
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checkRequested = false;
+
+        var wasGlobeVisible = _routeGlobe?.IsVisible ?? false;
+        if (_routeGlobe is not null)
+        {
+            _routeGlobe.HostActive = false;
+            _routeGlobe.IsVisible = false;
+        }
+
+        var backButton = new Button
+        {
+            Content = Copy("← назад", "← back"),
+            MinHeight = 36,
+            Padding = new Thickness(14, 0),
+            CornerRadius = new CornerRadius(18),
+        };
+        DeyttTheme.StyleDialogButton(backButton);
+        AutomationProperties.SetAutomationId(backButton, "InAppPaymentBackButton");
+
+        var title = DeyttTheme.TextBlock(Copy("оплата подписки", "subscription payment"), 15, DeyttTheme.Text, FontWeight.SemiBold, wrap: false);
+        title.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+
+        var header = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnSpacing = 12,
+            Margin = new Thickness(16, 12),
+        };
+        header.Children.Add(backButton);
+        Grid.SetColumn(title, 1);
+        header.Children.Add(title);
+
+        if (hasPendingId)
+        {
+            var checkButton = new Button
+            {
+                Content = Copy("проверить оплату", "check status"),
+                MinHeight = 36,
+                Padding = new Thickness(14, 0),
+                CornerRadius = new CornerRadius(18),
+            };
+            DeyttTheme.StyleDialogButton(checkButton, primary: true);
+            AutomationProperties.SetAutomationId(checkButton, "InAppPaymentCheckButton");
+            checkButton.Click += (_, _) =>
+            {
+                checkRequested = true;
+                tcs.TrySetResult(true);
+            };
+            Grid.SetColumn(checkButton, 2);
+            header.Children.Add(checkButton);
+        }
+
+        var headerBar = new Border
+        {
+            Background = DeyttTheme.Brush(DeyttTheme.Surface),
+            BorderBrush = DeyttTheme.Brush(DeyttTheme.Line),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = header,
+        };
+
+        NativeWebView? paymentWebView = null;
+        try
+        {
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var userDataDir = System.IO.Path.Combine(localAppData, "DEYTT", "Connect", "PaymentWebView2");
+            Directory.CreateDirectory(userDataDir);
+
+            paymentWebView = new NativeWebView
+            {
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
+            };
+            paymentWebView.EnvironmentRequested += (_, args) =>
+            {
+                if (args is GtkWebViewEnvironmentRequestedEventArgs gtk)
+                {
+                    gtk.ExperimentalOffscreen = false;
+                    gtk.EphemeralDataManager = true;
+                }
+                else if (args is WindowsWebView2EnvironmentRequestedEventArgs wv2)
+                {
+                    wv2.UserDataFolder = userDataDir;
+                    wv2.ExperimentalOffscreen = false;
+                }
+            };
+            paymentWebView.AdapterCreated += (_, args) =>
+            {
+                if (OperatingSystem.IsWindows() &&
+                    args.TryGetPlatformHandle() is IWindowsWebView2PlatformHandle handle &&
+                    handle.CoreWebView2 != IntPtr.Zero)
+                {
+                    var core = Microsoft.Web.WebView2.Core.CoreWebView2.CreateFromComICoreWebView2(handle.CoreWebView2);
+                    core.Settings.AreHostObjectsAllowed = false;
+                    core.Settings.AreDefaultContextMenusEnabled = false;
+                    core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+                    core.Settings.IsStatusBarEnabled = false;
+                }
+                if (paymentWebView is not null)
+                    paymentWebView.Source = new Uri(checkout.PaymentUrl);
+            };
+
+            var overlay = new Grid
+            {
+                RowDefinitions = new RowDefinitions("Auto,*"),
+                Background = DeyttTheme.Brush(DeyttTheme.Background),
+            };
+            overlay.Children.Add(headerBar);
+            Grid.SetRow(paymentWebView, 1);
+            overlay.Children.Add(paymentWebView);
+
+            backButton.Click += (_, _) => tcs.TrySetResult(false);
+
+            host.Children.Add(overlay);
+            host.IsVisible = true;
+            await tcs.Task;
+            host.Children.Remove(overlay);
+        }
+        finally
+        {
+            if (host.Children.Count == 0)
+                host.IsVisible = false;
+            if (_routeGlobe is not null)
+            {
+                _routeGlobe.IsVisible = wasGlobeVisible;
+                _routeGlobe.HostActive = true;
+                _routeGlobe.ResumeHost();
+            }
+        }
+
+        if (checkRequested)
             await CheckPaymentStatusAsync();
     }
 
@@ -377,7 +527,8 @@ public partial class MainWindow : Window
         {
             WindowsPreferencesStore.Save(new WindowsPreferences(
                 _language, _selectedRoute, _probeMethod, _mapRegionEnabled, _reduceMotion,
-                _mapRegionConsentGranted, _mapRegionConsentAsked, _themePreference, _windowChromePreference, _customMapPoint, _localStrategy));
+                _mapRegionConsentGranted, _mapRegionConsentAsked, _themePreference, _windowChromePreference, _customMapPoint, _localStrategy,
+                DeyttTheme.IsMaterial ? "material" : "classic"));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

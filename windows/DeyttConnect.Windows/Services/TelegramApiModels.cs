@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 
@@ -108,6 +109,11 @@ public sealed record TelegramSubscription(
 {
     public long? TrafficTotalBytes { get; init; }
     public bool UnlimitedTraffic { get; init; }
+    public bool IsExpired =>
+        !Active && !UnlimitedTime &&
+        !string.IsNullOrWhiteSpace(ExpiresAt) &&
+        DateTimeOffset.TryParse(ExpiresAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var exp) &&
+        exp <= DateTimeOffset.UtcNow;
 }
 
 public sealed class TelegramApiException(string code, HttpStatusCode statusCode) : Exception(code)

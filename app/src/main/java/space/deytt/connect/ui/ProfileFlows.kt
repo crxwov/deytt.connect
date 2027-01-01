@@ -44,6 +44,7 @@ import space.deytt.connect.DeyttUi.TEXT
 import space.deytt.connect.DeyttUi.button
 import space.deytt.connect.DeyttUi.typeface
 import space.deytt.connect.DeyttUi.dp
+import space.deytt.connect.DeyttUi.motionAllowed
 import space.deytt.connect.DeyttUi.header
 import space.deytt.connect.DeyttUi.cardSurface
 import space.deytt.connect.DeyttUi.rowSurface
@@ -215,7 +216,12 @@ internal class ProfileFlows(
             expiryText = expiryFormatted,
             isUnlimitedTime = false,
             isActive = isActive,
-            deviceLimit = if (unlimitedDevices) 10 else currentDeviceLimit,
+            deviceLimit = when {
+                !unlimitedDevices -> currentDeviceLimit
+                DeyttUi.style != InterfaceStyle.MATERIAL -> 10
+                subscription.has("device_limit") -> 0
+                else -> null
+            },
             trafficTotalBytes = used,
             trafficQuotaLimitBytes = limit
         )
@@ -236,6 +242,7 @@ internal class ProfileFlows(
 
         paymentTitleText?.text = when {
             !isActive -> copy("выбрать тариф", "choose a plan")
+            DeyttUi.style == InterfaceStyle.MATERIAL -> copy("мой тариф", "renew or change plan")
             else -> copy("продлить подписку", "renew subscription")
         }
         paymentSubtitleText?.text = when {
@@ -251,6 +258,7 @@ internal class ProfileFlows(
 
     fun page(): View {
         val root = host.screen(withBackdrop = true)
+        val material = DeyttUi.style == InterfaceStyle.MATERIAL
         root.addView(host.header("", copy("профиль", "profile")))
         root.addView(spacer(8, host))
         val token = TelegramSessionStore.read(host)
@@ -264,8 +272,8 @@ internal class ProfileFlows(
         }
         root.addView(identityCard(token))
 
-        root.addView(spacer(14, host))
-        root.addView(host.sectionLabel(copy("твоя подписка", "your subscription")))
+        root.addView(spacer(if (material) 10 else 14, host))
+        if (!material) root.addView(host.sectionLabel(copy("твоя подписка", "your subscription")))
 
         // 1. Large shimmering Starry Night plan card
         val starryCard = StarryPlanCard(host).apply {
@@ -291,6 +299,7 @@ internal class ProfileFlows(
 
         val note = host.text("", 12f, MUTED).apply {
             setPadding(host.dp(6), host.dp(8), host.dp(6), host.dp(4))
+            if (material) visibility = View.GONE
         }
         planNoteView = note
         root.addView(note)
@@ -314,7 +323,7 @@ internal class ProfileFlows(
             copy("выбрать тариф", "choose a plan"),
             copy("тарифы и способы оплаты", "plans and payment methods"),
             "PAYMENTS_ICON",
-            copy("выбрать", "choose"),
+            if (material) "›" else copy("выбрать", "choose"),
             emphasis = true,
         ).apply {
             setOnClickListener { showPlanPicker() }
@@ -322,21 +331,25 @@ internal class ProfileFlows(
         val payLabels = paymentRow.getChildAt(1) as? LinearLayout
         paymentTitleText = payLabels?.getChildAt(0) as? TextView
         paymentSubtitleText = payLabels?.getChildAt(1) as? TextView
+        if (material) paymentSubtitleText?.visibility = View.GONE
         paymentBadgeText = paymentRow.getChildAt(2) as? TextView
         paymentAction = paymentRow
+        host.bindExpressiveIcon(paymentRow)
         root.addView(paymentRow)
 
         // 3. Support button (Canonical row)
         root.addView(spacer(8, host))
         val supportRow = host.row(
-            copy("поддержка", "support"),
-            copy("написать команде в приложении · онлайн", "chat with team in app · online"),
+            if (material) copy("поддержка", "support chat") else copy("поддержка", "support"),
+            if (material) "" else copy("написать команде в приложении · онлайн", "chat with team in app · online"),
             "BOT_ICON",
-            copy("написать", "chat"),
+            if (material) "›" else copy("написать", "chat"),
             emphasis = false,
         ).apply {
+            if (material) (getChildAt(1) as? LinearLayout)?.getChildAt(1)?.visibility = View.GONE
             setOnClickListener { showSupportChat() }
         }
+        host.bindExpressiveIcon(supportRow)
         root.addView(supportRow)
 
         // Initial instantaneous load from cache or local metadata store
@@ -361,13 +374,14 @@ internal class ProfileFlows(
                     expiryText = expFormatted,
                     isUnlimitedTime = false,
                     isActive = true,
-                    deviceLimit = 1,
+                    deviceLimit = if (material) null else 1,
                     trafficTotalBytes = combinedTraffic,
                     trafficQuotaLimitBytes = metadata.totalBytes
                 )
                 planNoteView?.text = copy("активная подписка · $expFormatted", "active subscription · $expFormatted") +
                     (if (remaining != null) " ($remaining)" else "")
-                paymentTitleText?.text = copy("продлить подписку", "renew subscription")
+                paymentTitleText?.text = if (material) copy("мой тариф", "renew or change plan")
+                    else copy("продлить подписку", "renew subscription")
                 paymentSubtitleText?.text = copy("продление или смена тарифа", "renew or change plan")
                 paymentBadgeText?.text = copy("продлить", "renew")
             } else {
@@ -376,7 +390,7 @@ internal class ProfileFlows(
                     expiryText = copy("подписка не подключена", "subscription not connected"),
                     isUnlimitedTime = false,
                     isActive = false,
-                    deviceLimit = 0,
+                    deviceLimit = if (material) null else 0,
                     trafficTotalBytes = localBytes,
                     trafficQuotaLimitBytes = 0L
                 )
@@ -394,8 +408,8 @@ internal class ProfileFlows(
             setPadding(host.dp(10), 0, host.dp(10), host.dp(10))
         }
         deviceSummaryText = host.text(
-            if (token == null) "подключите аккаунт, чтобы увидеть устройства."
-            else "загружаем список…",
+            if (token == null) copy("войдите в аккаунт, чтобы увидеть устройства и сессии", "sign in to view devices and sessions")
+            else copy("загружаем устройства…", "loading devices…"),
             12f,
             MUTED,
         ).apply { setPadding(host.dp(2), host.dp(4), host.dp(2), host.dp(8)) }
@@ -410,19 +424,23 @@ internal class ProfileFlows(
             copy("сбросить ключи", "reset keys"),
             copy("отозвать действующие ключи выбранного типа", "revoke active keys for the selected type"),
             "↻",
-            copy("управлять", "manage")
+            if (material) "›" else copy("управлять", "manage"),
         ).apply {
             (layoutParams as? LinearLayout.LayoutParams)?.topMargin = host.dp(6)
             setOnClickListener { showResetChoices() }
         })
-        devicesGroup.addView(host.note(
+        if (!material) devicesGroup.addView(host.note(
             copy(
                 "отзыв старого ключа блокирует новые подключения. активный happ-туннель может оставаться подключённым до переподключения. выход из сессии приложения отзывает только доступ к аккаунту.",
                 "revoking an old key blocks new connections. an active happ tunnel may stay connected until it reconnects. ending an app session only removes account access.",
             ),
             MUTED,
         ))
-        root.addView(accordion(copy("устройства и сессии", "devices and sessions"), copy("подключения и управление доступом", "connections and access"), devicesGroup))
+        root.addView(accordion(
+            copy("устройства и сессии", "devices and sessions"),
+            if (material) null else copy("подключения и управление доступом", "connections and access"),
+            devicesGroup,
+        ))
 
         // 5. Daily usage accordion
         root.addView(spacer(10, host))
@@ -458,7 +476,7 @@ internal class ProfileFlows(
             (layoutParams as? LinearLayout.LayoutParams)?.topMargin = host.dp(6)
             setOnClickListener { openDocument("privacy") }
         })
-        root.addView(accordion(copy("документы и другие каналы", "documents and other channels"), copy("условия, конфиденциальность, telegram", "terms, privacy, telegram"), helpGroup))
+        root.addView(accordion(copy(if (material) "документы и ссылки" else "документы и другие каналы", "documents and other channels"), copy("условия, конфиденциальность, telegram", "terms, privacy, telegram"), helpGroup))
         root.addView(spacer(20, host))
 
         if (token != null) refreshProfile()
@@ -530,9 +548,23 @@ internal class ProfileFlows(
         content.addView(historyNoteView)
         return accordion(
             copy("расход по дням", "daily usage"),
-            copy("история за последние 30 дней", "history for the last 30 days"),
+            copy(if (DeyttUi.style == InterfaceStyle.MATERIAL) "за 30 дней" else "история за последние 30 дней", "history for the last 30 days"),
             content,
+            onExpanded = { animateUsageBars(historyChartView) },
         )
+    }
+
+    private fun animateUsageBars(chart: LinearLayout) {
+        if (DeyttUi.style != InterfaceStyle.MATERIAL || !host.motionAllowed() || !chart.isShown) return
+        for (index in 0 until chart.childCount) {
+            val track = (chart.getChildAt(index) as FrameLayout).getChildAt(0) as FrameLayout
+            val fill = track.getChildAt(0)
+            fill.animate().cancel()
+            fill.pivotY = fill.layoutParams.height.toFloat()
+            fill.scaleY = .06f
+            fill.animate().scaleY(1f).setStartDelay(70L + index * 9L)
+                .setDuration(390L).setInterpolator(DeyttUi.appleSpring).start()
+        }
     }
 
     private fun renderTrafficHistory(subscription: JSONObject) {
@@ -584,7 +616,7 @@ internal class ProfileFlows(
             chart.addView(FrameLayout(host).apply {
                 addView(track, FrameLayout.LayoutParams(host.dp(5), host.dp(58), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
                 contentDescription = "${displayDate("${date}T00:00:00", false)} · ${formatBytes(bytes)}"
-                post {
+                if (DeyttUi.style != InterfaceStyle.MATERIAL) post {
                     if (!host.prefersReducedMotion() &&
                         (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
                     ) {
@@ -595,6 +627,7 @@ internal class ProfileFlows(
                 }
             }, LinearLayout.LayoutParams(0, host.dp(62), 1f))
         }
+        animateUsageBars(chart)
         historyAxis?.let { labels ->
             (labels.getChildAt(0) as? TextView)?.text = entries.first().first.substring(5)
             (labels.getChildAt(1) as? TextView)?.text = entries.last().first.substring(5)
@@ -644,7 +677,9 @@ internal class ProfileFlows(
         identity.addView(avatar, LinearLayout.LayoutParams(host.dp(48), host.dp(48)).apply { marginEnd = host.dp(14) })
         val words = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
         identityName = host.text(if (token == null) host.uiCopy("подключить telegram") else TelegramIdentityCache.username ?: "telegram", 19f, TEXT, Typeface.BOLD)
-        identityHandle = host.text(if (token == null) copy("войти в аккаунт", "sign in") else copy("загружаем профиль…", "loading profile…"), 12f, MUTED)
+        identityHandle = host.text(if (token == null) copy("войти в аккаунт", "sign in") else copy("загружаем профиль…", "loading profile…"), 12f, MUTED).apply {
+            if (DeyttUi.style == InterfaceStyle.MATERIAL && token == null) visibility = View.GONE
+        }
         words.addView(identityName)
         words.addView(identityHandle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = host.dp(4) })
         identity.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
@@ -673,7 +708,7 @@ internal class ProfileFlows(
         val since = profile.optString("registered_at").takeIf { it.isNotBlank() && it != "null" }
         val days = profile.optLong("service_days", -1L)
         identitySince?.apply {
-            visibility = if (since == null) View.GONE else View.VISIBLE
+            visibility = if (since == null || DeyttUi.style == InterfaceStyle.MATERIAL) View.GONE else View.VISIBLE
             text = if (since == null) "" else copy("с нами с ", "with us since ") + displayDate(since, withTime = false) +
                 if (days >= 0) " · " + serviceDaysLabel(days) else ""
         }
@@ -690,7 +725,9 @@ internal class ProfileFlows(
         return copy("$days $ending в сервисе", "$days " + if (days == 1L) "day with deytt" else "days with deytt")
     }
 
-    private fun accordion(title: String, subtitle: String, content: LinearLayout): View {
+    private fun accordion(title: String, subtitle: String?, content: LinearLayout, onExpanded: (() -> Unit)? = null): View {
+        val material = DeyttUi.style == InterfaceStyle.MATERIAL
+        val badge = if (material) PetalBadge(SURFACE_2).apply { level = 10000 } else null
         val group = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             background = host.rowSurface(false, 18f)
@@ -712,10 +749,13 @@ internal class ProfileFlows(
             val labels = LinearLayout(host).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(host.text(title, 14f, TEXT, Typeface.BOLD))
-                addView(host.text(subtitle, 11f, MUTED).apply { setPadding(0, host.dp(3), host.dp(8), 0) })
+                if (!subtitle.isNullOrBlank()) {
+                    addView(host.text(subtitle, 11f, MUTED).apply { setPadding(0, host.dp(3), host.dp(8), 0) })
+                }
             }
             addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(indicator, LinearLayout.LayoutParams(host.dp(28), host.dp(32)))
+            if (material) indicator.background = badge
+            addView(indicator, LinearLayout.LayoutParams(host.dp(if (material) 32 else 28), host.dp(32)))
             contentDescription = "$title · " + copy("свернуто", "collapsed")
             setOnClickListener {
                 expanded = !expanded
@@ -724,84 +764,58 @@ internal class ProfileFlows(
                 announceForAccessibility(contentDescription)
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
 
-                if (host.prefersReducedMotion()) {
-                    content.visibility = if (expanded) View.VISIBLE else View.GONE
-                    (content.layoutParams as? LinearLayout.LayoutParams)?.let { p ->
-                        p.height = if (expanded) ViewGroup.LayoutParams.WRAP_CONTENT else 0
-                        content.layoutParams = p
-                    }
-                    return@setOnClickListener
-                }
-
+                val animate = host.motionAllowed()
                 currentAnimator?.cancel()
                 if (expanded) {
+                    if (content.visibility == View.GONE) content.alpha = 0f
                     content.visibility = View.VISIBLE
-                    content.alpha = 0f
-                    val availableWidth = if (group.width > 0) {
-                        group.width - host.dp(28)
-                    } else {
-                        val dm = host.resources.displayMetrics
-                        dm.widthPixels - host.dp(60)
-                    }
+                    onExpanded?.invoke()
+                }
+                val startHeight = if (content.alpha == 0f) 0 else content.height
+                val startAlpha = content.alpha
+                val startLevel = badge?.level ?: 0
+                val endLevel = if (expanded) 0 else 10000
+                val startAngle = indicator.rotation
+                val endAngle = if (expanded && material) 180f else 0f
+                fun finish() {
+                    content.visibility = if (expanded) View.VISIBLE else View.GONE
+                    content.layoutParams = content.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+                    content.alpha = 1f
+                    badge?.level = endLevel
+                    indicator.rotation = endAngle
+                }
+                if (!animate) {
+                    finish()
+                    return@setOnClickListener
+                }
+                val target = if (expanded) {
                     content.measure(
-                        View.MeasureSpec.makeMeasureSpec(availableWidth.coerceAtLeast(host.dp(200)), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(group.width, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
                     )
-                    val targetHeight = content.measuredHeight.coerceAtLeast(host.dp(24))
-                    val startHeight = if (content.height > 0) content.height else 0
-                    val startAlpha = content.alpha
-
-                    currentAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                        duration = 260L
-                        interpolator = android.view.animation.DecelerateInterpolator(1.4f)
-                        addUpdateListener { anim ->
-                            val f = anim.animatedFraction
-                            val currentH = (startHeight + (targetHeight - startHeight) * f).toInt()
-                            (content.layoutParams as? LinearLayout.LayoutParams)?.let { p ->
-                                p.height = currentH
-                                content.layoutParams = p
-                            }
-                            content.alpha = startAlpha + (1f - startAlpha) * f
-                        }
-                        addListener(object : android.animation.AnimatorListenerAdapter() {
-                            override fun onAnimationEnd(animation: android.animation.Animator) {
-                                (content.layoutParams as? LinearLayout.LayoutParams)?.let { p ->
-                                    p.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                                    content.layoutParams = p
-                                }
-                                content.alpha = 1f
-                            }
-                        })
-                        start()
+                    content.measuredHeight
+                } else 0
+                currentAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = if (!expanded) 220L else if (material) 300L else 260L
+                    interpolator = when {
+                        material -> DeyttUi.appleEase
+                        expanded -> android.view.animation.DecelerateInterpolator(1.4f)
+                        else -> android.view.animation.AccelerateInterpolator(1.2f)
                     }
-                } else {
-                    val startHeight = content.height
-                    val startAlpha = content.alpha
-                    currentAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                        duration = 220L
-                        interpolator = android.view.animation.AccelerateInterpolator(1.2f)
-                        addUpdateListener { anim ->
-                            val f = anim.animatedFraction
-                            val currentH = (startHeight * (1f - f)).toInt()
-                            (content.layoutParams as? LinearLayout.LayoutParams)?.let { p ->
-                                p.height = currentH
-                                content.layoutParams = p
-                            }
-                            content.alpha = startAlpha * (1f - f)
+                    addUpdateListener {
+                        val f = it.animatedFraction
+                        content.layoutParams = content.layoutParams.apply {
+                            height = startHeight + ((target - startHeight) * f).toInt()
                         }
-                        addListener(object : android.animation.AnimatorListenerAdapter() {
-                            override fun onAnimationEnd(animation: android.animation.Animator) {
-                                content.visibility = View.GONE
-                                (content.layoutParams as? LinearLayout.LayoutParams)?.let { p ->
-                                    p.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                                    content.layoutParams = p
-                                }
-                                content.alpha = 1f
-                            }
-                        })
-                        start()
+                        content.alpha = startAlpha + ((if (expanded) 1f else 0f) - startAlpha) * f
+                        badge?.level = startLevel + ((endLevel - startLevel) * f).toInt()
+                        indicator.rotation = startAngle + (endAngle - startAngle) * f
                     }
-                }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationCancel(animation: Animator) { animation.removeListener(this) }
+                        override fun onAnimationEnd(animation: Animator) { finish() }
+                    })
+                }.also { it.start() }
             }
         }
         group.addView(toggle)
@@ -848,7 +862,10 @@ internal class ProfileFlows(
                     renderSubscriptionData(profile, subscription)
                     val awgCount = devices?.optInt("awg", 0)?.coerceAtLeast(0) ?: 0
                     val happCount = devices?.optInt("happ_devices", 0)?.coerceAtLeast(0) ?: 0
-                    deviceSummaryText?.text = host.uiCopy("amneziawg: $awgCount · happ: $happCount")
+                    deviceSummaryText?.text = copy(
+                        "AmneziaWG: $awgCount · Happ: $happCount",
+                        "AmneziaWG: $awgCount · Happ: $happCount",
+                    )
                     renderHappDevices(keys.optJSONObject("happ")?.optJSONArray("devices"))
                     snapshot.optString("support_url").takeIf { isHttpsUrl(it) }?.let { supportUrl = it }
                     refreshSessions(generation, token)
@@ -857,7 +874,10 @@ internal class ProfileFlows(
                 host.runOnUiThread {
                     if (generation == refreshGeneration && isCurrent(token)) {
                         subscriptionText?.text = host.uiCopy("не удалось загрузить данные аккаунта.")
-                        deviceSummaryText?.text = host.uiCopy("проверьте подключение и откройте профиль снова.")
+                        deviceSummaryText?.text = copy(
+                            "проверьте подключение и откройте профиль снова.",
+                            "check your connection and reopen the profile.",
+                        )
                         setActionStatus(copy("повторить загрузку", "retry loading"), true) { refreshProfile() }
                     }
                 }
@@ -905,7 +925,7 @@ internal class ProfileFlows(
         container.removeAllViews()
         for (index in 0 until (devices?.length() ?: 0)) {
             val device = devices?.optJSONObject(index) ?: continue
-            val model = device.optString("model").ifBlank { host.uiCopy("Устройство Happ") }.take(64)
+            val model = device.optString("model").ifBlank { copy("устройство Happ", "Happ device") }.take(64)
             val platform = device.optString("os").trim()
             val version = device.optString("os_version").trim()
             val os = if (platform.isNotEmpty() && version.startsWith(platform, ignoreCase = true)) version
@@ -935,7 +955,7 @@ internal class ProfileFlows(
             }, spaced = true)
         }
         if (container.childCount == 0) {
-            container.addView(host.note("пока нет зарегистрированных устройств happ.", MUTED))
+            container.addView(host.note(copy("пока нет устройств Happ.", "no Happ devices yet."), MUTED))
         }
     }
 
@@ -1152,7 +1172,10 @@ internal class ProfileFlows(
                 val label = listOf(host.uiCopy("все ключи"), "AmneziaWG", "Happ")[index]
                 AppDialog.Builder(host)
                     .setTitle(host.uiCopy("Сбросить $label?"))
-                    .setMessage(host.uiCopy("Действие отзовёт текущие ключи $label и может временно отключить устройства. Продолжить?"))
+                    .setMessage(if (DeyttUi.style == InterfaceStyle.MATERIAL) copy(
+                        "Старые ключи перестанут работать. Устройства могут отключиться. Уже открытое соединение может работать до переподключения.",
+                        "Old keys will stop working. Devices may disconnect. An existing connection may stay active until it reconnects.",
+                    ) else host.uiCopy("Действие отзовёт текущие ключи $label и может временно отключить устройства. Продолжить?"))
                     .setNegativeButton(host.uiCopy("Отмена"), null)
                     .setPositiveButton(host.uiCopy("Сбросить")) { _, _ -> resetKeys(token, scope) }
                     .show()

@@ -13,9 +13,13 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <None Include="native\win-x64\deytt_core.dll" Link="deytt_core.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('native\win-x64\deytt_core.dll')" />
+    <None Include="native\win-x64\deytt_core.dll" Link="deytt_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('native\win-x64\deytt_core.dll') And !$(RuntimeIdentifier.StartsWith('linux')) And ('$(RuntimeIdentifier)' != '' Or '$(OS)' == 'Windows_NT')" />
+    <None Include="native\linux-x64\libdeytt_core.so" Link="libdeytt_core.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('native\linux-x64\libdeytt_core.so') And ($(RuntimeIdentifier.StartsWith('linux')) Or '$(OS)' != 'Windows_NT')" />
   </ItemGroup>
-  <Target Name="BuildRustCore" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT' And !Exists('native\win-x64\deytt_core.dll')">
+  <Target Name="BuildRustCore" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT' And !$(RuntimeIdentifier.StartsWith('linux')) And !Exists('native\win-x64\deytt_core.dll')">
     <Exec Command="powershell -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\scripts\build-rust-core.ps1&quot;" />
+  </Target>
+  <Target Name="BuildRustCoreLinux" BeforeTargets="BeforeBuild" Condition="'$(OS)' != 'Windows_NT' And !Exists('native/linux-x64/libdeytt_core.so')">
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../scripts/build-rust-core.sh&quot;" />
   </Target>
 </Project>

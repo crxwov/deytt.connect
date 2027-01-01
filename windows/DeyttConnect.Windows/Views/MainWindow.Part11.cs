@@ -145,11 +145,70 @@ public partial class MainWindow : Window
         if (OperatingSystem.IsLinux())
         {
             await RefreshVpnStatusAsync();
-            var message = _vpnServiceAvailable
-                ? Copy("служба отвечает. можно подключиться с главного экрана.",
-                    "the service is running. you can connect from the home screen.")
-                : Copy("дайте своему аккаунту доступ к vpn один раз:\nsudo usermod -aG deytt-connect \"$USER\"\nзатем выйдите из сеанса linux и войдите снова. если служба выключена, запустите её:\nsudo systemctl enable --now deytt-connect.socket",
-                    "grant your account vpn access once:\nsudo usermod -aG deytt-connect \"$USER\"\nthen sign out of linux and back in. if the service is disabled, start it with:\nsudo systemctl enable --now deytt-connect.socket");
+            if (_vpnServiceAvailable)
+            {
+                ShowInfoDialog(Copy("служба vpn", "vpn service"),
+                    Copy("служба отвечает. можно подключиться с главного экрана.",
+                        "the service is running. you can connect from the home screen."));
+                return;
+            }
+
+            var userName = Environment.UserName;
+            var validUser = System.Text.RegularExpressions.Regex.IsMatch(
+                userName, "^[a-zA-Z0-9_.-]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            var pkexecPath = File.Exists("/usr/bin/pkexec") ? "/usr/bin/pkexec" : "pkexec";
+            if (validUser && File.Exists("/usr/bin/pkexec"))
+            {
+                _vpnActionInProgress = true;
+                RenderActiveTabPreservingScroll();
+                try
+                {
+                    var start = new ProcessStartInfo(pkexecPath)
+                    {
+                        UseShellExecute = false,
+                        RedirectStandardError = true,
+                    };
+                    start.ArgumentList.Add("/bin/sh");
+                    start.ArgumentList.Add("-c");
+                    start.ArgumentList.Add(
+                        "set -eu; [ -f /usr/lib/sysusers.d/deytt-connect.conf ] && systemd-sysusers /usr/lib/sysusers.d/deytt-connect.conf || true; usermod -aG deytt-connect \"$1\"; systemctl daemon-reload; systemctl enable --now deytt-connect.socket; systemctl try-restart deytt-connect.service");
+                    start.ArgumentList.Add("deytt-service-setup");
+                    start.ArgumentList.Add(userName);
+                    using var process = Process.Start(start);
+                    if (process is not null)
+                    {
+                        await process.WaitForExitAsync();
+                        if (process.ExitCode == 0)
+                        {
+                            await RefreshVpnStatusAsync();
+                            ShowInfoDialog(Copy("служба vpn", "vpn service"),
+                                _vpnServiceAvailable
+                                    ? Copy("служба запущена и готова к работе.",
+                                        "the service is running and ready.")
+                                    : Copy("доступ настроен и служба запущена. выйдите из сеанса linux и войдите снова, чтобы группа применилась.",
+                                        "access configured and service started. sign out and back in so the new group membership takes effect."));
+                            return;
+                        }
+                        if (process.ExitCode is 126 or 127)
+                        {
+                            ShowInfoDialog(Copy("служба vpn", "vpn service"),
+                                Copy("запрос прав администратора отменён.", "administrator prompt was cancelled."));
+                            return;
+                        }
+                    }
+                }
+                catch
+                {
+                }
+                finally
+                {
+                    _vpnActionInProgress = false;
+                    RenderActiveTabPreservingScroll();
+                }
+            }
+
+            var message = Copy("дайте своему аккаунту доступ к vpn один раз:\nsudo usermod -aG deytt-connect \"$USER\"\nзатем выйдите из сеанса linux и войдите снова. если служба выключена, запустите её:\nsudo systemctl enable --now deytt-connect.socket",
+                "grant your account vpn access once:\nsudo usermod -aG deytt-connect \"$USER\"\nthen sign out of linux and back in. if the service is disabled, start it with:\nsudo systemctl enable --now deytt-connect.socket");
             ShowInfoDialog(Copy("служба vpn", "vpn service"), message);
             return;
         }
@@ -320,7 +379,8 @@ public partial class MainWindow : Window
         Services.UiDiagnostics.Log("RefreshAccountDataAsync started");
         if (_sessionToken == token)
         {
-            ClearAwgTraffic("loading");
+            if (_awgTraffic is null && _proxyTraffic is null)
+                ClearAwgTraffic("loading");
             if (IsVisible)
                 RenderActiveTabPreservingScroll();
         }
@@ -328,8 +388,7 @@ public partial class MainWindow : Window
             ? _telegramApi.GetAccountAsync(token, cancellationToken)
             : Task.FromResult(verifiedAccount);
         var subscriptionTask = _telegramApi.GetSubscriptionAsync(token, cancellationToken, progress);
-        var awgTrafficTask = LoadAwgTrafficForRefreshAsync(token, cancellationToken);
-        var proxyTrafficTask = LoadProxyTrafficForRefreshAsync(token, cancellationToken);
+        var trafficTask = LoadTrafficForRefreshAsync(token, cancellationToken);
         var avatarTask = RefreshTelegramAvatarAsync(token, cancellationToken);
         if (verifiedAccount is not null)
         {
@@ -340,27 +399,35 @@ public partial class MainWindow : Window
 
         try
         {
-            await Task.WhenAll(accountTask, subscriptionTask, awgTrafficTask, proxyTrafficTask, avatarTask);
+            await Task.WhenAll(accountTask, subscriptionTask, trafficTask, avatarTask);
             if (_sessionToken != token)
                 return false;
             _account = await accountTask;
             _keysSnapshot = await subscriptionTask;
-            var awgTraffic = await awgTrafficTask;
-            _awgTraffic = awgTraffic.Traffic;
-            _awgTrafficState = awgTraffic.State;
-            var proxyTraffic = await proxyTrafficTask;
-            _proxyTraffic = proxyTraffic.Traffic;
-            _proxyTrafficState = proxyTraffic.State;
+            var traffic = await trafficTask;
+            if (traffic.AwgState != "error" || _awgTraffic is null)
+            {
+                _awgTraffic = traffic.Awg;
+                _awgTrafficState = traffic.AwgState;
+            }
+            if (traffic.ProxyState != "error" || _proxyTraffic is null)
+            {
+                _proxyTraffic = traffic.Proxy;
+                _proxyTrafficState = traffic.ProxyState;
+            }
             _routes = _keysSnapshot.Routes;
             _profileLoadIssue = _keysSnapshot.HappAvailable
                 ? null
-                : Copy("Активная подписка не найдена", "No active subscription found");
+                : _account?.Subscription?.IsExpired == true
+                    ? Copy("Подписка истекла", "Subscription expired")
+                    : Copy("Активная подписка не найдена", "No active subscription found");
             if (!_routes.Any(route => route.Id == _selectedRoute))
             {
                 _selectedRoute = "auto";
                 SavePreferences();
             }
-            Services.UiDiagnostics.Log($"RefreshAccountDataAsync success (happAvailable={_keysSnapshot.HappAvailable}, routes={_routes.Count})");
+            Services.UiDiagnostics.Log($"RefreshAccountDataAsync success (happAvailable={_keysSnapshot.HappAvailable}, routes={_routes.Count}, awg={_awgTrafficState}, proxy={_proxyTrafficState})");
+            UpdateHomeGlobePresentation();
             return _keysSnapshot.HappAvailable;
         }
         catch (TelegramApiException error) when (error.IsUnauthorized)
@@ -381,11 +448,19 @@ public partial class MainWindow : Window
         {
             if (_sessionToken != token)
                 return false;
-            if (_sessionToken == token && awgTrafficTask.IsCompletedSuccessfully)
+            if (_sessionToken == token && trafficTask.IsCompletedSuccessfully)
             {
-                var awgTraffic = awgTrafficTask.Result;
-                _awgTraffic = awgTraffic.Traffic;
-                _awgTrafficState = awgTraffic.State;
+                var traffic = trafficTask.Result;
+                if (traffic.AwgState != "error" || _awgTraffic is null)
+                {
+                    _awgTraffic = traffic.Awg;
+                    _awgTrafficState = traffic.AwgState;
+                }
+                if (traffic.ProxyState != "error" || _proxyTraffic is null)
+                {
+                    _proxyTraffic = traffic.Proxy;
+                    _proxyTrafficState = traffic.ProxyState;
+                }
             }
             if (accountTask.IsCompletedSuccessfully)
                 _account = accountTask.Result;
@@ -397,18 +472,19 @@ public partial class MainWindow : Window
                     "The subscription has no available routes. Check it and refresh again later.")
                 : Copy("Не удалось загрузить маршруты. Повтори обновление позже.",
                     "Could not load routes. Try refreshing again later.");
+            UpdateHomeGlobePresentation();
             return false;
         }
     }
 
-    private async Task<(string State, TelegramAwgTraffic? Traffic)> LoadProxyTrafficForRefreshAsync(
+    private async Task<(string AwgState, TelegramAwgTraffic? Awg, string ProxyState, TelegramAwgTraffic? Proxy)> LoadTrafficForRefreshAsync(
         string token,
         CancellationToken cancellationToken)
     {
         try
         {
-            var traffic = await _telegramApi.GetProxyTrafficAsync(token, cancellationToken);
-            return (traffic is null ? "absent" : "ready", traffic);
+            var (awg, proxy) = await _telegramApi.GetTrafficAsync(token, cancellationToken);
+            return (awg is null ? "absent" : "ready", awg, proxy is null ? "absent" : "ready", proxy);
         }
         catch (TelegramApiException error) when (error.IsUnauthorized)
         {
@@ -420,7 +496,8 @@ public partial class MainWindow : Window
         }
         catch (Exception error) when (error is TelegramApiException or HttpRequestException or OperationCanceledException or IOException)
         {
-            return ("error", null);
+            Services.UiDiagnostics.Log($"traffic refresh failed: {error.GetType().Name} {error.Message}");
+            return ("error", null, "error", null);
         }
     }
 

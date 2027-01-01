@@ -103,6 +103,12 @@
     "финляндия": "Finland",
     "милан": "Milan",
     "италия": "Italy",
+    "варшава": "Warsaw",
+    "польша": "Poland",
+    "торонто": "Toronto",
+    "канада": "Canada",
+    "нью-йорк": "New York",
+    "сша": "USA",
     "выход": "Exit",
     "санкт-петербург": "Saint Petersburg",
     "россия": "Russia",
@@ -271,12 +277,23 @@
         const v = vector(point[1], point[0]);
         return { x: total.x + v.x, y: total.y + v.y, z: total.z + v.z };
       }, { x: 0, y: 0, z: 0 })));
-      const name = code === "us" ? "\u0441\u0448\u0430"
-        : code === "pl" ? "польша"
-        : code === "ca" ? "канада"
-        : country.name || code.toUpperCase();
-      const coords = code === "ca" ? { lat: 56.1304, lon: -106.3468 } : inlandCenter(polygon, center);
-      LOCATIONS[code] = { code, city: name, country: name, countryId: country.id, ...coords };
+      const SERVER_CITIES = {
+        de: ["франкфурт", "германия", 50.1109, 8.6821],
+        nl: ["амстердам", "нидерланды", 52.3676, 4.9041],
+        fi: ["хельсинки", "финляндия", 60.1699, 24.9384],
+        it: ["милан", "италия", 45.4642, 9.1900],
+        ru: ["санкт-петербург", "россия", 59.9343, 30.3351],
+        pl: ["варшава", "польша", 52.2297, 21.0122],
+        ca: ["торонто", "канада", 43.6532, -79.3832],
+        us: ["нью-йорк", "сша", 40.7128, -74.0060]
+      };
+      const serverMeta = SERVER_CITIES[code];
+      const name = serverMeta ? serverMeta[1] : country.name || code.toUpperCase();
+      const city = serverMeta ? serverMeta[0] : name;
+      const coords = serverMeta
+        ? { lat: serverMeta[2], lon: serverMeta[3] }
+        : (code === "ca" ? { lat: 56.1304, lon: -106.3468 } : inlandCenter(polygon, center));
+      LOCATIONS[code] = { code, city, country: name, countryId: country.id, ...coords };
       LOCATION_ORDER.push(code);
       ROUTES[code] = { title: LOCATIONS[code].city, eyebrow: "", nodes: [code], links: [], steps: [], description: "" };
     }
@@ -586,12 +603,16 @@
         if (event.key === "ArrowDown") this.targetLat = clamp(this.targetLat - 7, -62, 72);
         if (event.key === "+" || event.key === "=") this.targetZoom = clamp(this.targetZoom * 1.18, .82, MAX_ZOOM);
         if (event.key === "-" || event.key === "_") this.targetZoom = clamp(this.targetZoom / 1.18, .82, MAX_ZOOM);
-        if (event.key === "0") this.targetZoom = 1;
+        if (event.key === "0") {
+          if (this.root.id === "stage-home" && window.deyttResetMapView) return window.deyttResetMapView();
+          this.targetZoom = this.options.initialZoom || 1;
+        }
         this.setInteractionQuality(true);
         this.markMapDirty();
         this.start();
       });
-      new ResizeObserver(() => this.resize()).observe(this.canvas);
+      const resizeObserver = new ResizeObserver(() => this.resize());
+      resizeObserver.observe(this.canvas);
       window.addEventListener("resize", () => this.resize());
       new IntersectionObserver((entries) => {
         this.visible = entries[0].isIntersecting;
@@ -672,10 +693,13 @@
           : Math.min(this.width * 0.33, this.height * 0.48);
       this.targetCenterX = this.width * (this.width >= 1180 && !this.root.classList.contains("is-zoomed") && !this.root.classList.contains("is-immersive") ? .34 : .5);
       if (tiled && !this.root.classList.contains("is-zoomed")) this.targetCenterX = globeWidth / 2;
-      if (!Number.isFinite(this.centerX) || previousWidth !== this.width) this.centerX = this.targetCenterX;
+
       this.targetCenterY = this.height * (this.root.classList.contains("is-zoomed") || this.root.classList.contains("is-immersive") ? .62 : .5);
       if (tiled) this.targetCenterY = this.height / 2 + 27;
-      if (!Number.isFinite(this.centerY) || previousHeight !== this.height) this.centerY = this.targetCenterY;
+      if (!Number.isFinite(this.centerX) || previousWidth !== this.width || this.reducedMotion.matches || this.root.classList.contains("reduce-motion"))
+        this.centerX = this.targetCenterX;
+      if (!Number.isFinite(this.centerY) || previousHeight !== this.height || this.reducedMotion.matches || this.root.classList.contains("reduce-motion"))
+        this.centerY = this.targetCenterY;
       this.markMapDirty();
       if (this.currentBasis) {
         // ResizeObserver runs after RAF and before paint. Replacing a canvas
@@ -758,6 +782,32 @@
       const windowsHome = document.documentElement.dataset.atlasProfile === "windows";
       const observatory = this.variant === "observatory";
       const appTheme = document.documentElement.dataset.appTheme;
+      if (windowsHome && document.documentElement.hasAttribute("data-material")) {
+        const dark = appTheme !== "light";
+        const node = dark ? "#E4D5FF" : "#624695";
+        const route = dark ? "#F1EBFF" : "#51426F";
+        return {
+          matte: true, routeFocus: true, grid: null, sphereLight: dark ? "#655B79" : "#E8D4F8",
+          sphereMid: dark ? "#514862" : "#D1AFE9", sphereShade: dark ? "#393247" : "#C39FDD",
+          rimLight: dark ? "#CFC2EF" : "#FFF3FF", sphereEdge: "transparent",
+          atmosphere: "transparent", atmosphereSoft: "transparent",
+          land: dark ? "#9584A7" : "#D7B9EF", landDim: dark ? "#807090" : "#CDAAE8",
+          landHot: dark ? "#AA98C6" : "#F2DFFF", landHighlight: dark ? "#BFB2CE" : "#F1DFFF",
+          landShadow: dark ? "#110A2066" : "#67398680",
+          landWall: dark ? "#463B54" : "#AA82C9", landLip: dark ? "#C6BADC" : "#FFF1FF",
+          limb: dark ? "#181425" : "#A164C7", landRelief: dark ? "#463B54" : "#AA82C9",
+          landLow: dark ? "#6B5C7C" : "#BF96DD",
+          border: dark ? "#423752" : "#AB85C8", borderAlpha: .32, borderWidth: .85,
+          borderHot: node, borderGlow: "transparent", route, routeHot: node,
+          material: true, upload: route, download: dark ? "#B5C4FF" : "#4358AC",
+          control: dark ? "#D5A9F5" : "#873BAA", node, nodeCore: node,
+          particle: "#FFFFFF", trafficGlow: dark, lineEdgeAlpha: dark ? 0 : .3,
+          label: dark ? "#F4EEFC" : "#292139", labelMuted: dark ? "#CFC5DE" : "#5F5570",
+          labelBg: dark ? "#272330" : "#FFFFFF", labelLeader: node, labelBorder: node,
+          nodeHalo: dark ? "#B5A2E8" : "#9B82D0", nodeHoverHalo: dark ? "#B5A2E8" : "#9B82D0",
+          nodeUserHalo: dark ? "#B5A2E8" : "#9B82D0"
+        };
+      }
       if (windowsHome && appTheme === "light") return {
         sphereLight: "#e3e3e3", sphereMid: "#c9c9c9", sphereShade: "#a8a8a8",
         sphereEdge: "rgba(50,50,50,.3)", grid: null,
@@ -823,6 +873,18 @@
       const x = this.centerX;
       const y = this.centerY;
       const radius = this.radius * this.zoom;
+
+      if (colors.routeFocus) {
+        const ocean = context.createRadialGradient(x - radius * .21, y - radius * .24, 0, x, y, radius);
+        ocean.addColorStop(0, colors.sphereLight);
+        ocean.addColorStop(.52, colors.sphereMid);
+        ocean.addColorStop(1, colors.sphereShade);
+        context.fillStyle = ocean;
+        context.beginPath();
+        context.arc(x, y, radius, 0, TAU);
+        context.fill();
+        return;
+      }
 
       /* Outer atmosphere: a wide luminous halo that breathes slightly while
        * the camera moves, drawn behind the sphere so land and routes stay
@@ -1133,6 +1195,10 @@
         }));
       };
       traceLand();
+      if (colors.routeFocus) {
+        this.drawMaterialLand(landPath, colors, globeRadius);
+        return;
+      }
       context.save();
       const isLight = document.documentElement.dataset.theme === "light";
       const relief = (this.options.landDepth === false && !isLight) ? 0 : (isLight ? 1.5 : clamp(globeRadius * .014, 2, 5));
@@ -1163,6 +1229,55 @@
       context.restore();
     }
 
+    drawMaterialLand(path, colors, radius) {
+      const ctx = this.context;
+      const x = this.centerX, y = this.centerY;
+      const depth = clamp(radius * .006, .8, 1.8);
+      const pixelDepth = depth * ctx.getTransform().a;
+      ctx.save();
+      ctx.translate(depth * .45, depth);
+      ctx.fillStyle = colors.landWall;
+      ctx.shadowOffsetX = pixelDepth * .45;
+      ctx.shadowOffsetY = pixelDepth * .8;
+      ctx.shadowBlur = pixelDepth * 1.8;
+      ctx.shadowColor = colors.landShadow;
+      ctx.fill(path, "evenodd");
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(-depth * .24, -depth * .38);
+      ctx.fillStyle = colors.landLip;
+      ctx.fill(path, "evenodd");
+      ctx.restore();
+      const face = ctx.createRadialGradient(x - .42 * radius, y - .64 * radius, 0,
+        x - .12 * radius, y - .22 * radius, radius * 1.25);
+      face.addColorStop(0, colors.landHighlight);
+      face.addColorStop(.48, colors.land);
+      face.addColorStop(.75, colors.landDim);
+      face.addColorStop(1, colors.landLow);
+      ctx.fillStyle = face;
+      ctx.fill(path, "evenodd");
+
+      if (this.fastGeography) return;
+      if (!this.landGrain) {
+        const tile = document.createElement("canvas");
+        tile.width = tile.height = 128;
+        const paint = tile.getContext("2d");
+        const pixels = paint.createImageData(tile.width, tile.height);
+        let seed = 17;
+        for (let i = 0; i < pixels.data.length; i += 4) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = seed >>> 24;
+          pixels.data[i + 3] = 9;
+        }
+        paint.putImageData(pixels, 0, 0);
+        this.landGrain = ctx.createPattern(tile, "repeat");
+      }
+      this.landGrain.setTransform(ctx.getTransform().inverse());
+      ctx.fillStyle = this.landGrain;
+      ctx.fill(path, "evenodd");
+    }
+
     isLocationAvailable(key) {
       if (this.activeRouteNodeKeys().includes(key) && LOCATIONS[key]) return true;
       if (key === "moscow" || key === "spb") return false;
@@ -1183,15 +1298,15 @@
       const english = this.language === "en";
       const windowsHome = document.documentElement.dataset.atlasProfile === "windows";
       const dark = document.documentElement.dataset.theme !== "light";
-      const contrast = windowsHome
+      const contrast = windowsHome && !colors.material
         ? dark
           ? { upload: "#FF7798", uploadHot: "#FFE2EA", download: "#FFCE55", downloadHot: "#FFF4CB", control: "#AF8CFF", controlHot: "#EFE5FF" }
           : { upload: "#FF5278", uploadHot: "#FFCDDD", download: "#F6AD11", downloadHot: "#FFE9A6", control: "#824BFF", controlHot: "#D9C5FF" }
         : colors;
       return [
-        { id: "upload", label: english ? "Outbound data" : "исходящие данные", direction: "forward", color: contrast.upload || contrast.routeHot, bright: contrast.uploadHot || contrast.routeHot, lane: .07, duration: 3400, phase: 0 },
-        { id: "download", label: english ? "Return traffic" : "ответный трафик", direction: "reverse", color: contrast.download || contrast.route, bright: contrast.downloadHot || contrast.routeHot, lane: .17, duration: 3000, phase: .34 },
-        { id: "control", label: english ? "Service traffic" : "служебный трафик", direction: "forward", color: contrast.control || (dark ? "#D58CFF" : "#E052C0"), bright: contrast.controlHot || contrast.routeHot, lane: .27, duration: 3800, phase: .68 }
+        { id: "upload", label: english ? "Outbound data" : "исходящие данные", direction: "forward", color: contrast.upload || contrast.routeHot, bright: colors.material ? colors.upload : contrast.uploadHot || contrast.routeHot, lane: colors.material ? -1 : .07, duration: 3400, phase: 0 },
+        { id: "download", label: english ? "Return traffic" : "ответный трафик", direction: "reverse", color: contrast.download || contrast.route, bright: colors.material ? colors.download : contrast.downloadHot || contrast.routeHot, lane: colors.material ? 0 : .17, duration: 3000, phase: .34 },
+        { id: "control", label: english ? "Service traffic" : "служебный трафик", direction: "forward", color: contrast.control || (dark ? "#D58CFF" : "#E052C0"), bright: colors.material ? colors.control : contrast.controlHot || contrast.routeHot, lane: colors.material ? 1 : .27, duration: 3800, phase: .68 }
       ];
     }
 
@@ -1205,6 +1320,14 @@
       const end = this.projectVector(to, 1.008);
       const point = this.projectVector(slerp(from, to, amount), 1.008);
       const distance = Math.hypot(end.x - start.x, end.y - start.y);
+      // Android uses integer lanes (-1, 0, 1). Classic uses fractional offsets.
+      if (Number.isInteger(laneOffset)) {
+        const dx = end.x - start.x, dy = end.y - start.y;
+        const normal = (Math.sign(dx) || Math.sign(dy)) / Math.max(distance, .001);
+        const height = Math.min(distance * .25, 30) - laneOffset * Math.min(distance * .205, 8);
+        const bow = 4 * amount * (1 - amount) * height * normal;
+        return { x: point.x + dy * bow, y: point.y - dx * bow, z: point.z };
+      }
       // A shared geographic anchor at either end, with three visibly different
       // bows above the surface. Reversing a flow never changes its lane.
       return { x: point.x, y: point.y - Math.sin(amount * Math.PI) * distance * laneOffset, z: point.z };
@@ -1419,7 +1542,7 @@
           if (point.z <= -.02) continue;
           if (!this.reducedMotion.matches && packet === 0)
             this.drawPacketTrail(directedLinks, position, lane, stream, elapsed);
-          this.drawPacketDot(point.x, point.y, stream, packet % 4 === 0, 1, .86 + (packet % 3) * .14);
+          this.drawPacketDot(point.x, point.y, stream, packet % 4 === 0, colors.material ? Math.min(1, elapsed / 280) : 1, .86 + (packet % 3) * .14);
           this.packetHits.push({ x: point.x, y: point.y, stream, fromKey, toKey, sequence: packet + 1, hop: linkIndex + 1, noOrigin: false });
         }
       });
@@ -1666,6 +1789,22 @@
       const isCandidate = !isUser && !isExit && ((this.route === "auto" && ROUTES.auto.nodes.includes(key)) || this.availableLocationKeys.has(key));
       const hovered = this.hovered === key;
 
+      if (colors.material) {
+        const radius = hovered ? 4.2 : isUser ? 3.4 : isExit ? 3.6 : 2.6;
+        context.save();
+        context.beginPath();
+        context.arc(projected.x, projected.y, radius, 0, TAU);
+        context.fillStyle = colors.node;
+        context.shadowColor = colors.node;
+        context.shadowBlur = hovered ? 6 : isExit || isUser ? 4 : 3;
+        context.fill();
+        context.shadowBlur = 0;
+        context.lineWidth = 1;
+        context.strokeStyle = hovered || isExit || isUser ? colors.borderHot : colors.border;
+        context.stroke();
+        context.restore();
+        return;
+      }
       let nodeFill = "#60A5FA";
       let nodeStroke = "#93C5FD";
       let haloColor = "rgba(96, 165, 250, 0.18)";
@@ -1736,6 +1875,7 @@
       const isExit = !isUser && this.activeRouteNodeKeys().includes(key);
       const active = isUser || isExit;
       const isHovered = this.hovered === key;
+      if (colors.material && !active && this.route !== "auto" && !isHovered) return;
       const context = this.context;
       const location = isUser ? this.userLocation : LOCATIONS[key];
       if (!location) return;
@@ -1743,28 +1883,33 @@
       const compact = this.width < 820;
       const countryNames = { RU: "россия", NL: "нидерланды", DE: "германия", FI: "финляндия", IT: "италия" };
       
+      const home = window.deyttHomePresentation;
+      const selected = colors.material && isExit && home?.countryCode?.toLowerCase() === key;
       const title = isUser
         ? (this.copy(location.city) || this.copy("ваша сеть"))
-        : this.copy(location.city || location.country);
+        : (selected && home.city) || this.copy(location.city || location.country);
+      const country = (selected && home.country) || this.copy(location.country);
       const meta = isUser
         ? this.copy(countryNames[location.country?.toUpperCase()] || location.country || "вход в сеть")
-        : this.copy(location.country);
+        : title.toLowerCase() === country.toLowerCase() ? ""
+        : country;
 
-      const height = 34;
+      const materialLabel = Boolean(colors.material);
+      const height = materialLabel ? (meta ? 31 : 23) : 34;
       const fontFamily = this.options.labelFontFamily || '"Segoe UI", sans-serif';
 
       this._labelWidthCache = this._labelWidthCache || new Map();
-      const cacheKey = `${key}_${compact ? 1 : 0}_${title}_${meta}`;
+      const cacheKey = `${key}_${compact ? 1 : 0}_${materialLabel ? 1 : 0}_${title}_${meta}`;
       let width = this._labelWidthCache.get(cacheKey);
       if (!width) {
         context.save();
-        context.font = "600 11.5px " + fontFamily;
+        context.font = `600 ${materialLabel ? 11 : 11.5}px ` + fontFamily;
         const titleWidth = context.measureText(title).width;
-        context.font = "500 9.5px " + fontFamily;
+        context.font = `500 ${materialLabel ? 9 : 9.5}px ` + fontFamily;
         const metaWidth = meta ? context.measureText(meta).width : 0;
         context.restore();
         const textWidth = Math.max(titleWidth, metaWidth);
-        width = Math.round(textWidth + 35);
+        width = Math.round(textWidth + (materialLabel ? 18 : 35));
         this._labelWidthCache.set(cacheKey, width);
       }
 
@@ -1824,7 +1969,7 @@
       const endY = top + height / 2;
 
       // Draw rigid, perfectly locked leader line on canvas
-      const leaderColor = isHovered ? "#FFFFFF" : isUser ? "#38BDF8" : isExit ? "#34D399" : "#60A5FA";
+      const leaderColor = colors.material ? colors.labelLeader : isHovered ? "#FFFFFF" : isUser ? "#38BDF8" : isExit ? "#34D399" : "#60A5FA";
       context.save();
       context.beginPath();
       context.moveTo(point.x, point.y);
@@ -1881,6 +2026,7 @@
         this.activeLabelsThisFrame.add(key);
 
         const newClass = "atlas-glass-label" +
+          (materialLabel && !meta ? " is-single-line" : "") +
           (isUser ? " is-user" : "") +
           (isExit ? " is-exit" : "") +
           (isHovered ? " is-hovered" : "") +
@@ -1889,10 +2035,12 @@
           el.className = newClass;
         }
 
-        const expectedHtml = `<span class="atlas-glass-label__pip"></span><div class="atlas-glass-label__col"><span class="atlas-glass-label__title">${title}</span>${meta ? `<span class="atlas-glass-label__country">${meta}</span>` : ""}</div>`;
-        if (el._currentHtml !== expectedHtml) {
-          el.innerHTML = expectedHtml;
-          el._currentHtml = expectedHtml;
+        if (el._title !== title || el._meta !== meta) {
+          el.innerHTML = '<span class="atlas-glass-label__pip"></span><div class="atlas-glass-label__col"><span class="atlas-glass-label__title"></span><span class="atlas-glass-label__country"></span></div>';
+          el.querySelector(".atlas-glass-label__title").textContent = title;
+          el.querySelector(".atlas-glass-label__country").textContent = meta || "";
+          el._title = title;
+          el._meta = meta;
         }
 
         if (horizonFade <= 0.02) {
@@ -1986,9 +2134,9 @@
             const r = clipRadius;
             const shade = context.createRadialGradient(x - .39 * r, y - .48 * r, .17 * r, x - .23 * r, y - .30 * r, 1.42 * r);
             shade.addColorStop(0, "rgba(5,5,5,0)");
-            shade.addColorStop(.5, "rgba(5,5,5,.12)");
-            shade.addColorStop(.83, "rgba(5,5,5,.52)");
-            shade.addColorStop(1, "rgba(5,5,5,.95)");
+            shade.addColorStop(.5, colors.material ? "rgba(5,5,5,.025)" : "rgba(5,5,5,.12)");
+            shade.addColorStop(.83, colors.material ? "rgba(5,5,5,.10)" : "rgba(5,5,5,.52)");
+            shade.addColorStop(1, colors.material ? "rgba(5,5,5,.30)" : "rgba(5,5,5,.95)");
             context.fillStyle = shade;
             context.fillRect(x - r, y - r, 2 * r, 2 * r);
           }

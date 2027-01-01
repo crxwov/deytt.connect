@@ -18,11 +18,13 @@ import space.deytt.l3ap.L3apProxyBackend
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Runs embedded libl3ap_jni.so in its own process so its Go runtime never collides with libbox. */
 internal object L3apTunnelController {
     private const val ACTION_START = "space.deytt.connect.action.L3AP_START"
     private const val ACTION_STOP = "space.deytt.connect.action.L3AP_STOP"
+    private const val ACTION_REPROBE = "space.deytt.connect.action.L3AP_REPROBE"
     private const val ACTION_PROBE_START = "space.deytt.connect.action.L3AP_PROBE_START"
     private const val ACTION_PROBE_STOP = "space.deytt.connect.action.L3AP_PROBE_STOP"
     private const val EXTRA_PROFILE = "l3ap_profile"
@@ -32,6 +34,34 @@ internal object L3apTunnelController {
     private const val EXTRA_BINDER_BUNDLE = "l3ap_binder_bundle"
     private const val EXTRA_RESULT = "result"
     const val TRANSACT_PROTECT_FD = IBinder.FIRST_CALL_TRANSACTION + 1
+
+    private val startLock = Any()
+    private var pendingStartLatch: CountDownLatch? = null
+    private val pendingStartCancelled = AtomicBoolean(false)
+
+    fun cancelPendingStart() {
+        val latch = synchronized(startLock) {
+            pendingStartCancelled.set(true)
+            pendingStartLatch
+        }
+        latch?.countDown()
+    }
+
+    internal fun registerPendingStart(latch: CountDownLatch) {
+        synchronized(startLock) {
+            pendingStartCancelled.set(false)
+            pendingStartLatch = latch
+        }
+    }
+
+    internal fun clearPendingStart(latch: CountDownLatch) {
+        synchronized(startLock) {
+            if (pendingStartLatch === latch) pendingStartLatch = null
+        }
+    }
+
+    internal fun isPendingStartCancelled(): Boolean =
+        synchronized(startLock) { pendingStartCancelled.get() }
 
     fun start(context: Context, profileJson: String, username: String, password: String, protector: IBinder): Int =
         startInternal(context, ACTION_START, null, profileJson, username, password, protector)
@@ -76,13 +106,27 @@ internal object L3apTunnelController {
             .putExtra(EXTRA_BINDER_BUNDLE, Bundle().apply { putBinder("protector", protector) })
             .putExtra(EXTRA_RESULT, receiver)
         if (!sessionId.isNullOrBlank()) req.putExtra(EXTRA_SESSION_ID, sessionId)
-        context.startService(req) ?: throw IllegalStateException("Не удалось запустить процесс l3ap/2")
-        if (!latch.await(20, TimeUnit.SECONDS)) {
-            if (!sessionId.isNullOrBlank()) stopProbe(context, sessionId) else stop(context)
-            throw IllegalStateException("Запуск l3ap/2 не завершился вовремя")
+        registerPendingStart(latch)
+        try {
+            context.startService(req) ?: throw IllegalStateException("Не удалось запустить процесс l3ap/2")
+            if (isPendingStartCancelled()) {
+                if (!sessionId.isNullOrBlank()) stopProbe(context, sessionId) else stop(context)
+                throw IllegalStateException("Запуск l3ap/2 отменён")
+            }
+            val completed = latch.await(20, TimeUnit.SECONDS)
+            if (isPendingStartCancelled()) {
+                if (!sessionId.isNullOrBlank()) stopProbe(context, sessionId) else stop(context)
+                throw IllegalStateException("Запуск l3ap/2 отменён")
+            }
+            if (!completed) {
+                if (!sessionId.isNullOrBlank()) stopProbe(context, sessionId) else stop(context)
+                throw IllegalStateException("Запуск l3ap/2 не завершился вовремя")
+            }
+            failure?.let { throw IllegalStateException(it) }
+            return boundPort
+        } finally {
+            clearPendingStart(latch)
         }
-        failure?.let { throw IllegalStateException(it) }
-        return boundPort
     }
 
     fun bindForTunnel(context: Context, connection: ServiceConnection): Boolean =
@@ -91,6 +135,12 @@ internal object L3apTunnelController {
     fun stop(context: Context) {
         runCatching {
             context.startService(intent(context).setAction(ACTION_STOP))
+        }
+    }
+
+    fun triggerReprobe(context: Context) {
+        runCatching {
+            context.startService(intent(context).setAction(ACTION_REPROBE))
         }
     }
 
@@ -107,6 +157,7 @@ internal object L3apTunnelController {
     private fun intent(context: Context) = Intent(context, L3apTunnelService::class.java)
 
     internal fun actions() = ACTION_START to ACTION_STOP
+    internal fun reprobeAction() = ACTION_REPROBE
     internal fun probeActions() = ACTION_PROBE_START to ACTION_PROBE_STOP
     internal fun extras() = Triple(EXTRA_PROFILE, EXTRA_USER, EXTRA_PASS) to (EXTRA_BINDER_BUNDLE to EXTRA_RESULT)
     internal fun sessionExtra() = EXTRA_SESSION_ID
@@ -155,7 +206,7 @@ internal class L3apTunnelService : Service() {
                             runCatching { backend.close() }
                             error("Запуск l3ap/2 отменён")
                         }
-                        Log.i("deytt-l3ap", "started port=${backend.port()}")
+                        Log.i("deytt-l3ap", "started port=${backend.port()} stats=${backend.statsJson()}")
                         backend.port()
                     }
                     synchronized(stateLock) { activeStarts-- }
@@ -235,6 +286,15 @@ internal class L3apTunnelService : Service() {
                     stopIfIdle(startId)
                 }
             }
+            L3apTunnelController.reprobeAction() -> {
+                worker.execute {
+                    proxy?.let { backend ->
+                        runCatching { backend.triggerReprobe() }
+                        Log.i("deytt-l3ap", "reprobe triggered on network change")
+                    }
+                    stopIfIdle(startId)
+                }
+            }
             else -> stopIfIdle(startId)
         }
         return START_NOT_STICKY
@@ -292,7 +352,10 @@ internal class L3apTunnelService : Service() {
 
     @Synchronized
     private fun stopCore() {
-        runCatching { proxy?.close() }
+        proxy?.let { p ->
+            runCatching { Log.i("deytt-l3ap", "stopping stats=${p.statsJson()}") }
+            runCatching { p.close() }
+        }
         proxy = null
     }
 

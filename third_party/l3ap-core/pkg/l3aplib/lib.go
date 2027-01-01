@@ -77,7 +77,9 @@ func StartWithProtector(configJSON string, protectFn func(fd int) bool) (*Instan
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	if opts.AutoProbe && opts.LaneMode == "auto" {
+	if opts.LaneMode == "adaptive" {
+		cli.StartAdaptiveTuner(ctx)
+	} else if opts.AutoProbe && opts.LaneMode == "auto" {
 		_, _, _, _, _ = cli.ProbeAndSelectLane(ctx)
 		interval := time.Duration(opts.MonitorIntervalSec) * time.Second
 		cli.StartMonitor(ctx, interval)
@@ -117,6 +119,8 @@ func (i *Instance) StatsJSON() string {
 		"h2_ewma_mbps": h2M,
 		"bytes_sent":   i.px.BytesSent(),
 		"bytes_recv":   i.px.BytesReceived(),
+		"last_err":     i.cli.LastError(),
+		"adaptive":     i.cli.AdaptiveStats(),
 	})
 	return string(b)
 }

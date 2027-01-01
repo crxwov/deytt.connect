@@ -98,7 +98,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
             setPadding(paddingH, paddingV, paddingH, paddingV)
         }
 
-        // Top row: "текущий тариф" + "deytt./ultra" on left, "✓ активна" badge on right
+        // Top row: plan label and name.
         val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -118,6 +118,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
             typeface = interTightRegular
             letterSpacing = 0.02f
             setPadding(0, 0, 0, dp(3))
+            if (DeyttUi.style == InterfaceStyle.MATERIAL) visibility = View.GONE
         }
         labelTariffView = labelTariff
         planLabels.addView(labelTariff)
@@ -177,7 +178,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             val lbl = TextView(context).apply {
-                text = if (isEnInitial) "devices included" else "устройств в тарифе"
+                text = if (isEnInitial) "devices included" else if (DeyttUi.style == InterfaceStyle.MATERIAL) "устройства" else "устройств в тарифе"
                 textSize = 11f
                 setTextColor(0xFFB8B8C6.toInt())
                 typeface = interTightRegular
@@ -185,7 +186,7 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
             labelDevicesView = lbl
             addView(lbl)
             deviceLimitView = TextView(context).apply {
-                text = "10"
+                text = if (DeyttUi.style == InterfaceStyle.MATERIAL) "…" else "10"
                 textSize = 22f
                 setTextColor(Color.WHITE)
                 typeface = unboundedBold
@@ -316,13 +317,16 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
         expiryText: String?,
         isUnlimitedTime: Boolean,
         isActive: Boolean,
-        deviceLimit: Int,
+        deviceLimit: Int?,
         trafficTotalBytes: Long,
         trafficQuotaLimitBytes: Long
     ) {
         val isEn = AppLanguage.current(context) == AppLanguage.EN
-        labelTariffView.text = if (isEn) "current plan" else "текущий тариф"
-        labelDevicesView.text = if (isEn) "devices included" else "устройств в тарифе"
+        labelTariffView.apply {
+            text = if (isEn) "current plan" else "текущий тариф"
+            visibility = if (DeyttUi.style == InterfaceStyle.MATERIAL) View.GONE else View.VISIBLE
+        }
+        labelDevicesView.text = if (isEn) "devices included" else if (DeyttUi.style == InterfaceStyle.MATERIAL) "устройства" else "устройств в тарифе"
         labelTrafficView.text = if (isEn) "traffic" else "трафик"
 
         val rawName = tariffName?.takeIf { it.isNotBlank() } ?: "deytt./connect"
@@ -339,7 +343,11 @@ class StarryPlanCard(context: Context) : FrameLayout(context) {
         }
         heroTextView.setTextColor(if (isActive) Color.WHITE else 0xFFB8B8C6.toInt())
 
-        deviceLimitView.text = if (deviceLimit > 0) deviceLimit.toString() else "∞"
+        deviceLimitView.text = when {
+            deviceLimit == null -> "–"
+            deviceLimit > 0 -> deviceLimit.toString()
+            else -> "∞"
+        }
         trafficView.text = formatBytes(trafficTotalBytes, isEn)
     }
 

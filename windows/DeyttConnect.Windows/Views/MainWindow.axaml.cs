@@ -135,6 +135,7 @@ public partial class MainWindow : Window
         _mapRegionEnabled = preferences.MapRegionEnabled && _mapRegionConsentGranted;
         _reduceMotion = preferences.ReduceMotion;
         _themePreference = preferences.ThemePreference;
+        DeyttTheme.IsMaterial = preferences.InterfaceStyle == "material";
         _windowChromePreference = preferences.WindowChromePreference;
         _customMapPoint = preferences.MapPoint;
         _useSystemWindowChrome = _windowChromePreference == "system";
@@ -272,8 +273,8 @@ public partial class MainWindow : Window
         if (_startupFlowStarted)
             return;
         _startupFlowStarted = true;
-        // Switching to setup destroys a pending WebKit adapter before its first navigation.
-        _homeMapInitializationAllowed = !OperatingSystem.IsLinux();
+        // Keep native WebView2 / WebKit unmounted while SplashOverlay is animating so Win32 HWND airspace never cuts off the splash.
+        _homeMapInitializationAllowed = false;
         UpdateResponsiveLayout();
 
         await Task.Delay(200);
@@ -304,7 +305,8 @@ public partial class MainWindow : Window
         if (!IsVisible)
             return;
 
-        await ShowInitialMapConsentIfNeededAsync();
+        if (UseNativeDesktopShell)
+            await ShowInitialMapConsentIfNeededAsync();
         if (!IsVisible)
             return;
 
@@ -312,12 +314,15 @@ public partial class MainWindow : Window
         if (IsVisible)
             _vpnStatusTimer.Start();
 
-        // Resolve the initial account/setup flow before creating the Windows WebView2
-        // child HWND. Replacing the Home page during controller creation aborts COM init.
+        SplashOverlay.RequestDismiss();
+        await SplashOverlay.WaitForCompletionAsync();
+        if (!IsVisible)
+            return;
+
+        // Materialize WebView2 only after the splash has finished fading out.
         _homeMapInitializationAllowed = true;
         if (IsVisible && _activeTab == MainTab.Home)
             ShowTab(MainTab.Home);
-        SplashOverlay.RequestDismiss();
     }
 
     private void ConfigureNavigation()

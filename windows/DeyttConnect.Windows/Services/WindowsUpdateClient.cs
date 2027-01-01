@@ -228,9 +228,14 @@ public static partial class WindowsUpdateClient
         var assetUrl = ReadFirstString(root, urlKeys);
         var assetSize = ReadFirstInt64(root, sizeKeys);
         var assetDigest = NormalizeDigest(ReadFirstString(root, digestKeys));
-        var assetSignature = targetKind == WindowsUpdatePackageKind.Msi
-            ? ReadFirstString(root, new[] { "windows_msi_signature", "msi_signature", "windows_msi_ed25519_sig" })
-            : null;
+        var assetSignature = targetKind switch
+        {
+            WindowsUpdatePackageKind.Msi => ReadFirstString(root, new[] { "windows_msi_signature", "msi_signature", "windows_msi_ed25519_sig" }),
+            WindowsUpdatePackageKind.Deb => ReadFirstString(root, new[] { "deb_signature", "linux_deb_signature" }),
+            WindowsUpdatePackageKind.Rpm => ReadFirstString(root, new[] { "rpm_signature", "linux_rpm_signature" }),
+            WindowsUpdatePackageKind.Arch => ReadFirstString(root, new[] { "arch_signature", "linux_arch_signature" }),
+            _ => null,
+        };
         if (string.IsNullOrWhiteSpace(assetUrl) || !Uri.TryCreate(assetUrl, UriKind.Absolute, out var uri))
             return null;
 
@@ -312,9 +317,14 @@ public static partial class WindowsUpdateClient
                 var rawUrl = GetJsonString(asset, "browser_download_url");
                 var size = GetJsonInt64(asset, "size");
                 var rawBody = GetJsonString(release, "body");
-                var signature = packageKind == WindowsUpdatePackageKind.Msi
-                    ? TryExtractInlineMsiSignature(rawBody)
-                    : null;
+                var signature = packageKind switch
+                {
+                    WindowsUpdatePackageKind.Msi => TryExtractInlineSignature(rawBody, "msi-sig"),
+                    WindowsUpdatePackageKind.Deb => TryExtractInlineSignature(rawBody, "deb-sig"),
+                    WindowsUpdatePackageKind.Rpm => TryExtractInlineSignature(rawBody, "rpm-sig"),
+                    WindowsUpdatePackageKind.Arch => TryExtractInlineSignature(rawBody, "arch-sig"),
+                    _ => null,
+                };
                 var candidate = new WindowsUpdateRelease(
                     tag,
                     GetJsonString(release, "name") ?? tag,
@@ -467,21 +477,30 @@ public static partial class WindowsUpdateClient
     internal static WindowsUpdatePackageKind GetCurrentInstallationKind(string appBaseDirectory)
     {
         if (OperatingSystem.IsLinux())
-        {
-            var distribution = File.ReadAllLines("/etc/os-release")
-                .Where(line => line.StartsWith("ID=", StringComparison.Ordinal) ||
-                               line.StartsWith("ID_LIKE=", StringComparison.Ordinal))
-                .SelectMany(line => line[(line.IndexOf('=') + 1)..].Trim('"', '\'').Split(' '));
-            if (distribution.Contains("arch"))
-                return WindowsUpdatePackageKind.Arch;
-            if (distribution.Any(id => id is "fedora" or "rhel" or "centos" or "rocky" or "almalinux"))
-                return WindowsUpdatePackageKind.Rpm;
-            return WindowsUpdatePackageKind.Deb;
-        }
+            return DetectLinuxPackageKind(File.Exists("/etc/os-release") ? File.ReadAllLines("/etc/os-release") : []);
 
         return WindowsPortableLayout.FindPortableRoot(appBaseDirectory) is null
             ? WindowsUpdatePackageKind.Msi
             : WindowsUpdatePackageKind.PortableZip;
+    }
+
+    internal static WindowsUpdatePackageKind DetectLinuxPackageKind(IEnumerable<string> osReleaseLines)
+    {
+        var distribution = osReleaseLines
+            .Where(line => line.StartsWith("ID=", StringComparison.Ordinal) ||
+                           line.StartsWith("ID_LIKE=", StringComparison.Ordinal))
+            .SelectMany(line => line[(line.IndexOf('=') + 1)..].Trim('"', '\'').Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .ToArray();
+        if (distribution.Contains("arch", StringComparer.OrdinalIgnoreCase))
+            return WindowsUpdatePackageKind.Arch;
+        if (distribution.Any(id => id.Equals("fedora", StringComparison.OrdinalIgnoreCase) ||
+                                   id.Equals("rhel", StringComparison.OrdinalIgnoreCase) ||
+                                   id.Equals("centos", StringComparison.OrdinalIgnoreCase) ||
+                                   id.Equals("rocky", StringComparison.OrdinalIgnoreCase) ||
+                                   id.Equals("almalinux", StringComparison.OrdinalIgnoreCase) ||
+                                   id.Contains("suse", StringComparison.OrdinalIgnoreCase)))
+            return WindowsUpdatePackageKind.Rpm;
+        return WindowsUpdatePackageKind.Deb;
     }
 
 }

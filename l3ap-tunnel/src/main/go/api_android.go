@@ -59,6 +59,13 @@ func l3apStart(profileJSON, username, password *C.char, protectorHandle C.int64_
 	raw["username"] = u
 	raw["password"] = p
 	raw["socks_addr"] = "127.0.0.1:0"
+	laneMode, _ := raw["lane_mode"].(string)
+	if laneMode == "" || laneMode == "auto" {
+		// Start immediately on h2-frag and progressively self-tune across h2-frag,
+		// h2-plain, h3-udp, h3-hop, and split in the background with zero-drop switches.
+		raw["lane_mode"] = "adaptive"
+		raw["auto_probe"] = false
+	}
 	merged, err := json.Marshal(raw)
 	if err != nil {
 		mu.Lock()

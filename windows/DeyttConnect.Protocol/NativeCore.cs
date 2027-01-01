@@ -1,6 +1,9 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+
+[assembly: InternalsVisibleTo("DeyttConnect.Protocol.Tests")]
 
 namespace DeyttConnect.Protocol;
 
@@ -14,22 +17,31 @@ internal static class NativeCore
         {
             if (name != LibraryName)
                 return IntPtr.Zero;
-            var fileName = OperatingSystem.IsWindows() ? "deytt_core.dll"
-                : OperatingSystem.IsMacOS() ? "libdeytt_core.dylib"
-                : "libdeytt_core.so";
-            var baseDir = AppContext.BaseDirectory;
-            string[] candidates =
-            [
-                Path.Combine(baseDir, fileName),
-                Path.Combine(baseDir, "native", "win-x64", fileName),
-            ];
-            foreach (var candidate in candidates)
+            var rid = OperatingSystem.IsWindows() ? "win-x64"
+                : OperatingSystem.IsMacOS() ? (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "osx-arm64" : "osx-x64")
+                : "linux-x64";
+            foreach (var candidate in GetNativeLibraryCandidates(AppContext.BaseDirectory, OperatingSystem.IsWindows(), OperatingSystem.IsMacOS(), rid))
             {
                 if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out var handle))
                     return handle;
             }
             return IntPtr.Zero;
         });
+    }
+
+    internal static IReadOnlyList<string> GetNativeLibraryCandidates(
+        string baseDir, bool isWindows, bool isMacOs, string? rid = null)
+    {
+        var fileName = isWindows ? "deytt_core.dll"
+            : isMacOs ? "libdeytt_core.dylib"
+            : "libdeytt_core.so";
+        rid ??= isWindows ? "win-x64" : isMacOs ? "osx-arm64" : "linux-x64";
+        return
+        [
+            Path.Combine(baseDir, fileName),
+            Path.Combine(baseDir, "native", rid, fileName),
+            Path.Combine(baseDir, "runtimes", rid, "native", fileName),
+        ];
     }
 
     public sealed record ParsedRouteTagDto(string Country, string Protocol);

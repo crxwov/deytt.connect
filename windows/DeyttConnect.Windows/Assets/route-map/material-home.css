@@ -1,0 +1,410 @@
+/* Material home controls. Load after index.html's inline theme overrides. */
+html[data-material][data-theme="dark"] #stage-home { color-scheme: dark; }
+html[data-material][data-theme="light"] #stage-home { color-scheme: light; }
+
+html[data-material] #stage-home .home-panel-shell {
+  width: min(410px, 33vw) !important;
+  container: material-home / inline-size;
+}
+
+html[data-material] #stage-home .home-panel {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) clamp(56px, 7cqi, 68px);
+  grid-template-areas:
+    "route route"
+    "action measure"
+    "metrics metrics"
+    "error error";
+  gap: 12px !important;
+  align-items: stretch;
+}
+
+html[data-material] #stage-home .home-status-badge,
+html[data-material] #stage-home #home-uptime,
+html[data-material] #stage-home #home-measurement-note {
+  display: none !important;
+}
+
+html[data-material] #stage-home .route-copy { grid-area: route; min-width: 0; }
+
+html[data-material] #stage-home .route-heading {
+  min-height: 84px !important;
+  width: 100%;
+  gap: 14px !important;
+  padding: 14px 18px !important;
+  border: 0 !important;
+  border-radius: 34px !important;
+  background: var(--md-surface) !important;
+  color: var(--md-text) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-home #home-flag {
+  flex: 0 0 54px !important;
+  width: 54px !important;
+  height: 54px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 50% !important;
+  background:
+    radial-gradient(circle at 50% 12%, var(--md-selected) 0 12px, transparent 12.5px),
+    radial-gradient(circle at 77% 23%, var(--md-selected) 0 12px, transparent 12.5px),
+    radial-gradient(circle at 88% 50%, var(--md-selected) 0 12px, transparent 12.5px),
+    radial-gradient(circle at 77% 77%, var(--md-selected) 0 12px, transparent 12.5px),
+    radial-gradient(circle at 50% 88%, var(--md-selected) 0 12px, transparent 12.5px),
+    radial-gradient(circle at 23% 77%, var(--md-selected) 0 12px, transparent 12.5px),
+    radial-gradient(circle at 12% 50%, var(--md-selected) 0 12px, transparent 12.5px),
+    radial-gradient(circle at 23% 23%, var(--md-selected) 0 12px, transparent 12.5px),
+    radial-gradient(circle at 50% 50%, var(--md-selected) 0 15px, transparent 15.5px) !important;
+}
+
+html[data-material] #stage-home #home-flag svg {
+  width: 36px !important;
+  height: auto !important;
+  max-height: 30px !important;
+}
+
+html[data-material] #stage-home #home-flag[data-country="auto"] svg,
+html[data-material] #stage-home #home-flag[data-country="local"] svg {
+  width: 30px !important;
+  height: 30px !important;
+}
+
+html[data-material] #stage-home .route-heading-text {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: visible !important;
+  gap: 3px !important;
+}
+
+html[data-material] #stage-home .home-city {
+  max-width: 100% !important;
+  overflow: visible !important;
+  overflow-wrap: anywhere !important;
+  white-space: normal !important;
+  font-family: "Inter Tight", "Segoe UI", sans-serif !important;
+  font-size: clamp(22px, 7cqi, 31px) !important;
+  font-weight: 700 !important;
+  line-height: 1.08 !important;
+  letter-spacing: -0.035em !important;
+  color: var(--md-text) !important;
+  text-shadow: none !important;
+}
+
+html[data-material] #stage-home .route-meta-row {
+  min-width: 0 !important;
+  flex-wrap: wrap !important;
+  gap: 4px 8px !important;
+}
+
+html[data-material] #stage-home :is(.home-route-subtitle, .home-country, .home-protocol) {
+  max-width: 100%;
+  margin: 0 !important;
+  color: var(--md-muted) !important;
+  font-size: 14px !important;
+  line-height: 1.25 !important;
+  text-shadow: none !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+}
+
+html[data-material] #stage-home .route-accent-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--md-selected);
+  color: var(--md-primary);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+html[data-material] #stage-home .home-protocol {
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-family: "JetBrains Mono", ui-monospace, monospace !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.02em !important;
+}
+
+html[data-material] #stage-home :is(.home-route-subtitle, .home-country, .home-protocol)[hidden] {
+  display: none !important;
+}
+
+html[data-material] #stage-home .route-heading:has(#home-switch-route:hover) { background: var(--md-container) !important; }
+html[data-material] #stage-home .route-heading:has(#home-switch-route:active) #home-flag { rotate: -18deg; transition-duration: 120ms; }
+
+html[data-material] #stage-home .route-heading::before {
+  content: "";
+  order: 2;
+  flex: 0 0 40px;
+  height: 20px;
+  background: var(--md-muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='M-6 10 Q0 -4 6 10 T18 10 T30 10' stroke='black' stroke-width='3.5' fill='none'/%3E%3C/svg%3E") repeat-x 0 center / 24px 20px;
+  scale: 1 .57;
+}
+html[data-material] #stage-home[data-connection-tone="good"] .route-heading::before {
+  background: var(--md-good);
+  scale: 1;
+}
+@keyframes route-wave { to { mask-position: -48px center; } }
+html[data-material] #stage-home .route-heading::after {
+  content: "›";
+  order: 3;
+  flex: 0 0 auto;
+  margin-inline-start: 2px;
+  color: var(--md-primary);
+  font-family: "Inter Tight", sans-serif;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+html[data-material] #stage-home #home-action {
+  grid-area: action;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 12px !important;
+  width: 100% !important;
+  min-height: 68px !important;
+  padding: 12px 18px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: var(--md-primary) !important;
+  color: var(--md-on-primary) !important;
+  box-shadow: none !important;
+  filter: none !important;
+  font-family: "Inter Tight", "Segoe UI", sans-serif !important;
+  font-size: 19px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.025em !important;
+  text-transform: lowercase !important;
+  text-shadow: none !important;
+  animation: none !important;
+  transition: background-color 160ms ease, color 160ms ease, translate 160ms ease !important;
+}
+
+html[data-material] #stage-home #home-action::before { content: none !important; }
+html[data-material] #stage-home #home-flag svg[stroke],
+html[data-material] #stage-home #home-flag[data-country="auto"] circle[stroke] { stroke: var(--md-primary); }
+html[data-material] #stage-home #home-flag[data-country="auto"] circle[fill] { fill: var(--md-primary); }
+
+html[data-material] #stage-home #home-action::after { content: none !important; }
+
+html[data-material] #stage-home #home-action:is([data-tone="connected"], [data-tone="good"]) {
+  background: var(--md-connected) !important;
+  color: var(--md-good) !important;
+}
+
+html[data-material] #stage-home #home-action[data-tone="error"] {
+  background: var(--md-secondary) !important;
+  color: var(--md-on-secondary) !important;
+}
+
+html[data-material] #stage-home #home-action:is([data-tone="stopping"], :disabled) {
+  background: var(--md-container) !important;
+  color: var(--md-muted) !important;
+  cursor: default !important;
+}
+
+html[data-material] #stage-home #home-measure {
+  grid-area: measure;
+  display: grid !important;
+  place-items: center !important;
+  align-self: stretch;
+  justify-self: stretch;
+  width: auto !important;
+  min-width: 56px !important;
+  min-height: 68px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 24px !important;
+  background: var(--md-secondary) !important;
+  color: var(--md-on-secondary) !important;
+  box-shadow: none !important;
+  transition: background-color 160ms ease, color 160ms ease, translate 160ms ease !important;
+}
+
+html[data-material] #stage-home #home-measure svg {
+  width: 25px !important;
+  height: 25px !important;
+  margin: 0 !important;
+  color: inherit !important;
+}
+
+html[data-material] #stage-home #home-measure span {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+html[data-material] #stage-home .home-metrics {
+  grid-area: metrics;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+
+html[data-material] #stage-home .home-metrics .metric {
+  display: grid !important;
+  align-content: center !important;
+  justify-items: start !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+  min-height: 112px;
+  padding: 16px 18px !important;
+  border: 0 !important;
+  border-radius: 30px !important;
+  background: var(--md-container) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-home .home-metrics .metric-label {
+  display: flex !important;
+  align-items: center !important;
+  gap: 0 !important;
+  color: var(--md-muted) !important;
+  font-family: "Inter Tight", "Segoe UI", sans-serif !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 1.15 !important;
+  text-transform: lowercase !important;
+}
+
+html[data-material] #stage-home .home-metrics .ping-dot { display: none !important; }
+
+html[data-material] #stage-home .home-metrics .metric > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+html[data-material] #stage-home .home-metrics .metric strong {
+  color: var(--md-text) !important;
+  font-family: "Inter Tight", "Segoe UI", sans-serif !important;
+  font-size: clamp(24px, 6.7cqi, 31px) !important;
+  font-weight: 700 !important;
+  line-height: 1.12 !important;
+  letter-spacing: -0.035em !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+  text-shadow: none !important;
+}
+
+html[data-material] #stage-home[data-connection-tone="good"] #home-latency:not(.is-empty) {
+  color: var(--md-good) !important;
+}
+
+html[data-material] #stage-home .home-metrics .metric strong.is-empty {
+  color: var(--md-muted) !important;
+  font-family: "Inter Tight", "Segoe UI", sans-serif !important;
+  font-size: 17px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+}
+
+html[data-material] #stage-home .home-error {
+  grid-area: error;
+  margin: 0 !important;
+  padding: 12px 16px !important;
+  border-radius: 18px !important;
+  background: var(--md-container) !important;
+  color: var(--md-muted) !important;
+}
+
+html[data-material] #stage-home :is(#home-action, #home-measure, .route-heading) {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-material] #stage-home :is(#home-action, #home-measure, .route-heading):focus-visible {
+  outline: 3px solid var(--md-primary) !important;
+  outline-offset: 3px !important;
+}
+
+#session-duration { display: none; }
+@media (max-width: 779px) {
+  html[data-material] #stage-home #home-city { font-size:clamp(22px,6.2vw,26px) !important; }
+  html[data-material] #stage-home :is(.home-route-subtitle,.home-protocol,.home-country) { font-size:13px !important; }
+  html[data-material] #stage-home #home-action { font-size:15px !important; }
+  html[data-material] #stage-home .metric-label { font-size:13px !important; }
+  html[data-material] #stage-home .home-metrics .metric strong { font-size:clamp(22px,6.2vw,26px) !important; }
+  html[data-material] #stage-home .home-metrics .metric {
+    min-height: 84px;
+    padding-block: 10px !important;
+    gap: 4px !important;
+    border-radius: 24px !important;
+  }
+  html[data-material] #stage-home :is(#home-action, #home-measure) {
+    min-height: 56px !important;
+  }
+  html[data-material] #stage-home .route-heading { padding-block: 10px !important; }
+  html[data-material] #stage-home .home-panel-shell {
+    width: min(90%, 420px) !important;
+    margin: 10px auto 0 !important;
+  }
+}
+html[data-material] #stage-home #home-action { border-radius: 34px !important; }
+html[data-material] #stage-home #home-action:is([data-tone="connected"],[data-tone="good"]) { border-radius: 22px !important; }
+html[data-material] #stage-home #home-action:is([data-tone="connecting"],[data-tone="error"]) { border-radius: 16px !important; }
+html[data-material] #stage-home #home-action:active:not(:disabled) { border-radius: 14px !important; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-material] #stage-home:not(.reduce-motion) {
+    --spring: cubic-bezier(.28,1.56,.48,1);
+    --ease: cubic-bezier(.22,1,.36,1);
+  }
+  html[data-material] #stage-home:not(.reduce-motion) #home-flag { transition: rotate 380ms var(--spring); }
+  html[data-material] #stage-home:not(.reduce-motion) .route-heading::before { transition: scale 650ms var(--ease); }
+  html[data-material] #stage-home:not(.reduce-motion)[data-connection-tone="good"]:not([data-host-active="false"]) .route-heading::before {
+    animation: route-wave 1800ms linear infinite;
+  }
+  html[data-material] #stage-home:not(.reduce-motion) #home-action {
+    transition: border-radius 380ms var(--spring), scale 380ms var(--spring), color 240ms var(--ease), background-color 240ms var(--ease) !important;
+  }
+  html[data-material] #stage-home:not(.reduce-motion) #home-action:active:not(:disabled) {
+    transition: border-radius 110ms var(--ease), scale 110ms var(--ease) !important;
+    scale: none;
+  }
+}
+@media (max-width:779px) {
+@container material-home (inline-size < 360px) {
+  html[data-material] #stage-home .route-heading {
+    gap: 10px !important;
+    padding-inline: 14px !important;
+  }
+
+  html[data-material] #stage-home #home-flag {
+    flex-basis: 48px !important;
+    width: 48px !important;
+    height: 48px !important;
+  }
+
+  html[data-material] #stage-home .home-metrics .metric {
+    padding-inline: 13px !important;
+  }
+}
+
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-material] #stage-home :is(#home-action, #home-measure, .route-heading) {
+    transition: none !important;
+    translate: none !important;
+    scale: none !important;
+  }
+
+}

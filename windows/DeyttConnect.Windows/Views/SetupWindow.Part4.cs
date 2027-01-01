@@ -16,30 +16,38 @@ namespace DeyttConnect.Windows.Views;
 
 public sealed partial class SetupWindow : UserControl
 {
+    private static Color AccentColor => DeyttTheme.IsMaterial ? DeyttTheme.Blue : DeyttTheme.DialogAccent;
+
     private void UpdateSteps(int activeStep)
     {
+        var activeColor = DeyttTheme.IsMaterial ? DeyttTheme.Blue : DeyttTheme.Mint;
         for (var index = 0; index < _stepBars.Length; index++)
         {
             var complete = index < activeStep;
             var current = index == activeStep;
             _stepBars[index].Background = DeyttTheme.Brush(complete || current
-                ? DeyttTheme.Mint
+                ? activeColor
                 : DeyttTheme.Line);
             _stepLabels[index].Foreground = DeyttTheme.Brush(current
-                ? DeyttTheme.Text
-                : complete ? DeyttTheme.Mint : DeyttTheme.Muted);
+                ? DeyttTheme.IsMaterial ? DeyttTheme.Blue : DeyttTheme.Text
+                : complete ? activeColor : DeyttTheme.Muted);
             _stepLabels[index].FontWeight = current ? FontWeight.SemiBold : FontWeight.Medium;
         }
     }
 
     private void SetStatus(string message, Color color)
     {
+        _statusMessage = message;
+        _statusColor = color;
         _statusText.Text = message;
         _statusText.Foreground = DeyttTheme.Brush(color);
         _statusPanel.IsVisible = !string.IsNullOrWhiteSpace(message);
-        _statusPanel.BorderBrush = DeyttTheme.Brush(color == DeyttTheme.Coral
+        var borderColor = color == DeyttTheme.Coral
             ? DeyttTheme.Coral
-            : color == DeyttTheme.Mint ? DeyttTheme.DialogSelectionLine : DeyttTheme.Line);
+            : color == DeyttTheme.Mint
+                ? DeyttTheme.IsMaterial ? DeyttTheme.SelectedLine : DeyttTheme.DialogSelectionLine
+                : color == DeyttTheme.Amber ? DeyttTheme.Amber : DeyttTheme.Line;
+        _statusPanel.BorderBrush = DeyttTheme.Brush(borderColor);
         _statusDot.Background = DeyttTheme.Brush(color);
     }
 
@@ -155,31 +163,6 @@ public sealed partial class SetupWindow : UserControl
         "save" => Copy("Сохраняем подписку…", "Saving the subscription…"),
         _ => Copy("Получаем маршруты…", "Loading routes…"),
     };
-
-    private string GetRouteTitle(WindowsRoute route)
-    {
-        if (_language != "en")
-            return route.CountryName;
-
-        return route.CountryCode switch
-        {
-            "AUTO" => "Automatic selection",
-            "RU-DE" => "LTE + allowlists",
-            "PL" => "Poland",
-            "NL" => "Netherlands",
-            "RU" => "Russia",
-            "DE" => "Germany",
-            "FI" => "Finland",
-            "IT" => "Italy",
-            "US" => "USA",
-            "CA" => "Canada",
-            "AWG_UNKNOWN" => "Region not specified",
-            _ => route.CountryName,
-        };
-    }
-
-    private string GetRouteProtocol(WindowsRoute route) =>
-        route.Protocol == "AUTO" ? Copy("Автоподбор", "Automatic") : route.ProtocolName;
 
     private static WindowsRoute? ChooseInitialRoute(IReadOnlyList<WindowsRoute> routes) =>
         routes.FirstOrDefault(route => route.Id == "auto") ?? routes.FirstOrDefault();

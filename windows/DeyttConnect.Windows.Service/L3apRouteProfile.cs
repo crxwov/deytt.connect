@@ -37,7 +37,9 @@ internal static class L3apRouteProfile
                 continue;
             var sni = ReadString(obj, "server_name") ?? string.Empty;
             var path = ReadString(obj, "tunnel_path") ?? "/api/v1/sync";
-            var lane = ReadString(obj, "lane_mode") ?? "auto";
+            var lane = ReadString(obj, "lane_mode");
+            if (string.IsNullOrWhiteSpace(lane) || string.Equals(lane, "auto", StringComparison.OrdinalIgnoreCase))
+                lane = "adaptive";
             var frag = obj["frag_enabled"] is not JsonValue fv || !fv.TryGetValue<bool>(out var b) || b;
             List<int>? hopPorts = null;
             if (obj["hop_ports"] is JsonArray hops)

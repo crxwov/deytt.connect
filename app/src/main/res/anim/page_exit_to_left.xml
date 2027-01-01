@@ -1,6 +1,13 @@
 <set xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="210"
+    android:duration="280"
     android:interpolator="@android:interpolator/decelerate_cubic">
-    <translate android:fromXDelta="0" android:toXDelta="-10%p" />
-    <alpha android:fromAlpha="1" android:toAlpha="0.84" />
+    <translate android:fromXDelta="0" android:toXDelta="-28%p" />
+    <scale
+        android:fromXScale="1.0"
+        android:toXScale="0.92"
+        android:fromYScale="1.0"
+        android:toYScale="0.92"
+        android:pivotX="50%"
+        android:pivotY="50%" />
+    <alpha android:fromAlpha="1.0" android:toAlpha="0.45" />
 </set>

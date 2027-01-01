@@ -2,23 +2,18 @@ package space.deytt.connect
 
 import android.animation.ArgbEvaluator
 import android.app.Activity
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
 import space.deytt.connect.AppLanguage.uiCopy
 import space.deytt.connect.DeyttUi.dp
-import space.deytt.connect.DeyttUi.mono
 
 internal fun updateTabWeights(weights: FloatArray, position: Int, offset: Float) {
     val left = position.coerceIn(weights.indices)
@@ -39,27 +34,21 @@ internal class StyledNavigation(
     private val palette = materialPalette()
     private val emphasis = FloatArray(labels.size) { if (it == initialPage) 1f else 0f }
     private val evaluator = ArgbEvaluator()
-    private val signalTabs = mutableListOf<SignalTab>()
+    private var selectedMaterialPage = initialPage.coerceIn(labels.indices)
 
     init {
         clipChildren = false
         clipToPadding = false
 
-        if (DeyttUi.style == InterfaceStyle.MATERIAL) {
-            addView(createMaterialNavigation(initialPage), LayoutParams(LayoutParams.MATCH_PARENT, host.dp(MATERIAL_HEIGHT_DP), Gravity.BOTTOM))
-        } else {
-            addView(createSignalNavigation(initialPage), LayoutParams(LayoutParams.MATCH_PARENT, host.dp(SIGNAL_HEIGHT_DP)))
-        }
+        addView(createMaterialNavigation(initialPage), LayoutParams(LayoutParams.MATCH_PARENT, host.dp(MATERIAL_HEIGHT_DP), Gravity.BOTTOM))
     }
 
     fun onPagerSelected(pos: Int) {
         if (pos !in labels.indices) return
 
-        if (materialRow != null) {
-            materialTabs.forEachIndexed { index, tab -> tab.item.isSelected = index == pos }
-        } else {
-            setSignalSelection(pos)
-        }
+        if (selectedMaterialPage != pos) host.animateBadge(materialTabs[pos].icon)
+        selectedMaterialPage = pos
+        materialTabs.forEachIndexed { index, tab -> tab.item.isSelected = index == pos }
     }
 
     fun setPageOffset(pos: Int, off: Float) {
@@ -90,7 +79,7 @@ internal class StyledNavigation(
                     stretch += emphasis[i] * (1f - emphasis[i])
                 }
                 val unit = (width - paddingLeft - paddingRight) / (childCount - 1 + MATERIAL_ACTIVE_WEIGHT)
-                val half = unit * (MATERIAL_ACTIVE_WEIGHT * .5f + stretch * .48f) - inset
+                val half = unit * (MATERIAL_ACTIVE_WEIGHT * .5f + stretch * .72f) - inset
                 val radius = host.dp(16) + stretch * host.dp(14)
                 canvas.drawRoundRect(center - half, inset, center + half, height - inset, radius, radius, paint)
             }
@@ -224,87 +213,6 @@ internal class StyledNavigation(
         setColor(color)
     }
 
-    private fun createSignalNavigation(initialPage: Int): View {
-        val row = LinearLayout(host).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(SIGNAL_PANEL)
-        }
-
-        val icons = intArrayOf(
-            R.drawable.ms_home,
-            R.drawable.ms_public,
-            R.drawable.ms_person,
-            R.drawable.ms_settings,
-        )
-        labels.forEachIndexed { index, label ->
-            val icon = ImageView(host).apply {
-                setImageResource(icons[index])
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            val caption = host.mono(label, SIGNAL_LABEL_SP, DeyttUi.MUTED, 600).apply {
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                includeFontPadding = false
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            val stack = LinearLayout(host).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(host.dp(2), host.dp(5), host.dp(2), host.dp(3))
-                addView(icon, LinearLayout.LayoutParams(host.dp(SIGNAL_ICON_DP), host.dp(SIGNAL_ICON_DP)))
-                addView(caption, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = host.dp(3)
-                })
-            }
-            val item = FrameLayout(host).apply {
-                isClickable = true
-                isFocusable = true
-                foreground = RippleDrawable(SIGNAL_RIPPLE, null, null)
-                contentDescription = label
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                addView(stack, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            }
-            val indicator = View(host).apply { setBackgroundColor(DeyttUi.ACTIVE) }
-            item.addView(indicator, LayoutParams(LayoutParams.MATCH_PARENT, host.dp(SIGNAL_INDICATOR_DP), Gravity.TOP))
-            item.setOnClickListener {
-                setSignalSelection(index)
-                onSelect(index)
-            }
-            signalTabs += SignalTab(item, icon, caption, indicator)
-            row.addView(item, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        }
-
-        val panel = FrameLayout(host).apply {
-            setBackgroundColor(SIGNAL_PANEL)
-            addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            addView(View(host).apply { setBackgroundColor(SIGNAL_EDGE) }, LayoutParams(LayoutParams.MATCH_PARENT, host.dp(1), Gravity.TOP))
-        }
-        setSignalSelection(initialPage.coerceIn(labels.indices))
-        return panel
-    }
-
-    private fun setSignalSelection(position: Int) {
-        signalTabs.forEachIndexed { index, tab ->
-            val selected = index == position
-            tab.item.isSelected = selected
-            tab.item.background = ColorDrawable(if (selected) SIGNAL_SELECTED_PANEL else SIGNAL_PANEL)
-            val tint = ColorStateList.valueOf(if (selected) DeyttUi.ACTIVE else DeyttUi.MUTED)
-            tab.icon.imageTintList = tint
-            tab.label.setTextColor(tint)
-            tab.indicator.visibility = if (selected) View.VISIBLE else View.INVISIBLE
-        }
-    }
-
-    private data class SignalTab(
-        val item: FrameLayout,
-        val icon: ImageView,
-        val label: TextView,
-        val indicator: View,
-    )
-
     private data class MaterialTab(
         val item: FrameLayout,
         val indicator: View,
@@ -334,14 +242,5 @@ internal class StyledNavigation(
         const val MATERIAL_PRESS_UP_MS = 220L
         const val MATERIAL_PRESS_SCALE = 0.9f
         const val MATERIAL_PRESS_ALPHA = 0.82f
-        const val SIGNAL_HEIGHT_DP = 64
-        const val SIGNAL_ICON_DP = 18
-        const val SIGNAL_INDICATOR_DP = 2
-        const val SIGNAL_LABEL_SP = 11f
-
-        val SIGNAL_PANEL = Color.rgb(8, 10, 8)
-        val SIGNAL_SELECTED_PANEL = Color.rgb(14, 20, 13)
-        val SIGNAL_EDGE = Color.rgb(36, 44, 35)
-        val SIGNAL_RIPPLE = ColorStateList.valueOf(0x30FFFFFF)
     }
 }

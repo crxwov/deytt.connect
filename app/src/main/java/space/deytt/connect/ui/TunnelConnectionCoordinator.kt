@@ -361,7 +361,8 @@ internal class TunnelConnectionCoordinator(
             VpnPhase.ERROR -> "Ошибка соединения · повторить"
             VpnPhase.IDLE -> "Подключить"
         }
-        action.text = host.uiCopy(actionLabel)
+        val nextActionLabel = host.uiCopy(actionLabel)
+        action.text = nextActionLabel
         val errorDetail = if (currentPhase == VpnPhase.ERROR) error ?: status else null
         if (previousPhase != currentPhase && !errorDetail.isNullOrBlank() && !isTemporaryAwgMeasurement()) {
             host.showFloatingBanner("Ошибка соединения", errorDetail, isSuccess = false)
@@ -376,19 +377,16 @@ internal class TunnelConnectionCoordinator(
             VpnPhase.ERROR -> DeyttUi.CORAL
             else -> DeyttUi.TEXT
         }
-        action.setTextColor(labelColor)
         if (action is ExpressiveConnectButton) {
             action.showPhase(currentPhase)
-            action.iconTint = android.content.res.ColorStateList.valueOf(labelColor)
-            action.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                when (currentPhase) {
-                    VpnPhase.IDLE -> DeyttUi.ACTIVE
-                    VpnPhase.CONNECTED -> if (DeyttUi.materialDark) 0xFF163F35.toInt() else 0xFFBDF2DA.toInt()
-                    VpnPhase.ERROR -> if (DeyttUi.materialDark) 0xFF552334.toInt() else 0xFFFFDBE2.toInt()
-                    else -> DeyttUi.SELECTED
-                }
-            )
+            action.showTone(labelColor, when (currentPhase) {
+                VpnPhase.IDLE -> DeyttUi.ACTIVE
+                VpnPhase.CONNECTED -> if (DeyttUi.materialDark) 0xFF163F35.toInt() else 0xFFBDF2DA.toInt()
+                VpnPhase.ERROR -> if (DeyttUi.materialDark) 0xFF552334.toInt() else 0xFFFFDBE2.toInt()
+                else -> DeyttUi.SELECTED
+            })
         } else {
+            action.setTextColor(labelColor)
             action.background = with(host) { connectionSurface(currentPhase) }
             action.foreground = host.ripple(DeyttUi.CONTROL_RADIUS, onLight = currentPhase == VpnPhase.IDLE)
         }

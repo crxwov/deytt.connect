@@ -59,17 +59,64 @@ const (
 	windowsWSAEADDRINUSE    syscall.Errno = 10048
 )
 
+type CredentialConfig struct {
+	ID        string `json:"id"`
+	AccountID string `json:"account_id"`
+	PSKHex    string `json:"psk_hex"`
+}
+
+type SubjectUsage struct {
+	UsefulBytesIn  int64
+	UsefulBytesOut int64
+	BilledBytesIn  int64
+	BilledBytesOut int64
+}
+
+type subjectCounters struct {
+	usefulIn  atomic.Int64
+	usefulOut atomic.Int64
+	billedIn  atomic.Int64
+	billedOut atomic.Int64
+}
+
+type credIDContextKey struct{}
+
+func withCredID(ctx context.Context, credID string) context.Context {
+	return context.WithValue(ctx, credIDContextKey{}, credID)
+}
+
+func credIDFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(credIDContextKey{}).(string)
+	return v
+}
+
+type countingWriter struct {
+	w io.Writer
+	n atomic.Int64
+}
+
+func (cw *countingWriter) Write(p []byte) (int, error) {
+	n, err := cw.w.Write(p)
+	if n > 0 {
+		cw.n.Add(int64(n))
+	}
+	return n, err
+}
+
 type Config struct {
-	ListenHost    string `json:"listen_host"`
-	ListenPort    int    `json:"listen_port"`
-	TunnelPath    string `json:"tunnel_path"`
-	PSKHex        string `json:"psk_hex"`
-	CertPath      string `json:"cert_path"`
-	KeyPath       string `json:"key_path"`
-	DecoyUpstream string `json:"decoy_upstream"`
-	AllowAnyLane  bool   `json:"allow_any_lane"`
-	ShapeStreams  bool   `json:"shape_streams"`
-	HopPorts      []int  `json:"hop_ports"`
+	ListenHost           string             `json:"listen_host"`
+	ListenPort           int                `json:"listen_port"`
+	TunnelPath           string             `json:"tunnel_path"`
+	PSKHex               string             `json:"psk_hex"`
+	Credentials          []CredentialConfig `json:"credentials,omitempty"`
+	AllowedOutboundCIDRs []string           `json:"allowed_outbound_cidrs,omitempty"`
+	BlockedOutboundCIDRs []string           `json:"blocked_outbound_cidrs,omitempty"`
+	CertPath             string             `json:"cert_path"`
+	KeyPath              string             `json:"key_path"`
+	DecoyUpstream        string             `json:"decoy_upstream"`
+	AllowAnyLane         bool               `json:"allow_any_lane"`
+	ShapeStreams         bool               `json:"shape_streams"`
+	HopPorts             []int              `json:"hop_ports"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -96,6 +143,7 @@ func LoadConfig(path string) (Config, error) {
 type Server struct {
 	cfg                Config
 	gate               *auth.Gate
+	outbound           *OutboundPolicy
 	decoy              http.Handler
 	h2Srv              *http.Server
 	h3Srv              *http3.Server
@@ -110,6 +158,11 @@ type Server struct {
 	started            bool
 	shutdown           bool
 	lastUA             atomic.Value
+	activeMu           sync.Mutex
+	activeReqs         map[string]map[uint64]context.CancelFunc
+	nextReqID          uint64
+	usageMu            sync.Mutex
+	usage              map[string]*subjectCounters
 	splitMu            sync.Mutex
 	splitSessions      map[string]*splitSession
 	splitPendingBytes  int64
@@ -120,13 +173,37 @@ type Server struct {
 }
 
 func New(cfg Config, cert tls.Certificate) (*Server, error) {
-	psk, err := hex.DecodeString(cfg.PSKHex)
-	if err != nil || len(psk) != auth.PSKLen {
-		return nil, fmt.Errorf("invalid psk_hex: must be 64 hex chars")
-	}
-	gate, err := auth.NewGate(psk, cfg.TunnelPath, cfg.AllowAnyLane)
+	outbound, err := newOutboundPolicy(cfg.AllowedOutboundCIDRs, cfg.BlockedOutboundCIDRs)
 	if err != nil {
 		return nil, err
+	}
+	var gate *auth.Gate
+	if len(cfg.Credentials) > 0 {
+		creds := make([]auth.Credential, 0, len(cfg.Credentials))
+		for _, c := range cfg.Credentials {
+			psk, err := hex.DecodeString(c.PSKHex)
+			if err != nil || len(psk) != auth.PSKLen {
+				return nil, fmt.Errorf("invalid psk_hex for credential %q: must be 64 hex chars", c.ID)
+			}
+			creds = append(creds, auth.Credential{
+				ID:        c.ID,
+				AccountID: c.AccountID,
+				PSK:       psk,
+			})
+		}
+		gate, err = auth.NewMultiKeyGate(creds, cfg.TunnelPath, cfg.AllowAnyLane)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		psk, err := hex.DecodeString(cfg.PSKHex)
+		if err != nil || len(psk) != auth.PSKLen {
+			return nil, fmt.Errorf("invalid psk_hex: must be 64 hex chars")
+		}
+		gate, err = auth.NewGate(psk, cfg.TunnelPath, cfg.AllowAnyLane)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	var decoy http.Handler
@@ -173,12 +250,13 @@ func New(cfg Config, cert tls.Certificate) (*Server, error) {
 	}
 
 	s := &Server{
-		cfg:     cfg,
-		gate:    gate,
-		decoy:   decoy,
-		fragCfg: frag.DefaultConfig(cfg.ShapeStreams),
-		randBuf: rb,
-		addr:    net.JoinHostPort(cfg.ListenHost, strconv.Itoa(cfg.ListenPort)),
+		cfg:      cfg,
+		gate:     gate,
+		outbound: outbound,
+		decoy:    decoy,
+		fragCfg:  frag.DefaultConfig(cfg.ShapeStreams),
+		randBuf:  rb,
+		addr:     net.JoinHostPort(cfg.ListenHost, strconv.Itoa(cfg.ListenPort)),
 	}
 
 	mux := http.HandlerFunc(s.handle)
@@ -196,7 +274,12 @@ func New(cfg Config, cert tls.Certificate) (*Server, error) {
 		TLSConfig:         h2TLS,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	if err := http2.ConfigureServer(s.h2Srv, &http2.Server{MaxConcurrentStreams: 256}); err != nil {
+	if err := http2.ConfigureServer(s.h2Srv, &http2.Server{
+		MaxConcurrentStreams:         1024,
+		MaxReadFrameSize:             1 << 20,
+		MaxUploadBufferPerConnection: 16 << 20,
+		MaxUploadBufferPerStream:     4 << 20,
+	}); err != nil {
 		return nil, err
 	}
 
@@ -209,10 +292,13 @@ func New(cfg Config, cert tls.Certificate) (*Server, error) {
 			NextProtos:   []string{http3.NextProtoH3},
 		}),
 		QUICConfig: &quic.Config{
-			InitialStreamReceiveWindow:     4 << 20,
-			MaxStreamReceiveWindow:         16 << 20,
-			InitialConnectionReceiveWindow: 8 << 20,
-			MaxConnectionReceiveWindow:     32 << 20,
+			InitialStreamReceiveWindow:     8 << 20,
+			MaxStreamReceiveWindow:         32 << 20,
+			InitialConnectionReceiveWindow: 16 << 20,
+			MaxConnectionReceiveWindow:     64 << 20,
+			MaxIncomingStreams:             1024,
+			MaxIncomingUniStreams:          1024,
+			HandshakeIdleTimeout:           5 * time.Second,
 			KeepAlivePeriod:                15 * time.Second,
 			MaxIdleTimeout:                 60 * time.Second,
 			EnableDatagrams:                true,
@@ -433,6 +519,119 @@ func (s *Server) abortResumeSessions() {
 	}
 }
 
+func (s *Server) registerActiveReq(credID string, cancel context.CancelFunc) uint64 {
+	if credID == "" {
+		return 0
+	}
+	s.activeMu.Lock()
+	defer s.activeMu.Unlock()
+	if s.activeReqs == nil {
+		s.activeReqs = make(map[string]map[uint64]context.CancelFunc)
+	}
+	s.nextReqID++
+	reqID := s.nextReqID
+	if s.activeReqs[credID] == nil {
+		s.activeReqs[credID] = make(map[uint64]context.CancelFunc)
+	}
+	s.activeReqs[credID][reqID] = cancel
+	return reqID
+}
+
+func (s *Server) unregisterActiveReq(credID string, reqID uint64) {
+	if credID == "" || reqID == 0 {
+		return
+	}
+	s.activeMu.Lock()
+	if m := s.activeReqs[credID]; m != nil {
+		delete(m, reqID)
+		if len(m) == 0 {
+			delete(s.activeReqs, credID)
+		}
+	}
+	s.activeMu.Unlock()
+}
+
+func (s *Server) RevokeCredential(id string) bool {
+	revoked := s.gate.RevokeCredential(id)
+
+	s.activeMu.Lock()
+	m := s.activeReqs[id]
+	cancels := make([]context.CancelFunc, 0, len(m))
+	for _, cancel := range m {
+		cancels = append(cancels, cancel)
+	}
+	delete(s.activeReqs, id)
+	s.activeMu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+
+	s.resumeMu.Lock()
+	var aborts []*resumeBuffer
+	for sid, rb := range s.resumeMap {
+		if rb.credID == id {
+			aborts = append(aborts, rb)
+			delete(s.resumeMap, sid)
+		}
+	}
+	s.resumeMu.Unlock()
+	for _, rb := range aborts {
+		rb.abortNow()
+	}
+	return revoked
+}
+
+func (s *Server) getSubjectCounters(credID string) *subjectCounters {
+	if credID == "" {
+		return nil
+	}
+	s.usageMu.Lock()
+	defer s.usageMu.Unlock()
+	if s.usage == nil {
+		s.usage = make(map[string]*subjectCounters)
+	}
+	c := s.usage[credID]
+	if c == nil {
+		c = &subjectCounters{}
+		s.usage[credID] = c
+	}
+	return c
+}
+
+func (s *Server) addUsage(credID string, usefulIn, usefulOut, billedIn, billedOut int64) {
+	c := s.getSubjectCounters(credID)
+	if c == nil {
+		return
+	}
+	if usefulIn != 0 {
+		c.usefulIn.Add(usefulIn)
+	}
+	if usefulOut != 0 {
+		c.usefulOut.Add(usefulOut)
+	}
+	if billedIn != 0 {
+		c.billedIn.Add(billedIn)
+	}
+	if billedOut != 0 {
+		c.billedOut.Add(billedOut)
+	}
+}
+
+func (s *Server) SubjectStats(credID string) SubjectUsage {
+	s.usageMu.Lock()
+	c := s.usage[credID]
+	s.usageMu.Unlock()
+	if c == nil {
+		return SubjectUsage{}
+	}
+	return SubjectUsage{
+		UsefulBytesIn:  c.usefulIn.Load(),
+		UsefulBytesOut: c.usefulOut.Load(),
+		BilledBytesIn:  c.billedIn.Load(),
+		BilledBytesOut: c.billedOut.Load(),
+	}
+}
+
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	if ua := r.Header.Get("User-Agent"); ua != "" {
 		s.lastUA.Store(ua)
@@ -443,10 +642,18 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cookieHeader := r.Header.Get("Cookie")
-	if _, ok := s.gate.Inspect(r.Method, r.URL.Path, cookieHeader, uint32(time.Now().Unix())); !ok {
+	_, credID, _, ok := s.gate.InspectWithSubject(r.Method, r.URL.Path, cookieHeader, uint32(time.Now().Unix()))
+	if !ok {
 		s.decoy.ServeHTTP(w, r)
 		return
 	}
+	reqCtx, cancel := context.WithCancel(withCredID(r.Context(), credID))
+	reqID := s.registerActiveReq(credID, cancel)
+	defer func() {
+		s.unregisterActiveReq(credID, reqID)
+		cancel()
+	}()
+	r = r.WithContext(reqCtx)
 	if splitID != "" {
 		s.handleSplit(w, r, splitID)
 		return
@@ -533,8 +740,7 @@ func (s *Server) handleTCPProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	dialer := net.Dialer{Timeout: 10 * time.Second}
-	conn, err := dialer.DialContext(r.Context(), "tcp", target)
+	conn, err := s.outboundPolicy().dialTCP(r.Context(), target)
 	if err != nil {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte{0x02})
@@ -560,23 +766,29 @@ func (s *Server) handleTCPProxy(w http.ResponseWriter, r *http.Request) {
 		fl.Flush()
 	}
 
+	credID := credIDFromContext(r.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = io.Copy(conn, r.Body)
+		upN, _ := io.CopyBuffer(conn, r.Body, make([]byte, 64*1024))
+		if upN > 0 {
+			s.addUsage(credID, upN, 0, upN, 0)
+		}
 		if tc, ok := conn.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}
 	}()
 
-	var out io.Writer = w
+	cw := &countingWriter{w: w}
+	var out io.Writer = cw
 	if s.cfg.ShapeStreams {
-		out = frag.NewShapedWriter(w, s.fragCfg)
+		out = frag.NewShapedWriter(cw, s.fragCfg)
 	}
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, 64*1024)
 	for {
 		n, rerr := conn.Read(buf)
 		if n > 0 {
+			s.addUsage(credID, 0, int64(n), 0, 0)
 			if _, werr := out.Write(buf[:n]); werr != nil {
 				_ = r.Body.Close()
 				_ = conn.Close()
@@ -590,7 +802,16 @@ func (s *Server) handleTCPProxy(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	<-done
+	if billedOut := cw.n.Load(); billedOut > 0 {
+		s.addUsage(credID, 0, 0, 0, billedOut)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		_ = r.Body.Close()
+		_ = conn.Close()
+		<-done
+	}
 }
 
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
@@ -641,7 +862,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		fl.Flush()
 	}
 	start := time.Now()
-	n, err := io.Copy(io.Discard, r.Body)
+	n, err := io.CopyBuffer(io.Discard, r.Body, make([]byte, 64*1024))
 	elapsed := time.Since(start)
 	if err != nil {
 		return

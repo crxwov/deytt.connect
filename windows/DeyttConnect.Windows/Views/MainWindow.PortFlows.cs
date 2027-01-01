@@ -44,6 +44,7 @@ public partial class MainWindow
         SetupWindow? setupView = null;
         var setup = new SetupWindow(new SetupWindowOptions
         {
+            InterfaceStyleChanged = ChangeInterfaceStyle,
             ApiClient = _telegramApi,
             Language = _language,
             InitialImportUrl = initialImportUrl,
@@ -79,6 +80,7 @@ public partial class MainWindow
             }
             if (!IsVisible) return;
             ShowTab(MainTab.Setup);
+            SplashOverlay.RequestDismiss();
             await setup.ActivateAsync();
             completedResult = await completion.Task;
         }

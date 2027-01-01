@@ -2,6 +2,8 @@ import { WIDTH, HEIGHT, FOOT, clamp, constrain, jumpTo, advance } from './physic
 
 const home = document.getElementById('stage-home');
 const measure = document.getElementById('home-measure');
+const panel = home.querySelector('.home-panel-shell');
+
 const toggle = document.getElementById('dayti-enabled');
 const pet = document.createElement('div');
 pet.id = 'dayti'; pet.hidden = true;
@@ -15,7 +17,7 @@ const body = { x: 0, y: 0, vx: 0, vy: 0, support: null };
 let enabled = true, placed = false, raf = 0, lastFrame = 0, timer, speechTimer;
 let wasReduced = null;
 let drag = null, ignoreClickUntil = 0, tapTime = 0, taps = 0, pendingMeasure = false;
-let surfaces = [], lastStatus = '', lastSpeech = '', spokeAt = -Infinity, remark = 0;
+let surfaces = [], lastSurfaceCheck = 0, spinAngle = 0, tumbling = false, lastStatus = '', lastSpeech = '', spokeAt = -Infinity, remark = 0;
 try { enabled = localStorage.getItem(STORAGE_KEY) !== 'false'; } catch { /* Storage is optional. */ }
 toggle.checked = enabled;
 const reduced = () => motion.matches || home.classList.contains('reduce-motion');
@@ -30,15 +32,38 @@ function say(text, force = false) {
   speechTimer = setTimeout(() => { speech.hidden = true; }, 4500);
 }
 function collectSurfaces() {
-  const items = [...document.querySelectorAll('#home-action,#home-measure,#compact-action,.nav-item,.desktop-header button')];
-  surfaces = items.filter(el => !el.closest('[hidden],[aria-hidden="true"]')).map((el, index) => {
+  const activeStage = home.classList.contains('is-active') ? home : null;
+  const items = activeStage
+    ? [...activeStage.querySelectorAll('#home-action,#home-measure,#compact-action'), ...document.querySelectorAll('.nav-item,.desktop-header button')]
+    : [...document.querySelectorAll('.nav-item,.desktop-header button')];
+  const prevHidden = pet.style.pointerEvents;
+  pet.style.pointerEvents = 'none';
+  const prevVis = pet.style.visibility;
+  pet.style.visibility = 'hidden';
+  surfaces = items.filter(el => {
+    if (el.closest('[hidden],[aria-hidden="true"],[inert],.stage-view:not(.is-active)')) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.1 || cs.pointerEvents === 'none') return false;
     const r = el.getBoundingClientRect();
-    return { id: el.id || `nav-${index}`, left: r.left + 4, right: r.right - 4, top: r.top, visible: r.width > 0 && r.height > 0 && r.top > FOOT && r.top < innerHeight };
-  }).filter(surface => surface.visible);
-  surfaces.push({ id: 'floor', left: 8, right: innerWidth - 8, top: innerHeight - (HEIGHT - FOOT) - 8 });
+    if (r.width < 36 || r.height < 20 || r.top < FOOT + 8 || r.bottom > innerHeight - 8 || r.left < 0 || r.right > innerWidth) return false;
+    const cx = r.left + r.width / 2, cy = r.top + Math.min(r.height / 2, 16);
+    const hit = document.elementFromPoint(cx, cy);
+    return Boolean(hit && (el === hit || el.contains(hit)));
+  }).map((el, index) => {
+    const r = el.getBoundingClientRect();
+    return { id: el.id || `nav-${index}`, el, left: r.left + 4, right: r.right - 4, top: r.top };
+  });
+  pet.style.pointerEvents = prevHidden;
+  pet.style.visibility = prevVis;
+  surfaces.push({ id: 'floor', el: null, left: 8, right: innerWidth - 8, top: innerHeight - (HEIGHT - FOOT) - 8 });
 }
 function render() {
   constrain(body, innerWidth, innerHeight);
+  if (!drag && body.y + HEIGHT >= innerHeight - 10 && innerWidth >= 780 &&
+      document.documentElement.matches('[data-material][data-layout="classic"]') &&
+      !home.classList.contains('is-zoomed')) {
+    body.x = Math.min(body.x, panel.getBoundingClientRect().left - WIDTH - 12);
+  }
   pet.style.transform = `translate3d(${body.x}px,${body.y}px,0)`;
   pet.dataset.surface = body.support || '';
   if (Math.abs(body.vx) > 5) pet.dataset.facing = body.vx < 0 ? 'left' : 'right';
@@ -46,6 +71,7 @@ function render() {
 function stop() {
   cancelAnimationFrame(raf); raf = 0; lastFrame = 0;
   clearTimeout(timer);
+  tumbling = false; spinAngle = 0;
   pet.dataset.state = 'idle'; pet.dataset.pose = 'idle'; delete pet.dataset.sleepFrame;
   pet.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
   sprite.style.rotate = '';
@@ -61,7 +87,7 @@ function impact(speed) {
   sprite.animate([{ scale: `1.08 ${1 - squash}`, translate: '0 3px' }, { scale: '.98 1.04' }, { scale: '1 1', translate: '0 0' }], { duration: 220, easing: 'ease-out' }).finished.catch(() => {});
 }
 function onLanding(landing) {
-  raf = 0; lastFrame = 0; body.vx = 0;
+  raf = 0; lastFrame = 0; body.vx = 0; tumbling = false; spinAngle = 0;
   pet.dataset.state = 'idle'; pet.dataset.pose = 'idle'; sprite.style.rotate = '';
   render(); impact(landing.impact);
   if (landing.surface.id === 'floor') { schedule(); return; }
@@ -90,9 +116,32 @@ function tick(now) {
   if (pet.hidden || reduced() || drag) { raf = 0; return; }
   const dt = lastFrame ? (now - lastFrame) / 1000 : 1 / 60;
   lastFrame = now;
+  if (now - lastSurfaceCheck > 150) {
+    lastSurfaceCheck = now;
+    collectSurfaces();
+    if (body.support && !surfaces.some(s => s.id === body.support)) body.support = null;
+  }
+  const wasSupport = body.support;
   const landing = advance(body, dt, surfaces, innerWidth, innerHeight);
-  pet.dataset.state = body.support ? (Math.abs(body.vx) > 5 ? 'walking' : 'idle') : body.vy < 0 ? 'jumping' : 'falling';
-  sprite.style.rotate = body.support ? '' : `${clamp(body.vx / 65, -12, 12)}deg`;
+  if (wasSupport && wasSupport !== 'floor' && !body.support && !tumbling) {
+    const tumbleDir = body.vx >= 0 ? 1 : -1;
+    tumbling = true;
+    body.vy = -175;
+    body.vx = tumbleDir * 140;
+  }
+  if (body.support) {
+    tumbling = false;
+    spinAngle = 0;
+    pet.dataset.state = Math.abs(body.vx) > 5 ? 'walking' : 'idle';
+    sprite.style.rotate = '';
+  } else if (tumbling) {
+    spinAngle += (body.vx >= 0 ? 1 : -1) * 720 * Math.min(dt, 1 / 30);
+    pet.dataset.state = body.vy < 0 ? 'jumping' : 'falling';
+    sprite.style.rotate = `${spinAngle}deg`;
+  } else {
+    pet.dataset.state = body.vy < 0 ? 'jumping' : 'falling';
+    sprite.style.rotate = `${clamp(body.vx / 65, -12, 12)}deg`;
+  }
   render();
   if (landing) { onLanding(landing); return; }
   raf = requestAnimationFrame(tick);
@@ -112,12 +161,15 @@ function hopTo(element) {
 }
 function roam() {
   if (pet.hidden || reduced() || drag) return;
+  collectSurfaces();
+  const targets = surfaces.filter(s => s.id !== 'floor' && s.id !== body.support && s.el);
+  if (!targets.length) { schedule(); return; }
   say(idleRemarks[remark++ % idleRemarks.length]);
   pet.dataset.pose = 'happy';
   timer = setTimeout(() => {
     if (pet.hidden || reduced() || drag) return;
-    const action = document.getElementById('home-action');
-    hopTo(remark % 2 && action?.getBoundingClientRect().width ? action : measure);
+    const pick = targets[remark % targets.length];
+    if (pick?.el) hopTo(pick.el);
   }, 650);
 }
 function releasePointer() {
@@ -227,9 +279,9 @@ function sync() {
     releasePointer(); stop(); pet.hidden = hidden;
     if (hidden) { pendingMeasure = false; clearTimeout(speechTimer); speech.hidden = true; return; }
     if (!placed) {
-      const r = measure.getBoundingClientRect(); body.x = r.right - WIDTH - 12; body.y = r.bottom + 24; placed = true;
+      const r = measure.getBoundingClientRect(); body.x = r.right - WIDTH - 12; body.y = innerHeight - HEIGHT - 8; placed = true;
     }
-    render(); schedule(4000 + Math.random() * 3000);
+    collectSurfaces(); render(); schedule(4000 + Math.random() * 3000);
   }
 }
 toggle.addEventListener('change', () => {
@@ -237,9 +289,15 @@ toggle.addEventListener('change', () => {
   try { localStorage.setItem(STORAGE_KEY, String(enabled)); } catch { /* Storage is optional. */ }
   sync();
 });
+const surfaceObserver = new ResizeObserver(() => {
+  collectSurfaces();
+  render();
+});
+surfaceObserver.observe(panel);
+surfaceObserver.observe(home.querySelector('#home-error'));
 new MutationObserver(sync).observe(home, { attributes: true, attributeFilter: ['class', 'inert'] });
 document.addEventListener('visibilitychange', sync);
 motion.addEventListener('change', sync);
-window.addEventListener('resize', () => { releasePointer(); stop(); body.support = null; render(); collectSurfaces(); if (!pet.hidden && !reduced()) start(); });
+window.addEventListener('resize', () => { releasePointer(); stop(); body.support = null; collectSurfaces(); render(); if (!pet.hidden && !reduced()) start(); });
 sync();
 if (window.deyttHomePresentation) onPresentation({ detail: window.deyttHomePresentation });

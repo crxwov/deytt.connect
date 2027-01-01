@@ -130,7 +130,12 @@ class ProtocolActivity : Activity() {
         val requestedVersion = intent.getStringExtra("version")?.takeIf { it in setOf("15", "31") }
         val config = SubscriptionStore(this).readCurrent() ?: run { finish(); return }
         val awg = AwgProfileStore(this)
-        val routes = RouteCatalog.from(config, awg.profiles(), OpenFluxProfileStore(this).profiles(this))
+        val routes = RouteCatalog.from(
+            config,
+            awg.profiles(),
+            OpenFluxProfileStore(this).profiles(this),
+            hasL3apProfile = space.deytt.connect.storage.L3apProfileStore.load(this) != null,
+        )
             .filter { route ->
                 route.countryCode == code &&
                     (requestedVersion == null || route.protocol == when (requestedVersion) {

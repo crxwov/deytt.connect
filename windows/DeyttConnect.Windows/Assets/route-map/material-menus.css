@@ -1,0 +1,101 @@
+@supports (appearance: base-select) {
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme),
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme)::picker(select) {
+    appearance: base-select;
+  }
+
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme) {
+    accent-color: var(--md-primary);
+    color: var(--md-text);
+    cursor: pointer;
+  }
+
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme):hover {
+    background-color: color-mix(in srgb, var(--md-primary) 8%, var(--md-container));
+  }
+
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme)::picker-icon {
+    color: var(--md-primary);
+  }
+
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme)::picker(select) {
+    box-sizing: border-box;
+    inline-size: anchor-size(width);
+    min-inline-size: min(12rem, calc(100vw - 24px));
+    max-inline-size: min(28rem, calc(100vw - 24px));
+    max-block-size: min(52vh, 22rem);
+    overflow-y: auto;
+    margin-block: 4px;
+    padding: 5px;
+    color: var(--md-text);
+    background: var(--md-surface);
+    border: 1px solid var(--md-line);
+    border-radius: 18px;
+    box-shadow: 0 18px 42px rgb(9 7 15 / 28%);
+  }
+
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme) option {
+    min-block-size: 40px;
+    padding: 9px 12px;
+    color: var(--md-text);
+    border-radius: 12px;
+    cursor: pointer;
+  }
+
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme) option:hover,
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme) option:focus-visible {
+    background: color-mix(in srgb, var(--md-primary) 14%, var(--md-surface));
+  }
+
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme) option:checked {
+    background: color-mix(in srgb, var(--md-primary) 20%, var(--md-surface));
+    font-weight: 650;
+  }
+
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme) option:focus-visible {
+    outline: 2px solid var(--md-primary);
+    outline-offset: -2px;
+  }
+
+  html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme) option::checkmark {
+    color: var(--md-primary);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-atlas-profile="windows"][data-material]:not(:has(.reduce-motion)) #stage-settings :is(.interface-options select, #experiment-theme)::picker-icon {
+      transition: transform var(--slide);
+    }
+
+    html[data-atlas-profile="windows"][data-material]:not(:has(.reduce-motion)) #stage-settings :is(.interface-options select, #experiment-theme):open::picker-icon {
+      transform: rotate(180deg);
+    }
+
+    html[data-atlas-profile="windows"][data-material]:not(:has(.reduce-motion)) #stage-settings :is(.interface-options select, #experiment-theme)::picker(select) {
+      opacity: 0;
+      translate: 0 -4px;
+      transition-property: opacity, translate, display, overlay;
+      transition-duration: 200ms;
+      transition-timing-function: var(--md-effects);
+      transition-behavior: allow-discrete;
+    }
+
+    html[data-atlas-profile="windows"][data-material]:not(:has(.reduce-motion)) #stage-settings :is(.interface-options select, #experiment-theme):open::picker(select) {
+      opacity: 1;
+      translate: 0 0;
+    }
+
+    @starting-style {
+      html[data-atlas-profile="windows"][data-material]:not(:has(.reduce-motion)) #stage-settings :is(.interface-options select, #experiment-theme):open::picker(select) {
+        opacity: 0;
+        translate: 0 -4px;
+      }
+    }
+  }
+
+  @media (forced-colors: active) {
+    html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme),
+    html[data-atlas-profile="windows"][data-material] #stage-settings :is(.interface-options select, #experiment-theme)::picker(select) {
+      appearance: auto;
+    }
+  }
+}

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"l3ap/internal/client"
-	"l3ap/internal/frag"
 )
 
 type Server struct {
@@ -37,6 +36,19 @@ func (s *Server) SetAuth(username, password string) {
 
 func (s *Server) BytesSent() int64     { return s.sent.Load() }
 func (s *Server) BytesReceived() int64 { return s.recv.Load() }
+
+type countingWriter struct {
+	w io.Writer
+	n *atomic.Int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	if n > 0 {
+		c.n.Add(int64(n))
+	}
+	return n, err
+}
 
 func (s *Server) Port() int {
 	if s.ln == nil {
@@ -82,6 +94,9 @@ func (s *Server) Close() error {
 
 func (s *Server) handleConn(conn net.Conn) {
 	defer conn.Close()
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+	}
 	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 
 	var verN [2]byte
@@ -204,17 +219,18 @@ func (s *Server) handleConn(conn net.Conn) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sw := frag.NewShapedWriter(ts.Writer, s.cli.FragConfig())
-		n, _ := io.Copy(sw, conn)
-		s.sent.Add(n)
+		upBuf := make([]byte, 64*1024)
+		_, _ = io.CopyBuffer(&countingWriter{w: ts.Writer, n: &s.sent}, conn, upBuf)
 		_ = ts.Writer.Close()
 	}()
-	n, _ := io.Copy(conn, ts.Reader)
-	s.recv.Add(n)
+	downBuf := make([]byte, 64*1024)
+	_, _ = io.CopyBuffer(&countingWriter{w: conn, n: &s.recv}, ts.Reader, downBuf)
 	_ = ts.Reader.Close()
 	if tc, ok := conn.(*net.TCPConn); ok {
 		_ = tc.CloseWrite()
 	}
+	// Prevent half-closed upload goroutines from leaking H2/H3 streams indefinitely.
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	<-done
 }
 
@@ -251,6 +267,30 @@ func encodeUDPRequest(packet []byte) ([]byte, bool) {
 	frame = append(frame, byte(len(payload)>>8), byte(len(payload)))
 	frame = append(frame, payload...)
 	return frame, true
+}
+
+func udpFramePayloadLen(frame []byte) int {
+	if len(frame) < 3 {
+		return 0
+	}
+	off := 1
+	switch frame[0] {
+	case 0x01:
+		off += 4 + 2
+	case 0x04:
+		off += 16 + 2
+	case 0x03:
+		if len(frame) < 2 {
+			return 0
+		}
+		off += 1 + int(frame[1]) + 2
+	default:
+		return 0
+	}
+	if len(frame) < off+2 {
+		return 0
+	}
+	return int(binary.BigEndian.Uint16(frame[off : off+2]))
 }
 
 // handleUDPAssociate implements RFC 1928 CMD=0x03 using l3ap's ModeUDPRelay stream.
@@ -347,7 +387,9 @@ func (s *Server) handleUDPAssociate(ctrl net.Conn, atyp byte) {
 				pkt = append(pkt, 0x00, 0x00, 0x00)
 				pkt = append(pkt, addrBytes...)
 				pkt = append(pkt, buf[:plen]...)
-				_, _ = udpConn.WriteToUDP(pkt, dst)
+				if _, err := udpConn.WriteToUDP(pkt, dst); err == nil {
+					s.recv.Add(int64(plen))
+				}
 			}
 		}
 	}()
@@ -369,6 +411,7 @@ func (s *Server) handleUDPAssociate(ctrl net.Conn, atyp byte) {
 			if _, err := ts.Writer.Write(frame); err != nil {
 				return
 			}
+			s.sent.Add(int64(udpFramePayloadLen(frame)))
 		}
 	}()
 

@@ -25,6 +25,7 @@ public partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
             Language = _language,
+            ShowOnboarding = !_qaFixture && (!_mapRegionConsentAsked || Environment.GetCommandLineArgs().Contains("--onboarding")),
             ReducedMotion = _reduceMotion,
         };
         map.NodeTapped += node => _ = ShowMapRoutePickerAsync(node);
@@ -55,18 +56,30 @@ public partial class MainWindow
             map.CustomMapPoint = point;
             SavePreferences();
         };
+        map.InterfaceStyleChanged += ChangeInterfaceStyle;
         map.ThemeChanged += theme =>
         {
             if (_themePreference == theme) return;
+            if (theme == "legacy") DeyttTheme.IsMaterial = false;
             _themePreference = theme;
             ApplyVisualPreferences();
             SavePreferences();
             RenderActiveTabPreservingScroll();
         };
         map.SubscriptionKeyCopyRequested += () => _ = CopySubscriptionKeyToClipboardAsync();
-        map.SignInRequested += () => ShowSignInDialog();
-        map.RenewRequested += () => OpenExternal("https://t.me/deyttbot");
-        map.SupportRequested += () => _ = ShowSupportWindowAsync();
+        map.SignInRequested += HandleProfileAccountEntryRequested;
+        map.RenewRequested += () => _ = ShowPlanPickerAsync();
+        map.RenewQuoteRequested += (kind, months, devices) => _ = FetchAndPushRenewQuoteAsync(map, kind, months, devices);
+        map.RenewCheckoutRequested += (kind, months, devices) => _ = StartDirectPlategaCheckoutAsync(map, kind, months, devices);
+        map.OnboardingRequested += () =>
+        {
+            map.ShowOnboarding = false;
+            if (!_mapRegionConsentAsked)
+            {
+                _mapRegionConsentAsked = true;
+                SavePreferences();
+            }
+        };
         map.ImportRequested += () => _ = ShowSetupWindowAsync();
         map.LanguagePickerRequested += () => _ = ShowLanguagePickerAsync();
         map.LanguageChanged += lang =>
@@ -428,7 +441,7 @@ public partial class MainWindow
         Services.UiDiagnostics.Log($"country probe requested: {countryCode} routes={_routes.Count} tab={_activeTab} service={_vpnServiceAvailable} tunnel={_vpnSnapshot.State}");
         _expandedRouteCountries.Add(countryCode);
         _activeTab = MainTab.Routes;
-        if (OperatingSystem.IsWindows() && IsVpnDisplayConnected())
+        if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && IsVpnDisplayConnected())
             RefreshHomeConnectionMeasurement();
 
         var tags = _routes.Where(route => string.Equals(route.CountryCode, countryCode, StringComparison.OrdinalIgnoreCase))

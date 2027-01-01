@@ -30,7 +30,7 @@ public sealed class TunnelProfileBuilderTests
     public void ClientAndDnsPrecedeUserExceptions(string mode)
     {
         const string tag = "route:DE:VLESS";
-        const string client = "DeyttConnect.Windows.exe";
+        var client = TunnelProfileBuilder.GetClientProcessName(OperatingSystem.IsWindows());
         var source = JsonNode.Parse(Profile(tag))!;
         source["dns"]!["servers"] = JsonNode.Parse("""
             [{"type":"local","tag":"local-dns"},{"type":"https","tag":"remote-dns"}]
@@ -261,6 +261,53 @@ public sealed class TunnelProfileBuilderTests
         var ruleSets = runtime["route"]?["rule_set"] as JsonArray;
         Assert.True(ruleSets is null || !ruleSets.OfType<JsonObject>()
             .Any(rs => rs["tag"]?.ToString() == "evil-ruleset"));
+    }
+
+    [Fact]
+    public void BuildAndProbePreserveSafeTrojanWebSocketPath()
+    {
+        var profile = JsonNode.Parse(Profile("route:DE:TROJAN"))!.AsObject();
+        var trojan = profile["outbounds"]!.AsArray().OfType<JsonObject>()
+            .First(o => o["tag"]?.ToString() == "route:DE:TROJAN");
+        trojan["transport"] = new JsonObject
+        {
+            ["type"] = "ws",
+            ["path"] = "/trojan-ws",
+            ["headers"] = new JsonObject { ["Host"] = "edge.example.invalid" },
+        };
+
+        var built = JsonNode.Parse(TunnelProfileBuilder.Build(profile.ToJsonString(), "route:DE:TROJAN"))!.AsObject();
+        var builtTrojan = built["outbounds"]!.AsArray().OfType<JsonObject>()
+            .First(o => o["tag"]?.ToString() == "route:DE:TROJAN");
+        Assert.Equal("/trojan-ws", builtTrojan["transport"]!["path"]!.GetValue<string>());
+
+        var probes = new[] { new ProbeRouteEndpoint("route:DE:TROJAN", "probe-de-trojan", 32109, "user", "pass", null) };
+        var probeProfile = JsonNode.Parse(TunnelProfileBuilder.BuildProbeProfile(profile.ToJsonString(), probes, "Ethernet"))!.AsObject();
+        var probeTrojan = probeProfile["outbounds"]!.AsArray().OfType<JsonObject>()
+            .First(o => o["tag"]?.ToString() == "route:DE:TROJAN");
+        Assert.Equal("/trojan-ws", probeTrojan["transport"]!["path"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(@"C:\Windows\System32\drivers\etc\hosts")]
+    [InlineData("/../etc/passwd")]
+    [InlineData(@"\\server\share")]
+    [InlineData("relative/path")]
+    public void BuildStripsUnsafeTransportPathValues(string badPath)
+    {
+        var profile = JsonNode.Parse(Profile("route:DE:TROJAN"))!.AsObject();
+        var trojan = profile["outbounds"]!.AsArray().OfType<JsonObject>()
+            .First(o => o["tag"]?.ToString() == "route:DE:TROJAN");
+        trojan["transport"] = new JsonObject
+        {
+            ["type"] = "ws",
+            ["path"] = badPath,
+        };
+
+        var built = JsonNode.Parse(TunnelProfileBuilder.Build(profile.ToJsonString(), "route:DE:TROJAN"))!.AsObject();
+        var builtTrojan = built["outbounds"]!.AsArray().OfType<JsonObject>()
+            .First(o => o["tag"]?.ToString() == "route:DE:TROJAN");
+        Assert.False(builtTrojan["transport"]!.AsObject().ContainsKey("path"));
     }
 
     private const string LegacyAwgProfile = """
@@ -902,5 +949,72 @@ public sealed class TunnelProfileBuilderTests
         {
             Directory.Delete(tempGeoDir, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("bypass")]
+    [InlineData("vpn_only")]
+    public void LocalXrayRouteBypassesXrayProcessAndBootstrapDirectRulesAheadOfDeyttProxy(string mode)
+    {
+        const string tag = "route:DE:VLESS";
+        const int localPort = 18999;
+        var client = TunnelProfileBuilder.GetClientProcessName(OperatingSystem.IsWindows());
+        var xray = TunnelProfileBuilder.GetXrayProcessName(OperatingSystem.IsWindows());
+        var source = JsonNode.Parse(Profile(tag))!;
+        source["outbounds"]![1] = new JsonObject
+        {
+            ["type"] = "socks",
+            ["tag"] = tag,
+            ["server"] = "127.0.0.1",
+            ["server_port"] = localPort,
+        };
+        source["dns"]!["servers"] = JsonNode.Parse("""
+            [{"type":"local","tag":"local-dns"},{"type":"https","tag":"remote-dns"}]
+            """);
+        var rulesInput = source["route"]!["rules"]!.AsArray();
+        rulesInput.Add(new JsonObject { ["ip_is_private"] = true, ["outbound"] = "direct" });
+        rulesInput.Add(new JsonObject { ["ip_cidr"] = new JsonArray("195.58.38.231/32"), ["outbound"] = "direct" });
+
+        var localPorts = new Dictionary<string, int>(StringComparer.Ordinal) { [tag] = localPort };
+        var profile = JsonNode.Parse(TunnelProfileBuilder.Build(
+            source.ToJsonString(), tag, splitTunnelMode: mode, localPorts: localPorts))!;
+        var rules = profile["route"]!["rules"]!.AsArray().OfType<JsonObject>().ToArray();
+
+        var privateIpIdx = Array.FindIndex(rules, r =>
+            r["outbound"]?.GetValue<string>() == "direct" && r["ip_is_private"]?.GetValue<bool>() == true);
+        var cidrIdx = Array.FindIndex(rules, r =>
+            r["outbound"]?.GetValue<string>() == "direct" && r.ContainsKey("ip_cidr"));
+        var xrayIdx = Array.FindIndex(rules, r =>
+            r["outbound"]?.GetValue<string>() == "direct" &&
+            r["process_name"] is JsonArray p && p.Select(n => n!.GetValue<string>()).Contains(xray));
+        var clientIdx = Array.FindIndex(rules, r =>
+            r["outbound"]?.GetValue<string>() == tag &&
+            r["process_name"] is JsonArray p && p.Select(n => n!.GetValue<string>()).Contains(client));
+        var deyttIdx = Array.FindIndex(rules, r =>
+            r["outbound"]?.GetValue<string>() == tag &&
+            r["domain_suffix"] is JsonArray d && d.Select(n => n!.GetValue<string>()).Contains("deytt.space"));
+
+        Assert.True(privateIpIdx >= 0);
+        Assert.True(cidrIdx >= 0);
+        Assert.True(xrayIdx > privateIpIdx);
+        Assert.True(xrayIdx > cidrIdx);
+        Assert.True(clientIdx > xrayIdx);
+        Assert.True(deyttIdx > xrayIdx);
+
+        var dnsRules = profile["dns"]!["rules"]!.AsArray().OfType<JsonObject>().ToArray();
+        Assert.Equal("local-dns", dnsRules[0]["server"]!.GetValue<string>());
+        Assert.Equal(xray, dnsRules[0]["process_name"]![0]!.GetValue<string>());
+        Assert.Equal("remote-dns", dnsRules[1]["server"]!.GetValue<string>());
+        Assert.Equal(client, dnsRules[1]["process_name"]![0]!.GetValue<string>());
+
+        var nonXraySource = JsonNode.Parse(Profile(tag))!;
+        nonXraySource["dns"]!["servers"] = JsonNode.Parse("""
+            [{"type":"local","tag":"local-dns"},{"type":"https","tag":"remote-dns"}]
+            """);
+        var nonXray = JsonNode.Parse(TunnelProfileBuilder.Build(
+            nonXraySource.ToJsonString(), tag, splitTunnelMode: mode))!;
+        var nonXrayRules = nonXray["route"]!["rules"]!.AsArray().OfType<JsonObject>().ToArray();
+        Assert.DoesNotContain(nonXrayRules, r =>
+            r["process_name"] is JsonArray p && p.Select(n => n!.GetValue<string>()).Contains(xray));
     }
 }

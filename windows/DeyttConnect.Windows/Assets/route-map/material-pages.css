@@ -1,0 +1,1873 @@
+/* Material 3 surfaces for routes, profile, settings, and their dialogs. */
+html[data-material][data-theme="dark"] { color-scheme: dark; }
+html[data-material][data-theme="light"] { color-scheme: light; --md-error: #9c2239; }
+
+html[data-material] {
+  --md-error: #ffb4bc;
+  accent-color: var(--md-primary);
+  scrollbar-color: var(--md-muted) var(--md-bg);
+}
+
+html[data-material] :is(#stage-routes, #stage-profile, #stage-settings) {
+  color: var(--md-text);
+  padding: calc(var(--desktop-header-height, 68px) + 12px) 24px 32px !important;
+  scroll-padding-top: calc(var(--desktop-header-height, 68px) + 12px) !important;
+}
+
+html[data-material] :is(#stage-routes, #stage-profile, #stage-settings) :is(.routes-view-wrap, .profile-view-wrap, .settings-view-wrap, .stage-content-wrap) {
+  max-width: 980px !important;
+  padding-inline: clamp(16px, 2.5vw, 24px) !important;
+  gap: 12px !important;
+}
+
+html[data-material] #stage-routes .routes-header {
+  margin-bottom: 2px !important;
+}
+
+html[data-material] :is(#stage-routes, #stage-profile, #stage-settings) :is(.routes-title, .profile-title, .stage-title) {
+  color: var(--md-text) !important;
+  font-family: "Inter Tight", "Segoe UI", sans-serif !important;
+  font-size: clamp(1.375rem, 2.1vw, 1.625rem) !important;
+  font-weight: 700;
+  letter-spacing: -.025em;
+}
+
+html[data-material] :is(#stage-routes, #stage-profile, #stage-settings) :is(.routes-subtitle, .stage-subtitle) {
+  color: var(--md-muted) !important;
+}
+
+html[data-material] :is(.routes-section-label, .settings-section-title) {
+  color: var(--md-muted) !important;
+  font: 600 .78125rem/1.3 "Inter Tight", "Segoe UI", sans-serif !important;
+  letter-spacing: .015em !important;
+}
+
+html[data-material] :is(#stage-profile, #stage-settings, #stage-routes) {
+  .settings-version {
+    font-family: "Inter Tight", "Segoe UI", sans-serif !important;
+    letter-spacing: -.015em !important;
+  }
+  :is(.setting-label, .action-card-title, .country-name, .quick-select-title, .refresh-title, .proto-title) {
+    font-size: .875rem !important;
+    line-height: 1.25;
+  }
+  :is(.setting-desc, .action-card-sub, .country-protos-summary, .quick-select-sub, .refresh-subtitle, .proto-detail, #settings-app-status) {
+    font-size: .78125rem !important;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  :is(.setting-icon-box, .action-icon-box, .quick-select-icon, .refresh-icon-circle, .device-mark) {
+    display: grid !important;
+    place-items: center;
+    flex: none;
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 50% !important;
+    border: 0 !important;
+    > svg { width: 20px !important; height: 20px !important; }
+  }
+  :is(.setting-item, .profile-action-card, .profile-user-card, .country-accordion-header, .quick-select-card, .routes-refresh-banner) {
+    padding: 12px 16px !important;
+    min-height: 56px !important;
+  }
+  :is(.setting-left-wrap, .action-card-left, .profile-user-left, .country-header-left) { gap: 12px !important; }
+  .profile-display-name { font-size: .9375rem !important; }
+  .profile-avatar-circle { width: 40px !important; height: 40px !important; }
+  .starry-card-plan-title { font-size: 1.375rem !important; }
+  .starry-hero-status, .starry-metric-val { font-size: 1.125rem !important; }
+  .starry-hero-middle { margin: 14px 0 !important; }
+  :is(.btn-action-glass, .btn-select-route, .route-action-btn) {
+    font-size: .78125rem !important;
+    min-height: 32px !important;
+  }
+}
+
+html[data-material] #deytt-hud-toast {
+  inset: auto 0 24px;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: min(440px, 92vw);
+  min-height: 48px;
+  gap: 12px;
+  padding: 8px 20px 8px 10px;
+  border: none;
+  border-radius: 28px;
+  font: 600 .875rem/1.4 "Inter Tight", "Segoe UI", sans-serif;
+  background: var(--md-container);
+  color: var(--md-text);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+  overflow-wrap: anywhere;
+  .toast-icon {
+    border-radius: 50%;
+    flex-basis: 32px;
+    height: 32px;
+    color: var(--md-on-primary);
+    background: var(--md-primary);
+  }
+  .toast-icon svg { width: 18px; height: 18px; }
+  &[data-tone="error"] .toast-icon { color: var(--md-on-secondary); background: var(--md-secondary); }
+  &:is([data-tone="info"],[data-tone="refreshing"]) .toast-icon { background: var(--md-surface); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-material]:not(:has(.reduce-motion)) #deytt-hud-toast {
+    transition: translate var(--slide), opacity 200ms var(--md-effects), display 200ms allow-discrete, overlay 200ms allow-discrete;
+    &:not(:popover-open) { opacity: 0; translate: 0 10px; }
+    @starting-style { &:popover-open { opacity: 0; translate: 0 18px; } }
+  }
+}
+html[data-material] .motion-toast {
+  transition: transform var(--slide), opacity 200ms var(--md-effects);
+  color: var(--md-bg);
+  background: var(--md-text) !important;
+  border: none;
+  border-radius: 16px;
+  max-width: min(440px, 90vw);
+  width: max-content;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 16%);
+}
+
+/* Routes: country cards, quick choices, and protocol rows. */
+html[data-material] #stage-routes :is(.smart-routes-box, .country-accordion, .quick-select-card, .routes-refresh-banner) {
+  color: var(--md-text);
+  background: var(--md-surface) !important;
+  border: 1px solid var(--md-line) !important;
+  border-radius: 18px !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-material] #stage-routes :is(.quick-select-card, .routes-refresh-banner) {
+  transition: background-color 200ms var(--md-effects), border-color 200ms var(--md-effects);
+  transform: none !important;
+}
+
+html[data-material] #stage-routes :is(.smart-route-row, .country-accordion-header, .proto-row) {
+  transition: background-color 200ms var(--md-effects), border-color 200ms var(--md-effects), color 180ms var(--md-effects);
+}
+
+html[data-material] #stage-routes :is(.quick-select-card, .routes-refresh-banner):hover {
+  background: color-mix(in srgb, var(--md-text) 8%, var(--md-surface)) !important;
+}
+
+html[data-material] #stage-routes .smart-route-row {
+  color: var(--md-text);
+  border-color: var(--md-line);
+}
+
+html[data-material] #stage-routes .smart-route-row:not(:last-child) {
+  border-bottom-color: var(--md-line);
+}
+
+html[data-material] #stage-routes .smart-route-row:hover,
+html[data-material] #stage-routes .country-accordion-header:hover {
+  background: var(--md-hover) !important;
+}
+
+html[data-material] #stage-routes :is(.smart-route-name, .country-name, .proto-title, .quick-select-title) {
+  color: var(--md-text) !important;
+}
+
+html[data-material] #stage-routes :is(.smart-route-desc, .country-protos-summary, .proto-detail, .metric-k, .quick-select-sub) {
+  color: var(--md-muted) !important;
+}
+
+html[data-material] #stage-routes .refresh-title {
+  color: var(--md-text) !important;
+}
+
+html[data-material] #stage-routes :is(.refresh-subtitle, .refresh-icon-right) {
+  color: var(--md-muted) !important;
+}
+
+html[data-material] svg.material-symbol {
+  fill: currentColor;
+  stroke: none !important;
+}
+
+html[data-material] #stage-routes .refresh-icon-right svg:not(.material-symbol) {
+  stroke: currentColor !important;
+}
+
+html[data-material] #stage-routes .country-accordion.is-selected {
+  border-color: var(--md-primary) !important;
+  background: var(--md-surface) !important;
+}
+
+html[data-material] #stage-routes .country-accordion.is-selected .country-accordion-header {
+  background: var(--md-selected);
+}
+
+html[data-material] #stage-routes .country-accordion.is-selected .country-accordion-header:hover {
+  background: color-mix(in srgb, var(--md-selected) 92%, var(--md-text)) !important;
+}
+
+html[data-material] #stage-routes .country-accordion-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  max-height: none !important;
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  transition: grid-template-rows 320ms var(--md-fast-spatial), opacity 200ms var(--md-effects),
+    border-top-color 200ms var(--md-effects), border-top-width 200ms var(--md-effects), visibility 0s linear 320ms;
+  border-top-width: 0;
+}
+
+html[data-material] #stage-routes .country-accordion-body > .proto-list {
+  min-height: 0;
+  border-top: 0;
+  padding-block: 0 !important;
+  transition: padding-block 320ms var(--md-fast-spatial);
+}
+
+html[data-material] #stage-routes .country-accordion:is(.is-open, .is-expanded) .country-accordion-body {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  opacity: 1;
+  border-top-color: var(--md-line);
+  border-top-width: 1px;
+  transition-delay: 0s, 0s, 0s, 0s, 0s;
+}
+
+html[data-material] #stage-routes .country-accordion:is(.is-open, .is-expanded) .country-accordion-body > .proto-list {
+  padding-block: 8px !important;
+}
+
+html[data-material] #stage-routes :is(.ping-tag, .country-ping-pill) {
+  color: var(--md-good) !important;
+}
+
+html[data-material] #stage-routes .country-ping-pill {
+  background: color-mix(in srgb, var(--md-connected) 12%, var(--md-surface)) !important;
+  border-color: var(--md-line) !important;
+}
+
+html[data-material] #stage-routes .ping-dot {
+  background: var(--md-good) !important;
+  box-shadow: none !important;
+}
+
+/* Native indeterminate progress semantics with the classic ring as a live-style fallback. */
+progress.route-probe-indicator {
+  appearance: none;
+  display: inline-block;
+  inline-size: var(--route-probe-size, 13px);
+  block-size: var(--route-probe-size, 13px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: max(1px, calc(var(--route-probe-size, 13px) * .1)) solid currentColor;
+  border-block-start-color: transparent;
+  border-radius: 50%;
+  background: transparent;
+  vertical-align: middle;
+  flex: none;
+  animation: spoke-wheel-spin 1s linear infinite;
+}
+
+progress.route-probe-indicator::-webkit-progress-bar { background: transparent; }
+progress.route-probe-indicator::-webkit-progress-value { display: none; }
+progress.route-probe-indicator::-moz-progress-bar { background: transparent; }
+
+html[data-material] progress.route-probe-indicator {
+  color: var(--md-primary);
+  border: 0;
+  border-radius: 0;
+  background: currentColor;
+  animation: md-route-loading-shape 1800ms var(--md-spatial) infinite;
+}
+
+/* Equal-length curves keep the outline continuous between shapes. */
+@keyframes md-route-loading-shape {
+  0%, 100% {
+    clip-path: shape(from 50% 1%, curve to 99% 50% with 99% 1%, curve to 50% 99% with 99% 99%,
+      curve to 1% 50% with 1% 99%, curve to 50% 1% with 1% 1%, close);
+    border-radius: 50%;
+  }
+  33% {
+    clip-path: shape(from 50% 18%, curve to 82% 50% with 114% -14%, curve to 50% 82% with 114% 114%,
+      curve to 18% 50% with -14% 114%, curve to 50% 18% with -14% -14%, close);
+    border-radius: 24%;
+    transform: rotate(120deg);
+  }
+  66% {
+    clip-path: shape(from 50% 0%, curve to 100% 50% with 60% 40%, curve to 50% 100% with 60% 60%,
+      curve to 0% 50% with 40% 60%, curve to 50% 0% with 40% 40%, close);
+    border-radius: 32%;
+    transform: rotate(240deg);
+  }
+  0% { transform: rotate(0deg) scale(.8); }
+  100% { transform: rotate(360deg) scale(.8); }
+}
+html[data-material]:has(.reduce-motion) progress.route-probe-indicator {
+  animation: none !important;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-material] progress.route-probe-indicator { animation: none !important; border-radius: 50%; }
+}
+
+@media (forced-colors: active) {
+  html[data-material] progress.route-probe-indicator {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
+
+html[data-material] #stage-routes :is(.lte-progress-track, .lte-progress-bg, .lte-progress-bar) {
+  background: var(--md-container) !important;
+}
+
+html[data-material] #stage-routes :is(.lte-progress-fill, .lte-quota-fill) {
+  background: var(--md-primary) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-routes {
+  .routes-subtitle, #routes-refresh-card:not([aria-busy="true"]) .refresh-subtitle { display: none !important; }
+  .routes-section-label { color: var(--md-primary) !important; }
+  .quick-route-list {
+    display: grid !important;
+    border-radius: 22px;
+    border: 1px solid var(--md-line);
+    overflow: clip;
+  }
+  .quick-select-card {
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    position: relative;
+  }
+  .quick-select-card + .quick-select-card::after {
+    content: "";
+    position: absolute;
+    inset: 0 16px auto 66px;
+    height: 1px;
+    background: var(--md-line);
+  }
+  .btn-select-route {
+    font: 600 .8125rem/1.2 "Inter Tight","Segoe UI",sans-serif !important;
+    border-radius: 16px !important;
+    min-height: 36px !important;
+    padding: 0 16px !important;
+    border-color: var(--md-line) !important;
+  }
+  .btn-select-route.is-selected {
+    color: var(--md-on-primary) !important;
+    background: var(--md-primary) !important;
+    border-color: transparent !important;
+  }
+  .countries-accordion-group { gap: 4px !important; }
+  .country-accordion {
+    overflow: clip;
+    border: none !important;
+    border-radius: 6px !important;
+  }
+  .country-accordion:nth-child(1 of .country-accordion:not([hidden])) { border-start-start-radius: 22px !important; border-start-end-radius: 22px !important; }
+  .country-accordion:nth-last-child(1 of .country-accordion:not([hidden])) { border-end-start-radius: 22px !important; border-end-end-radius: 22px !important; }
+  .country-accordion:is(.is-open,.is-expanded) { border-radius: 22px !important; }
+  .country-flag-wrap {
+    flex: 0 0 38px !important;
+    height: 38px !important;
+    border-radius: 50% !important;
+    background: var(--md-container) !important;
+    border: 0 !important;
+  }
+  .country-flag-wrap .svg-flag-country { width: 28px !important; height: 24px !important; }
+  @media (max-width: 660px) {
+    .btn-select-route { padding: 0 10px !important; }
+  }
+  .country-chevron-arrow {
+    display: grid;
+    place-items: center;
+    transition: rotate 320ms var(--md-fast-spatial), color 200ms var(--md-effects);
+  }
+  .country-accordion:is(.is-open, .is-expanded) .country-chevron-arrow { rotate: 180deg; color: var(--md-primary) !important; }
+  .proto-list { padding: 8px !important; gap: 2px !important; }
+  .proto-row {
+    color: var(--md-text);
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 16px !important;
+    padding: 8px !important;
+    min-height: 56px;
+    box-shadow: none !important;
+    transform: none;
+    text-align: start;
+  }
+  .proto-row:hover { background: var(--md-hover) !important; }
+  :is(.proto-row,.quick-select-card,.smart-route-row).is-selected:hover { box-shadow: inset 0 0 0 100vmax var(--md-hover) !important; }
+  .proto-row:active { background: var(--md-selected) !important; }
+  .proto-title { flex-wrap: wrap; }
+  .country-protos-summary { text-wrap: pretty; }
+  .proto-telemetry { font-size: .75rem !important; flex-wrap: wrap; }
+  .metric-k { opacity: 1; }
+  .proto-icon-box { width: 32px !important; height: 32px !important; border: none !important; border-radius: 50% !important; }
+  .proto-row:hover .proto-icon-box { background: var(--md-surface) !important; }
+  .proto-selected-mark { border-radius: 999px !important; box-shadow: none !important; }
+  .badge-best-choice { background: var(--md-connected); color: var(--md-good); border: none; }
+  .badge-slowest-choice { background: var(--md-secondary); color: var(--md-on-secondary); border: none; }
+  :is(.route-action-btn, .btn-select-route) { border-radius: 999px !important; }
+  @media (max-width: 700px) {
+    .proto-info { grid-template-columns: minmax(0, 1fr); }
+    .proto-telemetry { grid-area: auto; }
+    .proto-row { padding-inline: 10px !important; gap: 10px !important; }
+  }
+}
+html[data-material][data-theme="light"] #stage-routes .proto-icon-box {
+  background: #373244 !important;
+}
+
+html[data-material] #stage-routes :is(.quick-select-card.is-selected, .smart-route-row.is-selected, .proto-row.is-selected) {
+  color: var(--md-text);
+  background: var(--md-selected) !important;
+  border-color: var(--md-primary) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-routes :is(.quick-select-icon, .proto-icon-box, .refresh-icon-circle) {
+  color: var(--md-primary);
+  background: var(--md-container) !important;
+  border-color: var(--md-line) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-routes :is(.quick-select-icon, .refresh-icon-circle) svg[stroke] {
+  stroke: currentColor !important;
+}
+
+html[data-material] #stage-routes :is(.quick-select-card.is-selected .quick-select-icon, .smart-route-row.is-selected .smart-route-icon) {
+  color: var(--md-primary);
+  background: var(--md-selected) !important;
+  border-color: var(--md-primary) !important;
+}
+
+html[data-material] #stage-routes .quick-select-card.is-selected .btn-select-route[data-action-route] {
+  color: var(--md-on-primary) !important;
+  background: var(--md-primary) !important;
+  border-color: transparent !important;
+}
+
+html[data-material] #stage-routes .quick-select-card:not(.is-selected) .btn-select-route {
+  color: var(--md-text) !important;
+  background: var(--md-container) !important;
+  border: 1px solid var(--md-line) !important;
+}
+
+html[data-material] #stage-routes :is(.route-action-btn, .btn-select-route) {
+  color: var(--md-text) !important;
+  background: var(--md-container) !important;
+  border: 1px solid var(--md-line) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-routes :is(.route-action-btn, .btn-select-route):hover {
+  color: var(--md-primary) !important;
+  background: var(--md-selected) !important;
+  border-color: var(--md-primary) !important;
+  transform: none;
+}
+
+html[data-material] #stage-routes :is(.smart-route-row.is-selected .route-action-btn, .proto-row.is-selected .route-action-btn, .proto-row.is-selected .btn-select-route) {
+  color: var(--md-on-primary) !important;
+  background: var(--md-primary) !important;
+  border-color: var(--md-primary) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-routes .proto-selected-mark {
+  color: var(--md-on-primary) !important;
+  background: var(--md-primary) !important;
+  border: 1px solid var(--md-primary) !important;
+  font-weight: 650 !important;
+}
+
+html[data-material] #stage-routes .metric-v.good,
+html[data-material] #stage-routes [data-metric-latency].good,
+html[data-material] #stage-routes [data-metric-speed].good {
+  color: var(--md-good) !important;
+}
+
+html[data-material] #stage-routes .country-chevron-arrow,
+html[data-material] #stage-routes .chevron-icon {
+  color: var(--md-muted) !important;
+}
+
+/* Profile: identity and device cards use the same surface system. */
+html[data-material] #stage-profile .profile-user-card,
+html[data-material] #stage-profile .profile-action-card,
+html[data-material] #stage-profile .profile-device-card {
+  color: var(--md-text);
+  background: var(--md-surface) !important;
+  border: 1px solid var(--md-line) !important;
+  border-radius: 18px !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-profile .profile-user-card:hover {
+  background: color-mix(in srgb, var(--md-text) 8%, var(--md-surface)) !important;
+  transform: none;
+}
+
+html[data-material] #stage-profile :is(.profile-display-name, .profile-user-name, .action-card-title) {
+  color: var(--md-text) !important;
+}
+
+html[data-material] #stage-profile :is(.profile-handle, .profile-user-handle, .action-card-sub, .profile-device-row small, .profile-device-card summary small) {
+  color: var(--md-muted) !important;
+}
+
+html[data-material] #stage-profile .profile-avatar-circle,
+html[data-material] #stage-profile .action-icon-box,
+html[data-material] #stage-profile .device-mark {
+  color: var(--md-primary) !important;
+  background: var(--md-container) !important;
+  border-color: var(--md-line) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-profile .profile-avatar-circle img {
+  border-radius: inherit;
+}
+
+html[data-material] #stage-profile #profile-user-card > div:last-child {
+  color: var(--md-muted) !important;
+}
+
+html[data-material] #stage-profile #profile-user-card > div:last-child svg:not(.material-symbol) {
+  stroke: var(--md-muted) !important;
+}
+
+html[data-material] #stage-profile .profile-device-card summary {
+  color: var(--md-text);
+}
+
+html[data-material] #stage-profile .profile-device-card[open] summary {
+  border-bottom-color: var(--md-line);
+}
+
+html[data-material] #stage-profile .profile-device-row {
+  color: var(--md-text);
+  background: var(--md-container);
+  border-top-color: var(--md-line) !important;
+}
+
+html[data-material] #stage-profile .profile-device-card > summary:hover {
+  background: var(--md-hover) !important;
+}
+
+html[data-material] #stage-profile :is(.device-status, .device-access[data-state="ok"], .device-access[data-state="active"], .device-access[data-state="allowed"]) {
+  color: var(--md-good) !important;
+}
+
+html[data-material] #stage-profile .device-access[data-state="blocked"] {
+  color: var(--md-error) !important;
+}
+
+html[data-material] #stage-profile .profile-device-card .device-expand {
+  color: var(--md-muted) !important;
+}
+
+html[data-material] #stage-profile :is(.btn-action-glass, .btn-renew-tg, .profile-btn-primary, .btn-profile-primary) {
+  color: var(--md-on-primary) !important;
+  background: var(--md-primary) !important;
+  border: 1px solid var(--md-primary) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-profile :is(.profile-btn-secondary, .btn-profile-secondary) {
+  color: var(--md-on-secondary) !important;
+  background: var(--md-secondary) !important;
+  border-color: var(--md-secondary) !important;
+}
+
+html[data-material] #stage-profile :is(.btn-action-glass, .btn-renew-tg, .profile-btn-primary, .btn-profile-primary, .profile-btn-secondary, .btn-profile-secondary):hover {
+  box-shadow: inset 0 0 0 100vmax var(--md-hover) !important;
+  transform: none;
+}
+
+html[data-material] #stage-profile #profile-subscription-card {
+  min-height: 0 !important;
+  padding: 22px 24px !important;
+  border: 1px solid var(--md-line) !important;
+  border-radius: 24px !important;
+  box-shadow: none !important;
+  :is(.starry-card-plan-title,.starry-hero-status,.starry-metric-val) { color: #fff !important; }
+  .starry-metric-label { color: #dbd5e6 !important; }
+  .starry-card-divider { background: rgb(255 255 255 / 14%) !important; }
+}
+
+html[data-material] #stage-settings .stage-subtitle,
+html[data-material] #stage-profile :is(.routes-section-label,.starry-card-label,.profile-action-card .action-card-title,.device-last-seen) {
+  display: none !important;
+}
+
+html[data-material] #stage-profile {
+  .profile-action-card .action-card-sub {
+    font: 600 .875rem/1.3 "Inter Tight","Segoe UI",sans-serif !important;
+    color: var(--md-text) !important;
+    margin: 0 !important;
+  }
+  .profile-actions-list { gap: 8px !important; margin-top: 0 !important; }
+  .profile-action-card, .profile-device-row {
+    position: relative;
+    padding: 12px 48px 12px 16px !important;
+    min-height: 62px !important;
+    transition: background-color 200ms var(--md-effects), border-radius var(--slide);
+  }
+  #card-profile-renew { background: var(--md-selected) !important; }
+  .profile-action-card:has(button:enabled:hover),
+  .profile-device-row:has(button:enabled:hover) {
+    box-shadow: inset 0 0 0 100vmax var(--md-hover) !important;
+  }
+  .profile-action-card:has(button:active) { border-radius: 12px !important; }
+  :is(.profile-action-card, .profile-device-row) button.btn-action-glass {
+    position: absolute !important;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    border: 0 !important;
+    border-radius: inherit !important;
+    padding: 0 !important;
+    background: transparent !important;
+    color: var(--md-muted) !important;
+    box-shadow: none !important;
+    font-size: 0 !important;
+    transform: none !important;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 50% 21px auto auto;
+      width: 7px;
+      height: 7px;
+      border: solid currentColor;
+      border-width: 2px 2px 0 0;
+      transform: translateY(-50%) rotate(45deg);
+      transition: translate var(--slide);
+    }
+    &:hover::after { translate: 2px 0; }
+    &:focus-visible { outline-offset: -3px !important; }
+  }
+  .profile-device-card summary { padding: 12px 16px; }
+  .profile-device-row {
+    background: transparent;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-top: 0;
+  }
+  .profile-device-row + .profile-device-row::before {
+    content: "";
+    position: absolute;
+    inset: 0 16px auto 66px;
+    height: 1px;
+    background: var(--md-line);
+  }
+  .profile-device-row .device-info { grid-row: auto; overflow-wrap: anywhere; }
+  .profile-device-row .device-access { grid-column: auto; }
+  .profile-device-card:not([open]) #profile-devices-count { display: none; }
+  .profile-device-card .device-expand { display: none; }
+  .profile-device-card summary::after {
+    content: "+";
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    background: var(--md-container);
+    color: var(--md-primary);
+    font: 600 20px/1 "Segoe UI", sans-serif;
+    border-radius: 50%;
+    transition: border-radius var(--slide), rotate var(--slide);
+  }
+  .profile-device-card[open] summary::after { content: "−"; rotate: 180deg; border-radius: 12px; }
+}
+
+html[data-material] #stage-profile .gauge-track {
+  background: var(--md-container) !important;
+}
+
+html[data-material] #stage-profile .gauge-fill {
+  background: var(--md-primary) !important;
+  box-shadow: none !important;
+}
+
+/* Settings: grouped cards, readable rows, and Material switches. */
+html[data-material] #stage-settings .liquid-glass-card:not(.settings-experimental) {
+  color: var(--md-text);
+  background: var(--md-surface) !important;
+  border: 1px solid var(--md-line) !important;
+  border-radius: 18px !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-material] #stage-settings .setting-item {
+  color: var(--md-text);
+  border-top-color: var(--md-line) !important;
+  background: transparent !important;
+}
+
+html[data-material] #stage-settings .setting-item:hover {
+  background: var(--md-hover) !important;
+}
+
+html[data-material] #stage-settings :is(.setting-label, .setting-desc, .setting-chevron, .setting-icon-box) {
+  color: var(--md-text) !important;
+}
+
+html[data-material] #stage-settings .setting-desc,
+html[data-material] #stage-settings .setting-chevron {
+  color: var(--md-muted) !important;
+}
+
+html[data-material] #stage-settings .setting-icon-box {
+  color: var(--md-primary) !important;
+  background: var(--md-container) !important;
+  border-color: var(--md-line) !important;
+}
+
+html[data-material] #stage-settings .glass-switch {
+  background: var(--md-container) !important;
+  border: 1px solid var(--md-line) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-settings .glass-switch::after {
+  background: var(--md-muted) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #stage-settings .glass-switch.is-checked {
+  background: var(--md-primary) !important;
+  border-color: var(--md-primary) !important;
+}
+
+html[data-material] #stage-settings .glass-switch.is-checked::after {
+  background: var(--md-on-primary) !important;
+}
+
+html[data-material] #stage-settings {
+  .interface-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 16px;
+  }
+  .interface-options label {
+    min-width: 0;
+    font-size: .78125rem;
+    gap: 6px;
+  }
+  .interface-options select {
+    width: 100%;
+    min-width: 0;
+    padding: 7px 10px;
+    min-height: 36px;
+    font-size: .8125rem;
+    background: var(--md-container);
+    border-color: var(--md-line);
+    border-radius: 11px;
+  }
+  .interface-options select:hover { border-color: var(--md-primary); }
+  #open-onboarding {
+    margin: 0 16px 12px;
+    padding: 9px 14px;
+    font-size: .8125rem;
+  }
+  .glass-switch { flex: none; }
+  .setting-chevron { padding: 0; width: 20px; text-align: center; }
+  @media (max-width: 500px) {
+    .interface-options { grid-template-columns: minmax(0, 1fr); }
+  }
+}
+
+html[data-material] #stage-settings .settings-version {
+  font-size: .9375rem;
+  padding: 0;
+  color: var(--md-primary) !important;
+}
+
+html[data-material] #stage-settings #btn-check-updates {
+  border-radius: 18px !important;
+  margin: 0 !important;
+  font-size: .8125rem !important;
+  color: var(--md-on-primary) !important;
+  background: var(--md-primary) !important;
+  border-color: var(--md-primary) !important;
+}
+
+html[data-material] #stage-settings .settings-experimental {
+  color: var(--md-text);
+  background: var(--md-surface) !important;
+  border-color: var(--md-line) !important;
+}
+
+html[data-material] #stage-settings #settings-experimental {
+  border-radius: 20px !important;
+  gap: 10px;
+  padding: 18px;
+  font-size: .875rem;
+  h2 { font-size: 1rem; letter-spacing: -.015em; }
+  small { font-size: .78125rem; color: var(--md-muted); }
+  label:has(input) { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; }
+  :is(select, input[type="search"]) {
+    width: 100%; background: var(--md-container); color: var(--md-text);
+    border: 1px solid var(--md-line); padding-inline: 12px; border-radius: 12px;
+  }
+  #map-point-form { border-color: var(--md-line); padding-top: 14px; }
+  button:not(:disabled):hover { background: var(--md-selected) !important; color: var(--md-primary) !important; }
+  button:disabled { opacity: .55; cursor: default; }
+}
+html[data-material] #dino-dialog {
+  border-radius: var(--md-dialog-radius);
+  padding: var(--md-dialog-inset);
+  color: var(--md-text);
+  background: var(--md-surface);
+  border: none;
+  h1 { font: 600 1.375rem/1.27 "Inter Tight", sans-serif; }
+  form { display: flex; justify-content: flex-end; }
+  button { width: auto !important; }
+}
+html[data-material] #dino-dialog button,
+html[data-material] #stage-settings #settings-experimental button,
+html[data-material] #in-app-modal-content #btn-modal-service-action {
+  min-height: var(--md-action-height) !important;
+  height: auto !important;
+  padding: 10px 16px !important;
+  margin: 0 !important;
+  background: var(--md-container) !important;
+  color: var(--md-text) !important;
+  border: none !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  font: 600 .84375rem/1.3 "Inter Tight", sans-serif !important;
+  &::before, &::after { content: none !important; }
+}
+html[data-material] #in-app-modal-content #btn-modal-service-action {
+  background: var(--md-primary) !important; color: var(--md-on-primary) !important;
+  &:hover { box-shadow: inset 0 0 0 100vmax var(--md-hover) !important; }
+}
+
+/* Shared modal surface for language, route-check, service, and split-tunnel dialogs. */
+html[data-material] #in-app-modal-backdrop {
+  background: rgb(0 0 0 / 44%);
+}
+
+html[data-material] #in-app-modal-card {
+  color: var(--md-text);
+  background: var(--md-surface) !important;
+  border-radius: var(--md-dialog-radius) !important;
+}
+
+html[data-material] #in-app-modal-title {
+  color: var(--md-text) !important;
+  font-family: "Inter Tight", "Segoe UI", sans-serif !important;
+}
+
+html[data-material] #stage-profile .btn-action-glass { border-radius: 999px !important; }
+html[data-material] #in-app-modal-close:hover { background: var(--md-selected) !important; }
+html[data-material] #in-app-modal-close {
+  width: 40px !important;
+  height: 40px !important;
+  flex: none;
+  color: var(--md-text) !important;
+  background: var(--md-container) !important;
+  border-color: var(--md-line) !important;
+}
+
+html[data-material] #in-app-modal-content {
+  p { color: var(--md-muted) !important; }
+  .service-prompt {
+    padding: 0 !important;
+    p { margin: 0 0 24px !important; font-size: .875rem !important; line-height: 1.43 !important; }
+  }
+  .modal-choice-title { font-size: .875rem; }
+  .modal-choice-desc { font-size: .78125rem; }
+  color: var(--md-text);
+}
+
+html[data-material] #in-app-modal-content :is(.modal-choice-item, .st-card, .st-rule-row, .st-empty, .st-running-drawer) {
+  color: var(--md-text);
+  background: var(--md-container) !important;
+  border-color: var(--md-line) !important;
+  box-shadow: none !important;
+}
+
+html[data-material] #in-app-modal-content .modal-choice-item:hover {
+  background: var(--md-surface) !important;
+  border-color: var(--md-primary) !important;
+}
+
+html[data-material] #in-app-modal-content .modal-choice-item.is-selected,
+html[data-material] #in-app-modal-content .st-modes .modal-choice-item.is-selected,
+html[data-material] #in-app-modal-content .st-preset-pill.is-active {
+  background: var(--md-selected) !important;
+  border-color: var(--md-primary) !important;
+}
+
+html[data-material] #in-app-modal-content :is(.modal-choice-title, .st-card-title, .st-preset-name) {
+  color: var(--md-text) !important;
+}
+
+html[data-material] #in-app-modal-content :is(.modal-choice-desc, .st-preset-meta, .st-empty, .st-rule-sub) {
+  color: var(--md-muted) !important;
+}
+
+html[data-material] #in-app-modal-content :is(.modal-choice-check, .st-modes .modal-choice-item.is-selected .modal-choice-title) {
+  color: var(--md-primary) !important;
+}
+
+html[data-material] #in-app-modal-content .st-badge {
+  color: var(--md-muted) !important;
+  background: var(--md-surface) !important;
+  border-color: var(--md-line) !important;
+}
+
+html[data-material] #in-app-modal-content .st-badge.is-mint {
+  color: var(--md-good) !important;
+}
+
+html[data-material] #in-app-modal-content :is(.st-input, input, select) {
+  color: var(--md-text) !important;
+  background: var(--md-surface) !important;
+  border-color: var(--md-line) !important;
+  accent-color: var(--md-primary);
+}
+
+html[data-material] #in-app-modal-content :is(.st-input, input)::placeholder {
+  color: var(--md-muted) !important;
+}
+
+html[data-material] #in-app-modal-content :is(.st-input, input, select):focus-visible {
+  border-color: var(--md-primary) !important;
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+html[data-material] #in-app-modal-content .st-btn {
+  color: var(--md-text) !important;
+  background: var(--md-container) !important;
+  border-color: var(--md-line) !important;
+}
+
+html[data-material] #in-app-modal-content .st-btn:hover {
+  background: var(--md-selected) !important;
+  border-color: var(--md-primary) !important;
+}
+
+html[data-material] #in-app-modal-content .st-btn.is-primary {
+  color: var(--md-on-primary) !important;
+  background: var(--md-primary) !important;
+  border-color: var(--md-primary) !important;
+}
+
+html[data-material] #in-app-modal-content .st-btn.is-accent {
+  color: var(--md-primary) !important;
+  background: var(--md-selected) !important;
+  border-color: var(--md-primary) !important;
+}
+
+html[data-material] #in-app-modal-content :is(.st-chip, .st-rule-row) {
+  background: var(--md-surface) !important;
+  border-color: var(--md-line) !important;
+}
+
+html[data-material] #in-app-modal-content .st-rule-name {
+  color: var(--md-text) !important;
+}
+
+html[data-material] #in-app-modal-content .st-rule-remove,
+html[data-material] #in-app-modal-content .st-preset-del {
+  color: var(--md-error) !important;
+}
+
+html[data-material] #in-app-modal-content .st-preset-del {
+  background: var(--md-surface) !important;
+  border-color: var(--md-line) !important;
+}
+
+html[data-material] #in-app-modal-content .st-preset-del:hover,
+html[data-material] #in-app-modal-content .st-rule-remove:hover {
+  background: var(--md-selected) !important;
+}
+
+html[data-material] #in-app-modal-content .st-footer {
+  border-top-color: var(--md-line) !important;
+}
+
+html[data-material] #in-app-modal-card {
+  padding: var(--md-dialog-inset);
+  max-width: min(560px, calc(100vw - 48px));
+  border: none !important;
+  > :first-child { margin-bottom: 16px !important; }
+  #in-app-modal-title { font-size: 1.375rem !important; line-height: 1.27; font-weight: 600 !important; }
+  box-shadow: 0 10px 32px rgb(0 0 0 / 18%) !important;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  #in-app-modal-content {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--md-line) transparent;
+    scrollbar-width: thin;
+    font-size: .875rem;
+    .st-modes { gap: 2px; }
+    .modal-choice-item {
+      border-radius: var(--md-list-inner);
+      border: 1px solid transparent !important;
+      padding: 12px 16px;
+      gap: 16px;
+      margin-bottom: 2px;
+      &:first-child { border-start-start-radius: var(--md-list-outer); border-start-end-radius: var(--md-list-outer); }
+      &:last-child { border-end-start-radius: var(--md-list-outer); border-end-end-radius: var(--md-list-outer); }
+    }
+    .modal-choice-item:last-child { margin-bottom: 0; }
+    .modal-choice-item:not(.is-selected):hover {
+      background: color-mix(in srgb, var(--md-primary) 8%, var(--md-container)) !important;
+    }
+    .modal-choice-item.is-selected { border-radius: var(--md-list-outer); }
+    .modal-choice-item.is-selected { border-color: var(--md-primary) !important; }
+    .modal-choice-check { border-radius: 50%; display: grid; place-items: center; flex: none; }
+    .is-selected .modal-choice-check {
+      background: var(--md-primary); color: var(--md-on-primary) !important;
+      width: 22px; height: 22px; font-size: .8125rem;
+    }
+    .st-card { border: none; border-radius: var(--md-list-outer); padding: 16px; }
+    .st-card-head { flex-wrap: wrap; gap: 8px; }
+    .st-card-title { font-size: .875rem; }
+    .st-badge, .st-chip { font-size: .75rem; border: none; border-radius: 99px; padding: 4px 9px; }
+    .st-preset-pill { border-radius: 16px; background: var(--md-surface); border-color: transparent; overflow-wrap: anywhere; max-width: 100%; }
+    .st-preset-pill.is-active { border-color: var(--md-primary); }
+    .st-preset-btn { min-width: 0; }
+    .st-input { border-radius: 13px; font: 500 .84375rem "Inter Tight", sans-serif; min-height: 38px; }
+    .st-btn { border-radius: 99px; min-height: var(--md-action-height); padding-inline: 16px; font: 600 .875rem "Inter Tight", sans-serif; }
+    .st-btn:not(.is-primary,.is-accent):not(:hover) { background: var(--md-surface) !important; }
+    .st-btn:hover { box-shadow: inset 0 0 0 100vmax var(--md-hover) !important; }
+    .st-rule-row, .st-running-drawer { border-radius: 14px; }
+    .st-running-drawer { background: var(--md-surface) !important; padding: 10px; }
+    .st-rule-remove, .st-preset-del { min-width: 30px; min-height: 30px; border-radius: 50%; }
+    .st-empty { border: none; background: transparent !important; text-align: start; padding: 2px 0; font-size: .78125rem; }
+    .st-hint-error, .st-missing { color: var(--md-error) !important; font-size: .78125rem !important; }
+    .st-input[aria-invalid="true"]:focus-visible, .st-input[aria-invalid="true"] { border-color: var(--md-error) !important; outline-color: var(--md-error); }
+    .st-footer { position: sticky; bottom: 0; z-index: 1; justify-content: flex-end; background: var(--md-surface); padding: 16px 0 0; }
+    #st-done-btn { min-width: 0 !important; }
+    scroll-padding-bottom: 64px;
+    :is(button,input,[role="radio"]):focus-visible { outline: 2px solid var(--md-primary); outline-offset: -3px; }
+  }
+  @media (max-width: 560px) {
+    padding: 16px;
+    #in-app-modal-content .st-input-row > button { flex: 1 1 auto; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    html[data-material]:not(:has(.reduce-motion)) #in-app-modal-backdrop.is-open { opacity: 0; }
+    html[data-material]:not(:has(.reduce-motion)) #in-app-modal-backdrop.is-open #in-app-modal-card { transform: translateY(10px) scale(.97); }
+  }
+}
+
+/* The route strategy finder uses the native dialog and keeps its native focus behavior. */
+html[data-material] #local-strategies-dialog {
+  inline-size: min(560px, calc(100vw - 28px));
+  max-block-size: min(560px, calc(100dvh - 28px));
+  padding: 0;
+  overflow: hidden;
+  color: var(--md-text) !important;
+  background: var(--md-surface) !important;
+  border: 1px solid var(--md-line) !important;
+  border-radius: 28px !important;
+  box-shadow: 0 20px 56px color-mix(in oklab, var(--md-bg) 58%, transparent) !important;
+  color-scheme: dark;
+}
+
+html[data-material][data-theme="light"] #local-strategies-dialog { color-scheme: light; }
+
+html[data-material] #local-strategies-dialog::backdrop {
+  background: color-mix(in oklab, var(--md-bg) 64%, transparent);
+  backdrop-filter: blur(5px);
+}
+
+html[data-material] #local-strategies-dialog .ls-header {
+  gap: 12px;
+  padding: 24px 24px 8px;
+}
+
+html[data-material] #local-strategies-dialog .ls-title {
+  color: var(--md-text);
+  font-size: clamp(18px, 2.4vw, 22px);
+  font-weight: 700;
+  letter-spacing: -.035em;
+}
+
+html[data-material] #local-strategies-dialog .ls-note {
+  margin-block-start: 5px;
+  color: var(--md-muted) !important;
+  line-height: 1.35;
+}
+
+html[data-material] #local-strategies-dialog .ls-status {
+  padding: 8px 24px 16px;
+  color: var(--md-text);
+}
+
+html[data-material] #local-strategies-dialog .ls-status-row {
+  min-block-size: 24px;
+  gap: 10px;
+}
+
+html[data-material] #local-strategies-dialog #ls-status-text {
+  margin: 0;
+  line-height: 1.3;
+}
+
+html[data-material] #local-strategies-dialog :is(#ls-status-count, #ls-status-percent) {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--md-selected);
+  color: var(--md-text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+html[data-material] #local-strategies-dialog .ls-progress-track {
+  block-size: 6px;
+  margin-block-start: 8px;
+  background: var(--md-container);
+  accent-color: var(--md-primary);
+}
+
+html[data-material] #local-strategies-dialog .ls-progress-track[hidden] { display: none; }
+html[data-material] #local-strategies-dialog .ls-progress-track::-webkit-progress-value,
+html[data-material] #local-strategies-dialog .ls-progress-track::-moz-progress-bar { background: var(--md-primary); }
+
+html[data-material] #local-strategies-dialog .ls-list {
+  min-block-size: 0;
+  scrollbar-color: var(--md-muted) transparent;
+}
+
+html[data-material] #local-strategies-dialog :is(.ls-table th, .ls-table td, .ls-detail-row > td, .ls-diagnostic-table th, .ls-diagnostic-table td) {
+  color: var(--md-text);
+  background: var(--md-container) !important;
+  border-color: var(--md-line) !important;
+}
+
+html[data-material] #local-strategies-dialog :is(.ls-table > thead th, .ls-diagnostic-table thead th) {
+  color: var(--md-muted);
+  background: var(--md-surface) !important;
+  font-weight: 650;
+}
+
+html[data-material] #local-strategies-dialog .ls-row.is-selected > * {
+  background: var(--md-selected) !important;
+  color: var(--md-text) !important;
+  border-block-color: var(--md-primary) !important;
+}
+
+html[data-material] #local-strategies-dialog .ls-row > th {
+  border-inline-start-color: var(--md-primary) !important;
+}
+
+html[data-material] #local-strategies-dialog .ls-row:not(.is-selected):hover > * {
+  background: color-mix(in oklab, var(--md-selected) 42%, var(--md-container)) !important;
+}
+
+html[data-material] #local-strategies-dialog .ls-row-note {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-inline-size: 4.5rem;
+  padding: 2px 6px;
+  border: 1px solid var(--md-line);
+  border-radius: 999px;
+  background: var(--md-surface);
+  color: var(--md-muted) !important;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+html[data-material] #local-strategies-dialog :is(.ls-table td[data-state="ok"], .ls-diagnostic-table td[data-state="ok"], .ls-table .ls-ping-good) {
+  color: var(--md-good) !important;
+  font-weight: 650;
+}
+
+html[data-material] #local-strategies-dialog :is(.ls-table td[data-state="failed"], .ls-diagnostic-table td[data-state="failed"]) {
+  color: var(--md-on-secondary) !important;
+  background: color-mix(in oklab, var(--md-secondary) 58%, var(--md-container)) !important;
+  font-weight: 650;
+}
+
+html[data-material] #local-strategies-dialog :is(.ls-table td[data-state="unsupported"], .ls-diagnostic-table td[data-state="unsupported"]) {
+  color: var(--md-muted) !important;
+}
+
+html[data-material] #local-strategies-dialog .ls-status-spinner {
+  color: var(--md-primary);
+  width: 16px;
+  height: 16px;
+  border: none;
+  animation: none;
+}
+
+html[data-material] #local-strategies-dialog button {
+  color: var(--md-text) !important;
+  background: var(--md-container) !important;
+  border-color: var(--md-line) !important;
+  border-radius: 12px;
+  transition: background-color 200ms var(--md-effects), border-color 200ms var(--md-effects);
+}
+
+html[data-material] #local-strategies-dialog button:hover:not(:disabled) {
+  background: var(--md-selected) !important;
+  border-color: var(--md-primary) !important;
+}
+
+html[data-material] #local-strategies-dialog .ls-strategy button[aria-pressed="true"] {
+  color: var(--md-on-primary) !important;
+  background: var(--md-primary) !important;
+  border-color: var(--md-primary) !important;
+  font-weight: 700;
+}
+
+html[data-material] #local-strategies-dialog :is(.ls-close, .ls-expand) {
+  min-inline-size: 36px;
+  min-block-size: 36px;
+  border-radius: 50%;
+}
+
+html[data-material] #local-strategies-dialog .ls-close { font-size: 21px; }
+html[data-material] #local-strategies-dialog .ls-expand::before { border-width: 0 1.5px 1.5px 0; }
+
+html[data-material] #local-strategies-dialog .ls-footer {
+  gap: 8px;
+  padding: 16px 24px 24px;
+  border-block-start-color: var(--md-line);
+}
+
+html[data-material] #local-strategies-dialog .ls-footer button {
+  min-block-size: var(--md-action-height);
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+html[data-material] #local-strategies-dialog .ls-footer .ls-btn-primary {
+  color: var(--md-on-primary) !important;
+  background: var(--md-primary) !important;
+  border-color: var(--md-primary) !important;
+  border-radius: 22px;
+  font-weight: 700;
+}
+
+html[data-material] #local-strategies-dialog .ls-footer .ls-btn-primary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--md-primary) 88%, var(--md-text)) !important;
+}
+
+@media (max-width: 480px) {
+  html[data-material] #local-strategies-dialog {
+    inline-size: calc(100vw - 16px);
+    max-block-size: calc(100dvh - 16px);
+    border-radius: 22px !important;
+  }
+
+  html[data-material] #local-strategies-dialog .ls-header { padding: 14px 14px 8px; }
+  html[data-material] #local-strategies-dialog .ls-status { padding-inline: 14px; }
+
+  html[data-material] #local-strategies-dialog .ls-footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 10px 12px;
+  }
+
+  html[data-material] #local-strategies-dialog #ls-btn-stop { grid-column: 1; margin-inline-end: 0; }
+  html[data-material] #local-strategies-dialog #ls-btn-measure { grid-column: 2; min-inline-size: 0; white-space: normal; line-height: 1.15; }
+  html[data-material] #local-strategies-dialog #ls-btn-apply { grid-column: 1 / -1; white-space: normal; line-height: 1.15; }
+}
+
+html[data-material] :is(#stage-routes, #stage-profile, #stage-settings, #in-app-modal-card, #local-strategies-dialog)
+  :is([role="button"], button, select, input, summary, [role="switch"]):focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: -3px;
+}
+
+@media (forced-colors: active) {
+  html[data-material] :is(#stage-routes, #stage-profile, #stage-settings, #in-app-modal-card, #local-strategies-dialog)
+    :is(.liquid-glass-card, .country-accordion, .proto-row, .setting-item, .modal-choice-item, button, select, input) {
+    border-color: CanvasText !important;
+  }
+
+  html[data-material] :is(#stage-routes, #stage-profile, #stage-settings, #in-app-modal-card, #local-strategies-dialog)
+    :is([role="button"], button, select, input, summary, [role="switch"]):focus-visible {
+    outline-color: Highlight;
+  }
+
+  html[data-material] #stage-settings .glass-switch.is-checked {
+    background: Highlight !important;
+  }
+
+  html[data-material] #stage-settings .glass-switch.is-checked::after {
+    background: HighlightText !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-material] :is(#stage-routes, #stage-profile, #stage-settings, #in-app-modal-card, #local-strategies-dialog) * {
+    scroll-behavior: auto !important;
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}
+
+
+html[data-material] :is(#stage-profile,#stage-routes,#stage-settings,#welcome-flow,#in-app-modal-content,#local-strategies-dialog) {
+  :is(.setting-item,.modal-choice-item,.interface-options select,button:not(.icon-btn,.glass-switch)) {
+    &:not(:disabled):active {
+      border-radius:12px !important;
+      box-shadow:inset 0 0 0 100px color-mix(in srgb,currentColor 10%,transparent) !important;
+    }
+  }
+  .glass-switch:not(.is-checked)::after {scale:.78}
+  .setting-item:active .glass-switch::after {scale:1.12 .92}
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-material]:not(:has(.reduce-motion)) :is(#stage-profile,#stage-routes,#stage-settings,#welcome-flow,#in-app-modal-content,#local-strategies-dialog) {
+    :is(.setting-item,.modal-choice-item,.interface-options select,button:not(.icon-btn,.glass-switch)) {
+      transition:border-radius var(--slide),background-color 200ms var(--md-effects),color 200ms var(--md-effects),box-shadow 200ms var(--md-effects) !important;
+    }
+    .glass-switch::after {transition:transform 320ms var(--md-fast-spatial),scale 320ms var(--md-fast-spatial)}
+  }
+}
+
+html[data-material] #stage-settings .liquid-glass-card:not(.settings-experimental) {
+  overflow:clip;
+}
+
+html[data-material] #stage-profile {
+  .profile-user-card, .profile-device-card > summary {
+    transition: background-color 200ms var(--md-effects) !important;
+  }
+  .profile-action-card { transform: none !important; }
+  .device-expand { transition: rotate var(--slide); }
+  @supports (interpolate-size: allow-keywords) {
+    .profile-device-card::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      transition: block-size var(--slide), content-visibility 380ms allow-discrete;
+    }
+    .profile-device-card[open]::details-content { block-size: auto; }
+  }
+}
+html[data-material] #stage-settings {
+  .setting-chevron { transition: translate var(--slide); }
+  .setting-item:hover .setting-chevron { translate: 2px 0; }
+  .setting-item:hover .glass-switch::after { box-shadow: 0 0 0 7px var(--md-hover) !important; }
+  .glass-switch { transition: background-color 200ms var(--md-effects), border-color 200ms var(--md-effects); }
+}
+
+
+.proto-row[hidden],
+.smart-route-row[hidden],
+.quick-select-card[hidden],
+.country-accordion[hidden] {
+  display: none !important;
+}
+
+/* Desktop shell: remove all browser scrollbars, text selection, and layout shifts */
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+html, body {
+  user-select: none;
+  -webkit-user-select: none;
+}
+input, textarea, [contenteditable="true"] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* Snappy, GPU-friendly country accordion expansion without layout thrash */
+#stage-routes .country-accordion {
+  contain: layout style;
+  transition: background-color 160ms ease, border-color 160ms ease !important;
+}
+
+/* Keep profile plan card from squishing */
+.profile-view-wrap > *,
+html[data-material] #stage-profile #profile-subscription-card {
+  flex-shrink: 0 !important;
+}
+
+/* Structured Devices & Sessions modal */
+.devices-modal-dialog {
+  width: min(560px, 92vw);
+  max-height: 82dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line, #50485f);
+  border-radius: 28px;
+  background: var(--surface, #27232f);
+  color: var(--text, #f3edfc);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 55%);
+  overflow: hidden;
+}
+.devices-modal-dialog::backdrop {
+  background: rgb(10 8 16 / 64%);
+  backdrop-filter: blur(8px);
+}
+.devices-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--line, #50485f);
+}
+.devices-dialog-header h2 {
+  margin: 0;
+  font: 700 1.125rem/1.2 "Unbounded", "Inter Tight", sans-serif;
+  letter-spacing: -0.02em;
+}
+.devices-dialog-header p {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted, #ccc3db);
+}
+.devices-dialog-close {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-raised, #332e40);
+  color: var(--text, #f3edfc);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.devices-dialog-close:hover {
+  background: var(--surface-interactive, #44365f);
+}
+.devices-dialog-body {
+  display: grid;
+  gap: 18px;
+  padding: 18px 24px 24px;
+  overflow-y: auto;
+  max-height: calc(82dvh - 82px);
+  scrollbar-width: none;
+}
+.devices-dialog-body::-webkit-scrollbar { display: none; }
+.devices-platform-group { display: grid; gap: 10px; }
+.devices-group-title {
+  margin: 0;
+  font: 600 0.78125rem/1.2 "Inter Tight", "Segoe UI", sans-serif;
+  color: var(--text-muted, #ccc3db);
+}
+.devices-group-grid { display: grid; gap: 8px; }
+.device-modal-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--surface-raised, #332e40);
+  border: 1px solid var(--line, #50485f);
+}
+.device-modal-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.device-modal-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--surface-interactive, #44365f);
+  color: var(--selection, #cfbcff);
+}
+.device-modal-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.device-modal-copy strong {
+  font-size: 0.875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.device-modal-copy small {
+  font-size: 0.75rem;
+  color: var(--text-muted, #ccc3db);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.device-modal-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.device-modal-action {
+  position: static !important;
+  width: auto !important;
+  height: auto !important;
+  font-size: 0.78125rem !important;
+  padding: 6px 14px !important;
+  min-height: 32px !important;
+  border-radius: 999px !important;
+}
+.device-modal-action::after { display: none !important; }
+
+/* Settings Appearance visual style & theme picker */
+.appearance-picker-card {
+  display: grid;
+  gap: 16px;
+  padding: 16px !important;
+  border-radius: 18px !important;
+}
+.appearance-section { display: grid; gap: 10px; }
+.appearance-label {
+  font: 600 0.78125rem/1.2 "Inter Tight", "Segoe UI", sans-serif;
+  color: var(--text-muted, #ccc3db);
+}
+.appearance-style-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.appearance-style-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1.5px solid var(--line, #50485f);
+  background: var(--surface-raised, #332e40);
+  color: var(--text, #f3edfc);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+.appearance-style-option.is-active {
+  border-color: var(--selection, #cfbcff);
+  background: var(--surface-interactive, #44365f);
+}
+.appearance-option-copy { display: grid; gap: 2px; min-width: 0; }
+.appearance-option-copy strong { font-size: 0.875rem; font-weight: 600; }
+.appearance-option-copy small { font-size: 0.75rem; color: var(--text-muted, #ccc3db); }
+.appearance-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 6px;
+  border-radius: 12px;
+}
+.appearance-swatch i {
+  display: block;
+  width: 10px;
+  height: 18px;
+  border-radius: 5px;
+}
+.appearance-swatch-material { background: #1e1929; }
+.appearance-swatch-material i:nth-child(1) { background: #ffd7ef; }
+.appearance-swatch-material i:nth-child(2) { background: #cfbcff; }
+.appearance-swatch-material i:nth-child(3) { background: #bdeedd; }
+.appearance-swatch-classic { background: #0a0a0a; border: 1px solid #2e2e2e; }
+.appearance-swatch-classic i:nth-child(1) { background: #f5f5f5; }
+.appearance-swatch-classic i:nth-child(2) { background: #8a8a8a; }
+.appearance-swatch-classic i:nth-child(3) { background: #38bdf8; }
+.appearance-theme-segment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface-raised, #332e40);
+  border: 1px solid var(--line, #50485f);
+}
+.appearance-theme-option {
+  min-height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted, #ccc3db);
+  font: 600 0.8125rem/1.2 "Inter Tight", "Segoe UI", sans-serif;
+  cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+.appearance-theme-option.is-active {
+  background: var(--selection, #cfbcff);
+  color: var(--on-selection, #352359);
+}
+@media (max-width: 600px) {
+  .appearance-style-grid { grid-template-columns: 1fr; }
+}
+
+
+/* Upgraded Devices modal for 20+ devices: search, platform chips, 2-col clickable cards */
+.devices-modal-dialog {
+  width: min(760px, 94vw) !important;
+  max-height: 84dvh !important;
+}
+.devices-toolbar {
+  display: grid;
+  gap: 10px;
+  padding: 14px 24px 12px;
+  border-bottom: 1px solid var(--line, #50485f);
+  background: var(--surface, #27232f);
+}
+.devices-search-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #50485f);
+  background: var(--surface-raised, #332e40);
+  color: var(--text, #f3edfc);
+  font: 500 0.84rem/1.2 "Inter Tight", "Segoe UI", sans-serif;
+  outline: none;
+}
+.devices-search-input:focus {
+  border-color: var(--selection, #cfbcff);
+}
+.devices-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.devices-filter-chip {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #50485f);
+  background: var(--surface-raised, #332e40);
+  color: var(--text-muted, #ccc3db);
+  font: 600 0.76rem/1 "Inter Tight", "Segoe UI", sans-serif;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.devices-filter-chip.is-active {
+  background: var(--selection, #cfbcff);
+  color: var(--on-selection, #352359);
+  border-color: var(--selection, #cfbcff);
+}
+.devices-dialog-body {
+  max-height: calc(84dvh - 172px) !important;
+  padding: 16px 24px 22px !important;
+}
+.devices-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+}
+.device-grid-card {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line, #50485f);
+  background: var(--surface-raised, #332e40);
+  color: var(--text, #f3edfc);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.device-grid-card:hover:not(:disabled) {
+  border-color: var(--selection, #cfbcff);
+  background: var(--surface-interactive, #44365f);
+}
+.device-grid-card:disabled {
+  cursor: default;
+  opacity: 0.78;
+}
+.device-grid-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.device-grid-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--surface-interactive, #44365f);
+  color: var(--selection, #cfbcff);
+}
+.device-grid-icon[data-platform="linux"] { color: #f7c985; }
+.device-grid-icon[data-platform="android"] { color: #8ee2c2; }
+html[data-theme="light"] .device-grid-icon[data-platform="linux"] { color: #805215; }
+html[data-theme="light"] .device-grid-icon[data-platform="android"] { color: #196554; }
+.device-grid-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.device-grid-text strong {
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.device-grid-text small {
+  font-size: 0.74rem;
+  color: var(--text-muted, #ccc3db);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.device-status-pill {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font: 600 0.7rem/1 "Inter Tight", "Segoe UI", sans-serif;
+  background: color-mix(in srgb, #8ee2c2 16%, transparent);
+  color: #8ee2c2;
+}
+.device-status-pill[data-state="blocked"] {
+  background: color-mix(in srgb, #ffb2c0 16%, transparent);
+  color: #ffb2c0;
+}
+html[data-theme="light"] .device-status-pill {
+  background: color-mix(in srgb, #196554 14%, transparent);
+  color: #196554;
+}
+html[data-theme="light"] .device-status-pill[data-state="blocked"] {
+  background: color-mix(in srgb, #a82d46 14%, transparent);
+  color: #a82d46;
+}
+.device-grid-foot {
+  font-size: 0.72rem;
+  color: var(--text-muted, #ccc3db);
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--line, #50485f) 65%, transparent);
+}
+
+/* Material 3 Renew Subscription slider dialog */
+.renew-modal-dialog {
+  width: min(460px, 92vw);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line, #50485f);
+  border-radius: 28px;
+  background: var(--surface, #27232f);
+  color: var(--text, #f3edfc);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 55%);
+  overflow: hidden;
+}
+.renew-modal-dialog::backdrop {
+  background: rgb(10 8 16 / 64%);
+  backdrop-filter: blur(8px);
+}
+.renew-dialog-body {
+  display: grid;
+  gap: 16px;
+  padding: 20px 24px 24px;
+}
+.renew-slider-block {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--surface-raised, #332e40);
+  border: 1px solid var(--line, #50485f);
+}
+.renew-slider-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.renew-slider-head span {
+  font: 600 0.8125rem/1.2 "Inter Tight", "Segoe UI", sans-serif;
+  color: var(--text-muted, #ccc3db);
+}
+.renew-slider-head strong {
+  font: 700 1.05rem/1.2 "Unbounded", "Inter Tight", sans-serif;
+  color: var(--text, #f3edfc);
+}
+.md3-slider {
+  width: 100%;
+  accent-color: var(--selection, #cfbcff);
+  cursor: pointer;
+}
+.renew-preset-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.renew-preset-chip {
+  min-height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #50485f);
+  background: transparent;
+  color: var(--text-muted, #ccc3db);
+  font: 600 0.8125rem/1 "Inter Tight", "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+.renew-preset-chip.is-active {
+  background: var(--selection, #cfbcff);
+  color: var(--on-selection, #352359);
+  border-color: var(--selection, #cfbcff);
+}
+.renew-unlimited-badge {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--surface-raised, #332e40);
+  border: 1px solid var(--line, #50485f);
+  font: 600 0.8125rem/1.2 "Inter Tight", "Segoe UI", sans-serif;
+  color: var(--text-muted, #ccc3db);
+}
+.renew-summary-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--surface-interactive, #44365f);
+}
+.renew-summary-label {
+  display: block;
+  font: 600 0.8125rem/1.2 "Inter Tight", "Segoe UI", sans-serif;
+  color: var(--text, #f3edfc);
+}
+.renew-summary-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--text-muted, #ccc3db);
+}
+.renew-summary-price {
+  font: 700 1.25rem/1.1 "Unbounded", "Inter Tight", sans-serif;
+  color: var(--selection, #cfbcff);
+}
+.renew-pay-cta {
+  width: 100%;
+  min-height: 46px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--selection, #cfbcff);
+  color: var(--on-selection, #352359);
+  font: 700 0.9rem/1 "Inter Tight", "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+.renew-pay-cta:disabled { opacity: 0.6; cursor: wait; }

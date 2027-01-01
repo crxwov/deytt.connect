@@ -50,16 +50,26 @@
     const row = root.querySelector("#home-uptime");
     const compactValue = root.querySelector("#compact-uptime");
     if (row) row.hidden = true;
+    const duration = root.querySelector("#session-duration");
+    duration.hidden = !uptimeStartMs;
+    duration.textContent = uptimeStartMs ? formatUptime(Math.max(0, Date.now() - uptimeStartMs)) : "";
     if (compactValue) compactValue.hidden = true;
   }
 
-  function syncUptimeTimer() {
-    uptimeStartMs = null;
+  function syncUptimeTimer(start) {
+    const next = document.documentElement.hasAttribute("data-material") && start > 0 ? start : null;
+    if (next === uptimeStartMs) return;
+    uptimeStartMs = next;
     if (uptimeTimerId) {
       window.clearInterval(uptimeTimerId);
       uptimeTimerId = 0;
     }
     renderUptime();
+    if (next) uptimeTimerId = window.setInterval(renderUptime, 1000);
+  }
+
+  function homeEasing(fallback) {
+    return getComputedStyle(root).getPropertyValue("--md-spatial").trim() || fallback;
   }
 
   function motionIsReduced() {
@@ -116,7 +126,7 @@
       if (compactVisible && !motionIsReduced() && window.deyttMapHostActive)
         compactAnimation = compactPanel.animate([
           { opacity: 0, translate: "0 12px" }, { opacity: 1, translate: "0 0" }
-        ], { duration: 300, easing: "cubic-bezier(.16,1,.3,1)" });
+        ], { duration: 300, easing: homeEasing("cubic-bezier(.16,1,.3,1)") });
     }
     const exitButton = root.querySelector("#immersive-exit");
     if (exitButton) exitButton.hidden = !immersive;
@@ -154,6 +164,12 @@
     const key = [atlas.width, atlas.height, zoom.toFixed(4), compact, immersive, motionIsReduced(), language].join("|");
     if (zoomPresentationKey === key) return;
     zoomPresentationKey = key;
+    if (document.documentElement.hasAttribute("data-material") && atlas.width >= 780) {
+      root.style.setProperty("--panel-angle", "0deg");
+      if (!compact && zoom >= 1.02) setCompact(true);
+      else if (compact && zoom < .92) setCompact(false);
+      return;
+    }
     const wide = atlas.width >= 1180;
     const panelTilt = wide && !compact && !immersive && !motionIsReduced()
       ? Math.min(panelTiltMaxDegrees, Math.max(0,
@@ -191,7 +207,19 @@
         : label || "";
     button.setAttribute("aria-label", accessibleLabel);
     button.title = accessibleLabel;
+    if (button.id === "home-action") updateActionText();
   }
+
+  const desktop = matchMedia("(min-width:780px)");
+  function updateActionText() {
+    const state = window.deyttHomePresentation;
+    if (!state || state.action !== "home-disconnect" || state.statusTone !== "good") return;
+    const page = document.documentElement;
+    const showStatus = desktop.matches && page.hasAttribute("data-material");
+    root.querySelector("#home-action [data-action-label]").textContent = showStatus
+      ? (language === "en" ? "disconnect" : "отключить") : state.actionLabel;
+  }
+  desktop.addEventListener("change",updateActionText);
 
   function routeFlag(code) {
     const normalized = String(code || "").toUpperCase();
@@ -252,7 +280,9 @@
     } else if (isAuto) {
       const subText = (state.city && state.city.toLowerCase() !== "auto-select")
         ? state.city
-        : (language === "en" ? "picks the fastest european exit" : "выбирает самый быстрый европейский выход");
+        : document.documentElement.hasAttribute("data-material")
+          ? (language === "en" ? "fastest route" : "быстрый маршрут")
+          : (language === "en" ? "picks the fastest european exit" : "выбирает самый быстрый европейский выход");
       if (city) city.textContent = "auto-select";
       if (country) {
         country.textContent = "";
@@ -264,7 +294,8 @@
       }
       if (subtitle) {
         subtitle.hidden = false;
-        subtitle.innerHTML = `<span class="route-accent-tag">auto</span> <span style="opacity:0.4;">·</span> <span>${subText}</span>`;
+        subtitle.innerHTML = '<span class="route-accent-tag">auto</span> <span style="opacity:0.4;">·</span> <span></span>';
+        subtitle.lastElementChild.textContent = subText;
       }
     } else if (countryCode && rawProto) {
       const isAutoActive = state.country === "автоподбор" || state.country === "auto-select";
@@ -273,7 +304,9 @@
         country.hidden = true;
       }
       if (protocol) {
-        protocol.textContent = `${countryCode}./${rawProto}`;
+        protocol.textContent = prefix === "home-" && document.documentElement.hasAttribute("data-material")
+          ? `${isAutoActive || !state.country ? countryCode : state.country} · ${rawProto}`
+          : `${countryCode}./${rawProto}`;
         protocol.hidden = false;
       }
       if (city) city.textContent = state.city || (prefix === "compact-" ? state.country : "") || "";
@@ -310,11 +343,14 @@
     if (!previous || previous.country !== state.country || previous.city !== state.city || previous.protocol !== state.protocol)
       zoomPresentationKey = "";
     window.deyttHomePresentation = state;
+    window.dispatchEvent(new Event("connection-presentation"));
     root.dataset.connectionTone = state.statusTone || "normal";
     root.classList.toggle("is-selecting", state.statusTone === "warn" && state.countryCode === "");
     if (window.deyttMapAtlas) {
       const selecting = root.classList.contains("is-selecting");
-      if (window.deyttMapAtlas.autoSelecting !== selecting) window.deyttMapAtlas.overlayDirty = true;
+      if (window.deyttMapAtlas.autoSelecting !== selecting || previous?.city !== state.city ||
+          previous?.country !== state.country || previous?.countryCode !== state.countryCode)
+        window.deyttMapAtlas.overlayDirty = true;
       window.deyttMapAtlas.autoSelecting = selecting;
       window.deyttMapAtlas.start();
     }
@@ -336,7 +372,7 @@
       if (previous && previous.status !== state.status && !motionIsReduced()) {
         status.getAnimations().forEach(animation => animation.cancel());
         status.animate([{ opacity: .35, transform: "translateY(4px)" }, { opacity: 1, transform: "translateY(0)" }],
-          { duration: 340, easing: "cubic-bezier(.23,1,.32,1)" });
+          { duration: 340, easing: homeEasing("cubic-bezier(.23,1,.32,1)") });
       }
     }
     if (compactStatus) {
@@ -406,7 +442,7 @@
     const isAutoRoute = state.country === "автоподбор" || state.country === "auto-select" || state.country === "auto";
     const isZapretRoute = state.protocol === "./zapret" || state.country === "запрет" || state.country === "zapret";
     if (homeRouteSubtitle && (!isAutoRoute || state.statusTone === "error")) {
-      if (state.message) homeRouteSubtitle.textContent = state.message;
+      if (state.message && !document.documentElement.hasAttribute("data-material")) homeRouteSubtitle.textContent = state.message;
       else if (state.statusTone === "good" && !isZapretRoute) homeRouteSubtitle.textContent = language === "en" ? "secure tunnel active" : "защищенный туннель активен";
     }
     root.querySelector("#compact-latency").textContent = (hasLatencyValue ? state.latency + " " + (language === "en" ? "ms" : "мс") : state.latencyError || "—");
@@ -428,6 +464,25 @@
     const canvas = root.querySelector("canvas[data-atlas-interactive]");
     if (canvas) canvas.setAttribute("aria-label", strings[language].globe + " " + [state.country, state.city].filter(Boolean).join(" · "));
     if (previous && !motionIsReduced()) {
+      if (document.documentElement.hasAttribute("data-material")) {
+        const spring = getComputedStyle(root).getPropertyValue("--md-fast-spatial").trim() || "ease-out";
+        const pop = (el, from, duration, easing = spring) => el?.animate(
+          [from, { opacity: 1, transform: "none" }], {duration, easing});
+        if (previous.actionTone !== state.actionTone || previous.actionLabel !== state.actionLabel) {
+          const button = root.querySelector("#home-action");
+          pop(button.querySelector("[data-action-label]"), {opacity:.35,transform:"translateY(3px)"},260);
+
+        }
+        if (previous.country !== state.country || previous.city !== state.city || previous.protocol !== state.protocol) {
+          pop(root.querySelector("#home-flag"), {transform:"rotate(-10deg) scale(.72)"},360);
+          pop(root.querySelector("#home-city"), {opacity:.35, transform:"translateY(6px)"},320);
+        }
+        for (const [key,element] of [["latency",latency],["speed",speed]]) {
+          if (previous[key] !== state[key] && state[key] && !["…","—"].includes(state[key]))
+            pop(element,{opacity:.25,transform:"translateY(8px) scale(.86)"},320);
+        }
+        return;
+      }
       const reveal = function (element, distance = 0) {
         if (!element) return;
         element.getAnimations().forEach(animation => animation.cancel());
@@ -484,9 +539,25 @@
   };
   window.deyttSetMapLanguage = setLanguage;
   window.deyttSetMapImmersive = setImmersive;
-  window.deyttSetMapTheme = function (theme) {
+  window.deyttSetMapTheme = function (theme, material) {
     const next = theme === "legacy" || theme === "light" ? theme : "dark";
-    if (document.documentElement.dataset.appTheme === next) return;
+    const root = document.documentElement;
+    material = Boolean(material);
+    const materialPaletteActive = root.dataset.atlasMaterialPalette === "true";
+    if (root.dataset.appTheme === next && root.hasAttribute("data-material") === material && materialPaletteActive === material) return;
+    root.toggleAttribute("data-material", material);
+    if (material) root.dataset.atlasMaterialPalette = "true";
+    else delete root.dataset.atlasMaterialPalette;
+    if (window.deyttHomePresentation) setRouteLabel("home-", window.deyttHomePresentation);
+    updateActionText();
+    mainPanel.querySelector("#home-switch-route").hidden = !material;
+    syncUptimeTimer(window.deyttHomePresentation?.statusTone === "good" ? window.deyttHomePresentation.connectedAtUnixMs : null);
+    zoomPresentationKey = "";
+    window.deyttMapAtlas?.resize();
+    updateZoomPresentation();
+    document.getElementById("interface-style").value = material ? "material" : "classic";
+    document.getElementById("interface-theme").value = next === "light" ? "light" : "dark";
+    window.deyttSyncAppearanceControls?.(material, next === "light" ? "light" : "dark");
     document.documentElement.dataset.appTheme = next;
     document.documentElement.dataset.theme = next === "light" ? "light" : "dark";
     const picker = document.getElementById("experiment-theme");
@@ -511,7 +582,7 @@
       entranceAnimations.push(element.animate([
         { opacity: 0, translate: "0 " + offset + "px" },
         { opacity: 1, translate: "0 0" }
-      ], { duration, delay, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" }));
+      ], { duration, delay, easing: homeEasing("cubic-bezier(.16,1,.3,1)"), fill: "backwards" }));
     };
     reveal(".network-atlas__canvas-wrap", 0, 0, 620);
     reveal(".route-heading", 20, 60);
@@ -610,7 +681,7 @@
     atlas.targetLon = 15;
     atlas.targetLat = 50;
     atlas.targetZoom = DEFAULT_ZOOM;
-    atlas.velocityLon = 0;
+    atlas.velocityLon = atlas.velocityLat = 0;
     atlas.markMapDirty();
     atlas.start();
     updateZoomPresentation();
@@ -620,6 +691,8 @@
     if (!this.disabled) notifyHost(this.dataset.action);
   });
   root.querySelector("#home-measure")?.addEventListener("click", function () {
+    if (!this.disabled && document.documentElement.hasAttribute("data-material") && !motionIsReduced())
+      this.querySelector("svg")?.animate([{rotate:"0deg"},{rotate:"360deg"}],{duration:380,easing:homeEasing("ease-out")});
     if (!this.disabled) notifyHost("home-measure");
   });
   root.querySelector("#compact-action")?.addEventListener("click", function () {
@@ -680,7 +753,7 @@
     initialZoom: DEFAULT_ZOOM,
     initialLon: 15,
     initialLat: 50,
-    pixelRatioFloor: linuxWebKit ? 1 : 1.25,
+    pixelRatioFloor: 1.25,
     pixelRatioCap: 1.5,
     interactionPixelRatio: 1.25,
     stableGeography: true,

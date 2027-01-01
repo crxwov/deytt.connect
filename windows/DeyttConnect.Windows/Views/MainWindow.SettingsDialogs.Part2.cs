@@ -899,7 +899,7 @@ public partial class MainWindow
 
         ShellContentDialog? dialog = null;
         var footerButton = DeyttTheme.DialogPrimaryButton(
-            DeyttTheme.TextBlock(Copy("Готово", "Done"), 15, Colors.White, FontWeight.SemiBold, wrap: false), () =>
+            DeyttTheme.TextBlock(Copy("Готово", "Done"), 15, DeyttTheme.Text, FontWeight.SemiBold, wrap: false), () =>
         {
             dialog?.Close();
         });

@@ -323,6 +323,7 @@ public partial class MainWindow : Window
         var state = new HashCode();
         state.Add(_language, StringComparer.Ordinal);
         state.Add(DeyttTheme.IsDark);
+        state.Add(DeyttTheme.IsMaterial);
         state.Add(_compactLayout);
         state.Add(_mediumLayout);
         state.Add(_shortCompactLayout);

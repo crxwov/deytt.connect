@@ -32,7 +32,7 @@ public partial class MainWindow
         AutomationProperties.SetAutomationId(cancel, "DialogCancelAction");
         AutomationProperties.SetName(cancel, cancelLabel ?? Copy("Отмена", "Cancel"));
         var confirm = DeyttTheme.DialogPrimaryButton(
-            DeyttTheme.TextBlock(confirmLabel, 18, Colors.White, FontWeight.SemiBold, wrap: false), () => { });
+            DeyttTheme.TextBlock(confirmLabel, 18, DeyttTheme.Text, FontWeight.SemiBold, wrap: false), () => { });
         confirm.Height = 48;
         confirm.CornerRadius = new CornerRadius(14);
         if (confirm.Child is Button confirmActionButton)
@@ -139,14 +139,17 @@ public partial class MainWindow
                 var close = DeyttTheme.Action(
                     DeyttTheme.TextBlock("×", 22, DeyttTheme.Muted, FontWeight.SemiBold),
                     () => modal.Close());
-                close.Width = 38;
-                close.Height = 38;
+                var material = DeyttTheme.IsMaterial;
+                var inset = material ? 24 : 28;
+                var gap = material ? 16 : 20;
+                close.Width = material ? 40 : 38;
+                close.Height = close.Width;
                 DeyttTheme.StyleDialogButton(close);
-                close.MinHeight = 38;
+                close.MinHeight = close.Width;
                 close.Padding = new Thickness(0);
                 AutomationProperties.SetAutomationId(close, "DialogCloseButton");
                 AutomationProperties.SetName(close, Copy("Закрыть окно", "Close dialog"));
-                var heading = DeyttTheme.TextBlock(title, 20, DeyttTheme.Text, FontWeight.Bold, DeyttTheme.Unbounded);
+                var heading = DeyttTheme.TextBlock(title, material ? 22 : 20, DeyttTheme.Text, material ? FontWeight.SemiBold : FontWeight.Bold, material ? DeyttTheme.InterTight : DeyttTheme.Unbounded);
                 var header = new Grid
                 {
                     ColumnDefinitions = new ColumnDefinitions("*,Auto"),
@@ -165,23 +168,23 @@ public partial class MainWindow
                     ? Math.Max(320, Bounds.Width - 44)
                     : maxWidth;
                 var cardMaxWidth = Math.Min(maxWidth, availableCardWidth);
-                header.Measure(new Size(Math.Max(1, cardMaxWidth - 56), double.PositiveInfinity));
+                header.Measure(new Size(Math.Max(1, cardMaxWidth - 2 * inset), double.PositiveInfinity));
                 var footerHeight = 0d;
                 if (footer is not null)
                 {
-                    footer.Measure(new Size(Math.Max(1, cardMaxWidth - 56), double.PositiveInfinity));
-                    footerHeight = footer.DesiredSize.Height + 20;
+                    footer.Measure(new Size(Math.Max(1, cardMaxWidth - 2 * inset), double.PositiveInfinity));
+                    footerHeight = footer.DesiredSize.Height + gap;
                 }
                 var body = new ScrollViewer
                 {
                     Content = content,
-                    MaxHeight = Math.Max(48, availableCardHeight - header.DesiredSize.Height - 76 - footerHeight),
+                    MaxHeight = Math.Max(48, availableCardHeight - header.DesiredSize.Height - 2 * inset - gap - footerHeight),
                     VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                     HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 };
                 var cardContents = new StackPanel
                 {
-                    Spacing = 20,
+                    Spacing = gap,
                     Children = { header, body },
                 };
                 if (footer is not null)
@@ -200,7 +203,7 @@ public partial class MainWindow
                         HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                     };
                 }
-                var card = DeyttTheme.DialogCard(dialogContents, 26, new Thickness(28));
+                var card = DeyttTheme.DialogCard(dialogContents, material ? 28 : 26, new Thickness(inset));
                 AutomationProperties.SetAutomationId(card, "GlassDialogCard");
                 card.Width = cardMaxWidth;
                 card.MaxWidth = cardMaxWidth;
@@ -227,8 +230,8 @@ public partial class MainWindow
                     if (dialogContents is ScrollViewer scroller)
                         scroller.MaxHeight = Math.Max(48, height - 56);
                     else
-                        body.MaxHeight = Math.Max(48, height - header.DesiredSize.Height - 76 -
-                            (footer is null ? 0 : footer.DesiredSize.Height + 20));
+                        body.MaxHeight = Math.Max(48, height - header.DesiredSize.Height - 2 * inset - gap -
+                            (footer is null ? 0 : footer.DesiredSize.Height + gap));
                 };
                 Image? previewImage = null;
                 if (pagePreview is not null)

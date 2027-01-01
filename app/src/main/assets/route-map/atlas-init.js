@@ -133,13 +133,15 @@
       atlas.trafficSprites.clear();
     }
     atlas.staticDirty = true;
-    atlas.render(performance.now());
+    atlas.render(performance.now(), useMaterial);
   };
   window.deyttSelectTrafficFlow = function (flow) {
     if (window.deyttMapAtlas) window.deyttMapAtlas.selectTrafficFlow(flow);
   };
   window.deyttSetMapBackdropStage = function (active) {
     root.classList.toggle("is-backdrop-stage", Boolean(active));
+    const atlas = window.deyttMapAtlas;
+    if (!active && atlas?.nativeMap) atlas.start();
   };
   window.deyttSetMapBackdropProgress = function (progress) {
     const value = Math.max(0, Math.min(1, Number(progress) || 0));

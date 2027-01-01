@@ -107,35 +107,49 @@ public sealed partial class TelegramApiClient
         return TelegramAccount.ParseProfile(RequiredObject(response.RootElement, "profile"));
     }
 
-    public async Task<TelegramAwgTraffic?> GetAwgTrafficAsync(
+    private static TelegramAwgTraffic? ParseTrafficSection(JsonElement root, string key)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(key, out var section))
+            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
+        if (section.ValueKind == JsonValueKind.Null)
+            return null;
+        if (section.ValueKind != JsonValueKind.Object ||
+            !section.TryGetProperty("quota_bytes", out var quota) || quota.ValueKind != JsonValueKind.Number ||
+            !quota.TryGetInt64(out var quotaBytes) || quotaBytes < 0 ||
+            !section.TryGetProperty("used_bytes", out var used) || used.ValueKind != JsonValueKind.Number ||
+            !used.TryGetInt64(out var usedBytes) || usedBytes < 0)
+            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
+
+        if (!section.TryGetProperty("expires_at", out var expiry) ||
+            expiry.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
+        var expiresAt = expiry.ValueKind == JsonValueKind.String ? expiry.GetString() : null;
+        if (expiresAt is not null && !TryParseUtc(expiresAt, out expiresAt))
+            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
+        var daysLeft = section.TryGetProperty("days_left", out var days) && days.ValueKind == JsonValueKind.Number &&
+                       days.TryGetInt32(out var value)
+            ? value
+            : (int?)null;
+        return new TelegramAwgTraffic(quotaBytes, usedBytes, expiresAt, daysLeft);
+    }
+
+    public async Task<(TelegramAwgTraffic? Awg, TelegramAwgTraffic? Proxy)> GetTrafficAsync(
         string token,
         CancellationToken cancellationToken = default)
     {
         using var response = await SendJsonAsync(
             "/api/tg/traffic", HttpMethod.Get, null, token, cancellationToken);
         var root = response.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("awg", out var awg))
-            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
-        if (awg.ValueKind == JsonValueKind.Null)
-            return null;
-        if (awg.ValueKind != JsonValueKind.Object ||
-            !awg.TryGetProperty("quota_bytes", out var quota) || quota.ValueKind != JsonValueKind.Number ||
-            !quota.TryGetInt64(out var quotaBytes) || quotaBytes < 0 ||
-            !awg.TryGetProperty("used_bytes", out var used) || used.ValueKind != JsonValueKind.Number ||
-            !used.TryGetInt64(out var usedBytes) || usedBytes < 0)
-            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
+        return (ParseTrafficSection(root, "awg"), ParseTrafficSection(root, "proxy"));
+    }
 
-        if (!awg.TryGetProperty("expires_at", out var expiry) ||
-            expiry.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
-            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
-        var expiresAt = expiry.ValueKind == JsonValueKind.String ? expiry.GetString() : null;
-        if (expiresAt is not null && !TryParseUtc(expiresAt, out expiresAt))
-            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
-        var daysLeft = awg.TryGetProperty("days_left", out var days) && days.ValueKind == JsonValueKind.Number &&
-                       days.TryGetInt32(out var value)
-            ? value
-            : (int?)null;
-        return new TelegramAwgTraffic(quotaBytes, usedBytes, expiresAt, daysLeft);
+    public async Task<TelegramAwgTraffic?> GetAwgTrafficAsync(
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        using var response = await SendJsonAsync(
+            "/api/tg/traffic", HttpMethod.Get, null, token, cancellationToken);
+        return ParseTrafficSection(response.RootElement, "awg");
     }
 
     /// <summary>Traffic of the proxy plan that carries the CDN LTE whitelist key.</summary>
@@ -145,29 +159,7 @@ public sealed partial class TelegramApiClient
     {
         using var response = await SendJsonAsync(
             "/api/tg/traffic", HttpMethod.Get, null, token, cancellationToken);
-        var root = response.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("proxy", out var proxy))
-            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
-        if (proxy.ValueKind == JsonValueKind.Null)
-            return null;
-        if (proxy.ValueKind != JsonValueKind.Object ||
-            !proxy.TryGetProperty("quota_bytes", out var quota) || quota.ValueKind != JsonValueKind.Number ||
-            !quota.TryGetInt64(out var quotaBytes) || quotaBytes < 0 ||
-            !proxy.TryGetProperty("used_bytes", out var used) || used.ValueKind != JsonValueKind.Number ||
-            !used.TryGetInt64(out var usedBytes) || usedBytes < 0)
-            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
-
-        if (!proxy.TryGetProperty("expires_at", out var expiry) ||
-            expiry.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
-            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
-        var expiresAt = expiry.ValueKind == JsonValueKind.String ? expiry.GetString() : null;
-        if (expiresAt is not null && !TryParseUtc(expiresAt, out expiresAt))
-            throw new TelegramApiException("invalid_response", HttpStatusCode.BadGateway);
-        var daysLeft = proxy.TryGetProperty("days_left", out var days) && days.ValueKind == JsonValueKind.Number &&
-                       days.TryGetInt32(out var value)
-            ? value
-            : (int?)null;
-        return new TelegramAwgTraffic(quotaBytes, usedBytes, expiresAt, daysLeft);
+        return ParseTrafficSection(response.RootElement, "proxy");
     }
 
     public async Task<byte[]?> GetAvatarAsync(string token, CancellationToken cancellationToken = default)
@@ -236,7 +228,6 @@ public sealed partial class TelegramApiClient
         var awgClients = awg ? ReadArrayCount(awgElement, "clients") : 0;
         if (!availableValue.GetBoolean())
         {
-            progress?.Report("ready");
             return new TelegramKeysSnapshot(false, awgActive, awgClients, devices, null, [], []);
         }
 
