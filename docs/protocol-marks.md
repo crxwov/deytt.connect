@@ -6,4 +6,5 @@
 - **Trojan**: Neutral diamond glyph (`trojan-diamond-symbol.svg`). The upstream `trojan-gfw` repository has no standalone logo asset; this is an interface symbol, not an official project mark.
 - **AnyTLS**: Neutral geometric shield mark rendered in `ProtocolLogo.cs` (`ANYTLS` case) and the Android UI.
 - **TUIC**: Uses a neutral geometric protocol symbol in client route lists where TUIC profiles are present.
+- **l3ap/2**: Custom geometric mark rendered via Android `VectorDrawable` (`ic_l3ap.xml`, `ic_l3ap_material_light.xml`) and Windows/Linux SVG (`l3ap-symbol.svg`) in `ProtocolLogo.cs`.
 - **Launcher `./c`**: Regular Liberation Sans outlines (SIL Open Font License), matching the monochrome banner specification with independent glyph spacing.

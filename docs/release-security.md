@@ -3,9 +3,9 @@
 ## Android Distribution Contract
 
 - Public APKs use the `release` build type with Java and native debugging disabled (`isDebuggable = false`, `isJniDebuggable = false`). `assembleRelease` produces unsigned artifacts; signing is an explicit verified step via `scripts/release.py`.
-- Each release publishes one universal APK (`app-universal-release.apk`, mirrored as `deytt-connect-<version>.apk`) covering `arm64-v8a`, `armeabi-v7a`, and `x86_64`, keeping size below the updater's `120 MiB` budget (note: if local builds exceed `120 MiB`, verify symbol stripping and ABI filters before mirror upload).
+- Each release publishes one universal APK (`app-universal-release.apk`, mirrored as `connect-android-<version>.apk`) covering `arm64-v8a`, `armeabi-v7a`, and `x86_64`, keeping size below the updater's `120 MiB` budget (note: if local builds exceed `120 MiB`, verify symbol stripping and ABI filters before mirror upload).
 - Required Android permissions: `BIND_VPN_SERVICE`, foreground service notifications, and `REQUEST_INSTALL_PACKAGES` for explicit user-confirmed in-app updates. Accessibility, SMS, contacts, and device-admin permissions are never requested.
-- Packaged native engines: `libwg-go.so` / `libdeytt-awg.so` (`awg-tunnel`), `libopenflux_jni.so` (`openflux-tunnel`), `libbox` (`1.14.1`), `libXray.aar`, and ByeDPI; unused `libwg.so` / `libwg-quick.so` root tools are excluded.
+- Packaged native engines: `libwg-go.so` / `libdeytt-awg.so` (`awg-tunnel`), `libopenflux_jni.so` (`openflux-tunnel`), `libl3ap_jni.so` (`l3ap-tunnel`), `libbox` (`1.14.1`), `libXray.aar`, and ByeDPI; unused `libwg.so` / `libwg-quick.so` root tools are excluded.
 
 ### Android Signing Identity & Build
 
@@ -30,7 +30,7 @@ python3 scripts/release.py sign \
 python3 scripts/release.py verify output/release/app-universal-release.apk
 ```
 
-`scripts/release.py` rejects debuggable APKs, unexpected package IDs (`space.deytt.connect` vs `.qa`), missing AWG/OpenFlux native libraries, unstripped/legacy tools, bad alignment, or mismatched certificates, and outputs a `.sha256` sidecar. Gradle verifies dependency checksums and wrapper integrity; never pass `--write-verification-metadata` to bypass a verification error.
+`scripts/release.py` rejects debuggable APKs, unexpected package IDs (`space.deytt.connect` vs `.qa`), missing AWG/OpenFlux/`libl3ap_jni.so` native libraries, unstripped/legacy tools, bad alignment, or mismatched certificates, and outputs a `.sha256` sidecar. Gradle verifies dependency checksums and wrapper integrity; never pass `--write-verification-metadata` to bypass a verification error.
 
 ---
 
@@ -38,7 +38,7 @@ python3 scripts/release.py verify output/release/app-universal-release.apk
 
 - **Engine build (`windows/scripts/build-engine.sh`)**: Builds the pinned Amnezia Box commit (`16724484cfa00d9b2c14d8280dc055564e2e12ba`, `with_awg` tag) for `win-x64` (`DeyttVpnEngine.exe`) or `linux-x64` (`sing-box`) and writes `DeyttVpnEngine.sha256` + `source/VPN-ENGINE-SOURCE.txt`. `scripts/prepare-awg-windows.py` prepares the pinned patched Go SDK without altering a shared Go install.
 - **Windows MSI & Portable (`windows/installer/README.md`, `windows/scripts/`)**:
-  - `windows/installer/Build-Msi.ps1` builds `DEYTTConnect-Windows-<version>.msi` (with Microsoft WebView2 Evergreen bootstrapper signature validation and WiX ICE checks).
+  - `windows/installer/Build-Msi.ps1` builds `DEYTTConnect-Windows-<version>.msi` (published and mirrored as `connect-windows-<version>.msi`, with Microsoft WebView2 Evergreen bootstrapper signature validation and WiX ICE checks).
   - `windows/scripts/package-windows-portable.ps1` packages `deytt-connect-<version>-portable.zip` from a staged package containing `build-info.json` (`Write-PackageProvenance.ps1`).
   - `scripts/vendor-local-bypass.py` & `scripts/package-local-bypass-sources.py` retain Flowseal / `zapret2` (`winws2`), WinDivert, Cygwin, and ByeDPI licenses under `licenses/local-bypass/` and source archives under `sources/`.
 - **Linux x86_64 packages (`windows/scripts/Build-LinuxPackages.ps1`)**:

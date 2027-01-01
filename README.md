@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/deytt-connect-banner-2026.png" alt="deytt./connect — vpn-клиент для android и windows с дейтти" width="100%">
+  <img src="assets/deytt-connect-banner-2026.png" alt="deytt./connect — открытый vpn-клиент для android и windows с поддержкой vless, hysteria 2, trojan, tuic, anytls, amneziawg, l3ap/2 и дейтти" width="100%">
 </p>
 
 <p align="center">
@@ -17,8 +17,8 @@
 <h2 align="center">скачать</h2>
 
 <p align="center">
-  <a href="https://deytt.space/connect/releases/connect-android-0.11.239.apk"><img src="assets/download-android-action.svg" alt="скачать apk для android 7.0 и новее" width="270" height="72"></a>
-  <a href="https://deytt.space/connect/releases/connect-windows-0.11.239.msi"><img src="assets/download-windows-action.svg" alt="скачать msi для windows 10 1809 и новее, x64" width="270" height="72"></a>
+  <a href="https://deytt.space/connect/releases/connect-android-0.11.239.apk"><img src="assets/download-android-action.svg" alt="скачать deytt./connect apk для android 7.0 и новее — vless, hysteria 2, trojan, tuic, anytls, amneziawg и l3ap/2" width="270" height="72"></a>
+  <a href="https://deytt.space/connect/releases/connect-windows-0.11.239.msi"><img src="assets/download-windows-action.svg" alt="скачать deytt./connect msi для windows 10 1809 и новее, x64 — vpn-клиент с поддержкой vless, hysteria 2, trojan, anytls, amneziawg и l3ap/2" width="270" height="72"></a>
 </p>
 
 <p align="center">
@@ -38,15 +38,15 @@
 <h2 align="center">что внутри</h2>
 
 <p align="center">
-  <a href="docs/split-tunneling.md"><img src="assets/readme-card-split.svg" alt="раздельная маршрутизация. выбери, какой трафик пойдёт мимо vpn." width="320" height="106"></a>
+  <a href="docs/split-tunneling.md"><img src="assets/readme-card-split.svg" alt="раздельное туннелирование (split tunneling) и обход dpi: выбери, какие приложения и домены пойдут мимо vpn." width="320" height="106"></a>
   <img src="assets/readme-card-pet.svg" alt="темы, языки и дейтти. светлая и тёмная темы, русский и английский интерфейс, пиксельный динозавр." width="320" height="106">
 </p>
 
 <h2 align="center">протоколы и маршруты</h2>
 
 <p align="center">
-  <img src="assets/readme-card-protocols.svg" alt="протоколы подключения. vless, trojan, hysteria 2, tuic и amneziawg 1.5 / 3.1." width="320" height="106">
-  <img src="assets/readme-card-modes.svg" alt="дополнительные маршруты. lte для ограниченных сетей, openflux на android. доступность зависит от подписки." width="320" height="106">
+  <img src="assets/readme-card-protocols.svg" alt="протоколы подключения deytt./connect: vless, trojan, hysteria 2, tuic, amneziawg 1.5 / 3.1, l3ap/2 и anytls." width="320" height="106">
+  <img src="assets/readme-card-modes.svg" alt="дополнительные маршруты и обход dpi: lte для ограниченных сетей, openflux на android, byedpi и zapret2. доступность зависит от подписки." width="320" height="106">
 </p>
 
 <h2 align="center">открытый исходный код</h2>
