@@ -1,1 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="220" height="124" viewBox="0 0 220 124"><rect x="1" y="1" width="218" height="122" rx="14" fill="#191919" stroke="#414141"/><defs><clipPath id="texture-edge"><rect x="2" y="2" width="216" height="120" rx="13"/></clipPath><linearGradient id="texture-fade"><stop stop-color="#777" stop-opacity=".04"/><stop offset="1" stop-color="#777" stop-opacity=".34"/></linearGradient></defs><g clip-path="url(#texture-edge)" fill="none" stroke="url(#texture-fade)"><circle cx="203" cy="109" r=".65" fill="#626262" opacity="0.51" stroke="none"/><circle cx="203" cy="102" r=".65" fill="#626262" opacity="0.45" stroke="none"/><circle cx="203" cy="95" r=".65" fill="#626262" opacity="0.38" stroke="none"/><circle cx="203" cy="88" r=".65" fill="#626262" opacity="0.32" stroke="none"/><circle cx="196" cy="109" r=".65" fill="#626262" opacity="0.42" stroke="none"/><circle cx="196" cy="102" r=".65" fill="#626262" opacity="0.36" stroke="none"/><circle cx="196" cy="95" r=".65" fill="#626262" opacity="0.29" stroke="none"/><circle cx="196" cy="88" r=".65" fill="#626262" opacity="0.23" stroke="none"/><circle cx="189" cy="109" r=".65" fill="#626262" opacity="0.33" stroke="none"/><circle cx="189" cy="102" r=".65" fill="#626262" opacity="0.27" stroke="none"/><circle cx="189" cy="95" r=".65" fill="#626262" opacity="0.20" stroke="none"/><circle cx="189" cy="88" r=".65" fill="#626262" opacity="0.14" stroke="none"/><circle cx="182" cy="109" r=".65" fill="#626262" opacity="0.24" stroke="none"/><circle cx="182" cy="102" r=".65" fill="#626262" opacity="0.17" stroke="none"/><circle cx="182" cy="95" r=".65" fill="#626262" opacity="0.11" stroke="none"/><circle cx="182" cy="88" r=".65" fill="#626262" opacity="0.04" stroke="none"/><circle cx="175" cy="109" r=".65" fill="#626262" opacity="0.15" stroke="none"/><circle cx="175" cy="102" r=".65" fill="#626262" opacity="0.09" stroke="none"/><circle cx="175" cy="95" r=".65" fill="#626262" opacity="0.02" stroke="none"/><circle cx="175" cy="88" r=".65" fill="#626262" opacity="-0.04" stroke="none"/></g><g font-family="Segoe UI,Arial,sans-serif"><text x="20" y="30" fill="#F5F5F5" font-size="17" font-weight="600">установка на windows</text><text x="20" y="53" fill="#CCCCCC" font-size="13">запусти msi без подписи и</text><text x="20" y="71" fill="#CCCCCC" font-size="13">подтверди права</text><text x="20" y="89" fill="#CCCCCC" font-size="13">администратора.</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="124" viewBox="0 0 220 124" role="img" aria-labelledby="readme_card_msi-t">
+  <title id="readme_card_msi-t">установка на windows</title>
+  <defs>
+    <linearGradient id="readme_card_msi-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0e1117"/>
+      <stop offset="100%" stop-color="#141923"/>
+    </linearGradient>
+    <clipPath id="readme_card_msi-clip">
+      <rect x="1" y="1" width="218" height="122" rx="15"/>
+    </clipPath>
+    <radialGradient id="readme_card_msi-glow" cx="88%" cy="14%" r="65%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.14"/>
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="1" y="1" width="218" height="122" rx="15" fill="url(#readme_card_msi-bg)" stroke="#263042" stroke-width="1"/>
+  <rect x="1" y="1" width="218" height="122" rx="15" fill="url(#readme_card_msi-glow)"/>
+  <g clip-path="url(#readme_card_msi-clip)">
+  <g><circle cx="204" cy="111" r="0.8" fill="#38bdf8" fill-opacity="0.32"/><circle cx="204" cy="104" r="0.8" fill="#38bdf8" fill-opacity="0.28"/><circle cx="204" cy="97" r="0.8" fill="#38bdf8" fill-opacity="0.23"/><circle cx="204" cy="90" r="0.8" fill="#38bdf8" fill-opacity="0.18"/><circle cx="197" cy="111" r="0.8" fill="#38bdf8" fill-opacity="0.27"/><circle cx="197" cy="104" r="0.8" fill="#38bdf8" fill-opacity="0.22"/><circle cx="197" cy="97" r="0.8" fill="#38bdf8" fill-opacity="0.18"/><circle cx="197" cy="90" r="0.8" fill="#38bdf8" fill-opacity="0.13"/><circle cx="190" cy="111" r="0.8" fill="#38bdf8" fill-opacity="0.21"/><circle cx="190" cy="104" r="0.8" fill="#38bdf8" fill-opacity="0.17"/><circle cx="190" cy="97" r="0.8" fill="#38bdf8" fill-opacity="0.12"/><circle cx="190" cy="90" r="0.8" fill="#38bdf8" fill-opacity="0.08"/><circle cx="183" cy="111" r="0.8" fill="#38bdf8" fill-opacity="0.15"/><circle cx="183" cy="104" r="0.8" fill="#38bdf8" fill-opacity="0.11"/><circle cx="183" cy="97" r="0.8" fill="#38bdf8" fill-opacity="0.07"/><circle cx="183" cy="90" r="0.8" fill="#38bdf8" fill-opacity="0.05"/><circle cx="176" cy="111" r="0.8" fill="#38bdf8" fill-opacity="0.10"/><circle cx="176" cy="104" r="0.8" fill="#38bdf8" fill-opacity="0.06"/><circle cx="176" cy="97" r="0.8" fill="#38bdf8" fill-opacity="0.05"/><circle cx="176" cy="90" r="0.8" fill="#38bdf8" fill-opacity="0.05"/></g>
+  </g>
+  <line x1="16" y1="1.6" x2="204" y2="1.6" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1" stroke-linecap="round"/>
+  <rect x="1" y="42" width="2" height="40" rx="1" fill="#38bdf8" fill-opacity="0.9"/>
+  <rect x="184" y="12" width="24" height="24" rx="7" fill="#162232" stroke="#253b56" stroke-width="1"/>
+  <g transform="translate(196,24)" fill="none" stroke="#38bdf8" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M-5.2-4.8h4.4v4.1h-4.4zm5.9 0h4.5v4.1H.7zM-5.2.8h4.4v4h-4.4zm5.9 0h4.5v4H.7z"/></g>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="18" y="29" fill="#f1f5f9" font-size="14" font-weight="600">установка на windows</text>
+    <text x="18" y="51.0" fill="#a3b3c6" font-size="12.5">запусти msi без подписи и</text>
+    <text x="18" y="68.5" fill="#a3b3c6" font-size="12.5">подтверди права</text>
+    <text x="18" y="86.0" fill="#a3b3c6" font-size="12.5">администратора.</text>
+  </g>
+</svg>

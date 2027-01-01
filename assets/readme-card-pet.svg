@@ -1,1 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="320" height="106" viewBox="0 0 320 106"><rect x="1" y="1" width="318" height="104" rx="14" fill="#191919" stroke="#414141"/><defs><clipPath id="texture-edge"><rect x="2" y="2" width="316" height="102" rx="13"/></clipPath><linearGradient id="texture-fade"><stop stop-color="#777" stop-opacity=".04"/><stop offset="1" stop-color="#777" stop-opacity=".20"/></linearGradient></defs><g clip-path="url(#texture-edge)" fill="none" stroke="url(#texture-fade)"><path d="M250 63h15v-9h16v-10h18v-10h23 M250 77h24v-9h17v-10h28 M250 91h34v-9h17v-9h19"/></g><g font-family="Segoe UI,Arial,sans-serif"><text x="20" y="30" fill="#F5F5F5" font-size="17" font-weight="600">темы, языки и дейтти</text><text x="20" y="53" fill="#CCCCCC" font-size="13">светлая и тёмная темы, русский и</text><text x="20" y="71" fill="#CCCCCC" font-size="13">английский интерфейс, пиксельный</text><text x="20" y="89" fill="#CCCCCC" font-size="13">динозавр.</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="106" viewBox="0 0 320 106" role="img" aria-labelledby="readme_card_pet-t">
+  <title id="readme_card_pet-t">темы, языки и дейтти</title>
+  <defs>
+    <linearGradient id="readme_card_pet-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0e1117"/>
+      <stop offset="100%" stop-color="#141923"/>
+    </linearGradient>
+    <clipPath id="readme_card_pet-clip">
+      <rect x="1" y="1" width="318" height="104" rx="15"/>
+    </clipPath>
+    <radialGradient id="readme_card_pet-glow" cx="88%" cy="14%" r="65%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.14"/>
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="1" y="1" width="318" height="104" rx="15" fill="url(#readme_card_pet-bg)" stroke="#263042" stroke-width="1"/>
+  <rect x="1" y="1" width="318" height="104" rx="15" fill="url(#readme_card_pet-glow)"/>
+  <g clip-path="url(#readme_card_pet-clip)">
+  <g fill="none" stroke="#38bdf8" stroke-opacity="0.13" stroke-width="1.1"><path d="M250 64h16v-9h16v-9h22"/><path d="M250 78h24v-9h17v-9h28"/><path d="M250 92h34v-9h17v-9h20"/></g>
+  </g>
+  <line x1="16" y1="1.6" x2="304" y2="1.6" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1" stroke-linecap="round"/>
+  <rect x="1" y="33" width="2" height="40" rx="1" fill="#38bdf8" fill-opacity="0.9"/>
+  <rect x="284" y="12" width="24" height="24" rx="7" fill="#162232" stroke="#253b56" stroke-width="1"/>
+  <g transform="translate(296,24)" fill="none" stroke="#38bdf8" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M0-5.8 1.5-1.5 5.8 0 1.5 1.5 0 5.8-1.5 1.5-5.8 0-1.5-1.5z"/></g>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="18" y="29" fill="#f1f5f9" font-size="15.5" font-weight="600">темы, языки и дейтти</text>
+    <text x="18" y="51.0" fill="#a3b3c6" font-size="12.5">светлая и тёмная темы, русский и</text>
+    <text x="18" y="68.5" fill="#a3b3c6" font-size="12.5">английский интерфейс, пиксельный</text>
+    <text x="18" y="86.0" fill="#a3b3c6" font-size="12.5">динозавр.</text>
+  </g>
+</svg>

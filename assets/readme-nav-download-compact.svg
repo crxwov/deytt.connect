@@ -1,7 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="124" height="48" viewBox="0 0 124 48" role="img" aria-labelledby="title desc">
-  <title id="title">скачать</title>
-  <desc id="desc">переход к разделу «скачать»</desc>
-  <rect x="3" y="3" width="118" height="42" rx="15" fill="#171717" stroke="#353535"/>
-  <path d="M26 14v16m-6-6 6 6 6-6M18 34h16" fill="none" stroke="#A0A0A0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="49" y="29" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="500">скачать</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="48" viewBox="0 0 124 48" role="img" aria-labelledby="readme_nav_download_compact-t readme_nav_download_compact-d">
+  <title id="readme_nav_download_compact-t">скачать</title>
+  <desc id="readme_nav_download_compact-d">переход к разделу «скачать»</desc>
+  <defs>
+    <linearGradient id="readme_nav_download_compact-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0e1117"/>
+      <stop offset="100%" stop-color="#141923"/>
+    </linearGradient>
+    <clipPath id="readme_nav_download_compact-clip">
+      <rect x="1" y="1" width="122" height="46" rx="15"/>
+    </clipPath>
+  </defs>
+  <rect x="2" y="2" width="120" height="44" rx="15" fill="url(#readme_nav_download_compact-bg)" stroke="#28354a" stroke-width="1"/>
+  <line x1="17" y1="2.6" x2="107" y2="2.6" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1" stroke-linecap="round"/>
+  <g transform="translate(25,24.0)" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M0-5.2v7.8m-3.4-3.3L0 2.7l3.4-3.4M-4.8 5.2h9.6"/></g>
+  <text x="44" y="29" fill="#f1f5f9" font-family="Segoe UI,Arial,sans-serif" font-size="13.5" font-weight="500">скачать</text>
 </svg>
