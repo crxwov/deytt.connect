@@ -68,6 +68,14 @@ func TestScoreAdaptiveMetricsPrefersFastStableProfile(t *testing.T) {
 	}
 }
 
+func TestScoreAdaptiveMetricsPenalizesBufferbloat(t *testing.T) {
+	lowBloat := scoreAdaptiveMetricsWithLoad(80, 85, 75, 3, 95, 10, true)
+	highBloat := scoreAdaptiveMetricsWithLoad(85, 85, 75, 3, 350, 90, true)
+	if lowBloat <= highBloat {
+		t.Fatalf("expected lowBloat (%.1f) > highBloat (%.1f)", lowBloat, highBloat)
+	}
+}
+
 func TestShouldPromoteAdaptiveHysteresis(t *testing.T) {
 	cur := AdaptiveMetrics{Healthy: true, Score: 50}
 	if shouldPromoteAdaptive(cur, AdaptiveMetrics{Healthy: true, Score: 52}) {

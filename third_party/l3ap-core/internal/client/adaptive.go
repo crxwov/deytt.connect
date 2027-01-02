@@ -31,14 +31,14 @@ const (
 	adaptiveEchoCount       = 3
 	adaptiveEchoPayloadSize = 32
 	adaptiveEchoTimeout     = 3500 * time.Millisecond
-	adaptiveDownBytes       = 512 * 1024
-	adaptiveDownWarmup      = 64 * 1024
+	adaptiveDownBytes       = 1536 * 1024
+	adaptiveDownWarmup      = 256 * 1024
 	adaptiveDownTimeout     = 15000 * time.Millisecond
 	adaptiveDownStallLimit  = 4000 * time.Millisecond
 	adaptiveUpBytes         = 128 * 1024
 	adaptiveUpStreams       = 2
 	adaptiveUpTimeout       = 6000 * time.Millisecond
-	adaptiveSweepByteBudget = 8 * 1024 * 1024
+	adaptiveSweepByteBudget = 16 * 1024 * 1024
 	adaptiveProbeGap        = 200 * time.Millisecond
 	adaptiveMonitorInterval = 60 * time.Second
 	adaptiveSweepCooldown   = 5 * time.Minute
@@ -57,31 +57,35 @@ var adaptiveUploadPayload = func() []byte {
 
 // AdaptiveMetrics holds the latest measured performance for one transport profile.
 type AdaptiveMetrics struct {
-	Name          string  `json:"name"`
-	Healthy       bool    `json:"healthy"`
-	RTTMs         float64 `json:"rtt_ms"`
-	JitterMs      float64 `json:"jitter_ms"`
-	DownMbps      float64 `json:"down_mbps"`
-	UpMbps        float64 `json:"up_mbps"`
-	Score         float64 `json:"score"`
-	Error         string  `json:"error,omitempty"`
-	MeasuredAt    int64   `json:"measured_at"`
-	LastSuccessAt int64   `json:"last_success_at,omitempty"`
-	EchoSuccessAt int64   `json:"echo_success_at,omitempty"`
-	BulkSuccessAt int64   `json:"bulk_success_at,omitempty"`
-	BulkFailed    bool    `json:"bulk_failed,omitempty"`
+	Name           string  `json:"name"`
+	Healthy        bool    `json:"healthy"`
+	RTTMs          float64 `json:"rtt_ms"`
+	JitterMs       float64 `json:"jitter_ms"`
+	LoadedRTTMs    float64 `json:"loaded_rtt_ms,omitempty"`
+	LoadedJitterMs float64 `json:"loaded_jitter_ms,omitempty"`
+	DownMbps       float64 `json:"down_mbps"`
+	UpMbps         float64 `json:"up_mbps"`
+	Score          float64 `json:"score"`
+	Error          string  `json:"error,omitempty"`
+	MeasuredAt     int64   `json:"measured_at"`
+	LastSuccessAt  int64   `json:"last_success_at,omitempty"`
+	EchoSuccessAt  int64   `json:"echo_success_at,omitempty"`
+	BulkSuccessAt  int64   `json:"bulk_success_at,omitempty"`
+	BulkFailed     bool    `json:"bulk_failed,omitempty"`
 }
 
 // AdaptiveStats summarizes the adaptive tuner state for telemetry and debugging.
 type AdaptiveStats struct {
-	Active   string                     `json:"active"`
-	Switches uint64                     `json:"switches"`
-	RTTMs    float64                    `json:"rtt_ms"`
-	JitterMs float64                    `json:"jitter_ms"`
-	DownMbps float64                    `json:"down_mbps"`
-	UpMbps   float64                    `json:"up_mbps"`
-	Score    float64                    `json:"score"`
-	Profiles map[string]AdaptiveMetrics `json:"profiles"`
+	Active         string                     `json:"active"`
+	Switches       uint64                     `json:"switches"`
+	RTTMs          float64                    `json:"rtt_ms"`
+	JitterMs       float64                    `json:"jitter_ms"`
+	LoadedRTTMs    float64                    `json:"loaded_rtt_ms,omitempty"`
+	LoadedJitterMs float64                    `json:"loaded_jitter_ms,omitempty"`
+	DownMbps       float64                    `json:"down_mbps"`
+	UpMbps         float64                    `json:"up_mbps"`
+	Score          float64                    `json:"score"`
+	Profiles       map[string]AdaptiveMetrics `json:"profiles"`
 }
 
 // AdaptiveProfile binds a named transport strategy to its own isolated HTTP client
@@ -246,7 +250,7 @@ func (c *Client) makeUTLSH2Client(fragEnabled bool, helloID utls.ClientHelloID) 
 		DialTLSContext: func(ctx context.Context, network, _ string, _ *tls.Config) (net.Conn, error) {
 			return frag.DialUTLSH2WithProtect(ctx, network, c.cfg.ServerAddr, c.cfg.ServerName, c.cfg.InsecureTLS, fcfg, helloID, c.cfg.ProtectFD)
 		},
-		MaxReadFrameSize: 1 << 20,
+		MaxReadFrameSize: uint32(c.tuning.H2MaxFrameKB) << 10,
 		ReadIdleTimeout:  5 * time.Second,
 		PingTimeout:      3 * time.Second,
 		WriteByteTimeout: 8 * time.Second,
@@ -280,7 +284,7 @@ func (c *Client) makeStdH2Client() *http.Client {
 			if tc, ok := rawConn.(*net.TCPConn); ok {
 				_ = tc.SetNoDelay(true)
 				_ = tc.SetReadBuffer(1 << 20)
-				_ = tc.SetWriteBuffer(512 << 10)
+				_ = tc.SetWriteBuffer(c.tuning.TCPWriteKB << 10)
 			}
 			_ = rawConn.SetDeadline(time.Now().Add(3 * time.Second))
 			tc := tls.Client(rawConn, &tls.Config{
@@ -296,7 +300,7 @@ func (c *Client) makeStdH2Client() *http.Client {
 			_ = rawConn.SetDeadline(time.Time{})
 			return tc, nil
 		},
-		MaxReadFrameSize: 1 << 20,
+		MaxReadFrameSize: uint32(c.tuning.H2MaxFrameKB) << 10,
 		ReadIdleTimeout:  5 * time.Second,
 		PingTimeout:      3 * time.Second,
 		WriteByteTimeout: 8 * time.Second,
@@ -312,10 +316,10 @@ func (c *Client) makeH3Client(fragInitial bool) *http.Client {
 		NextProtos:         []string{http3.NextProtoH3},
 	}
 	qcfg := &quic.Config{
-		InitialStreamReceiveWindow:     8 << 20,
-		MaxStreamReceiveWindow:         32 << 20,
-		InitialConnectionReceiveWindow: 16 << 20,
-		MaxConnectionReceiveWindow:     64 << 20,
+		InitialStreamReceiveWindow:     uint64(c.tuning.QuicInitStreamKB) << 10,
+		MaxStreamReceiveWindow:         uint64(c.tuning.QuicMaxStreamKB) << 10,
+		InitialConnectionReceiveWindow: uint64(c.tuning.QuicInitConnKB) << 10,
+		MaxConnectionReceiveWindow:     uint64(c.tuning.QuicMaxConnKB) << 10,
 		MaxIncomingStreams:             1024,
 		MaxIncomingUniStreams:          1024,
 		HandshakeIdleTimeout:           3 * time.Second,
@@ -335,8 +339,8 @@ func (c *Client) makeH3Client(fragInitial bool) *http.Client {
 				return nil, err
 			}
 			if uc, ok := pc.(*net.UDPConn); ok {
-				_ = uc.SetReadBuffer(4 << 20)
-				_ = uc.SetWriteBuffer(4 << 20)
+				_ = uc.SetReadBuffer(c.tuning.UDPReadKB << 10)
+				_ = uc.SetWriteBuffer(c.tuning.UDPWriteKB << 10)
 			}
 			return dialProtectedH3(ctx, pc, addr, tlsCfg, quicCfg)
 		}
@@ -537,8 +541,33 @@ func (c *Client) initAdaptiveProfiles() {
 		},
 	)
 
+	if len(c.tuning.DisableProfiles) > 0 {
+		disabled := make(map[string]struct{}, len(c.tuning.DisableProfiles))
+		for _, name := range c.tuning.DisableProfiles {
+			disabled[name] = struct{}{}
+		}
+		filtered := make([]*AdaptiveProfile, 0, len(profiles))
+		for _, p := range profiles {
+			if _, skip := disabled[p.Name]; !skip {
+				filtered = append(filtered, p)
+			}
+		}
+		if len(filtered) > 0 {
+			profiles = filtered
+		}
+	}
+
 	c.adaptiveProfiles = profiles
-	c.activeProfile.Store(profiles[0])
+	initial := profiles[0]
+	if c.tuning.PreferredProfile != "" {
+		for _, p := range profiles {
+			if p.Name == c.tuning.PreferredProfile {
+				initial = p
+				break
+			}
+		}
+	}
+	c.activeProfile.Store(initial)
 }
 
 // ResetAdaptiveTransports rotates every adaptive profile onto a fresh socket pool
@@ -618,6 +647,38 @@ func scoreAdaptiveMetrics(downMbps, upMbps, rttMs, jitterMs float64, healthy boo
 	return score
 }
 
+func scoreAdaptiveMetricsWithLoad(downMbps, upMbps, rttMs, jitterMs, loadedRTTMs, loadedJitterMs float64, healthy bool) float64 {
+	return scoreAdaptiveMetricsWithTuning(downMbps, upMbps, rttMs, jitterMs, loadedRTTMs, loadedJitterMs, 0.35, 0.80, healthy)
+}
+
+func scoreAdaptiveMetricsWithTuning(downMbps, upMbps, rttMs, jitterMs, loadedRTTMs, loadedJitterMs, bloatPenalty, loadedJitterPenalty float64, healthy bool) float64 {
+	score := scoreAdaptiveMetrics(downMbps, upMbps, rttMs, jitterMs, healthy)
+	if !healthy {
+		return score
+	}
+	if bloatPenalty <= 0 {
+		bloatPenalty = 0.35
+	}
+	if loadedJitterPenalty <= 0 {
+		loadedJitterPenalty = 0.80
+	}
+	if loadedRTTMs > 0 {
+		if bloat := loadedRTTMs - rttMs; bloat > 0 {
+			score -= bloatPenalty * bloat
+			if bloat > 40.0 {
+				score -= (bloatPenalty + 0.05) * (bloat - 40.0)
+			}
+		}
+	}
+	if loadedJitterMs > 0 {
+		score -= loadedJitterPenalty * loadedJitterMs
+		if loadedJitterMs > 20.0 {
+			score -= (loadedJitterPenalty + 0.20) * (loadedJitterMs - 20.0)
+		}
+	}
+	return score
+}
+
 func shouldPromoteAdaptive(current, candidate AdaptiveMetrics) bool {
 	if !candidate.Healthy {
 		return false
@@ -661,6 +722,8 @@ func (c *Client) AdaptiveStats() AdaptiveStats {
 		out.Active = active.Name
 		out.RTTMs = am.RTTMs
 		out.JitterMs = am.JitterMs
+		out.LoadedRTTMs = am.LoadedRTTMs
+		out.LoadedJitterMs = am.LoadedJitterMs
 		out.DownMbps = am.DownMbps
 		out.UpMbps = am.UpMbps
 		out.Score = am.Score
@@ -830,6 +893,11 @@ func (r *idleTimeoutReader) Read(p []byte) (int, error) {
 }
 
 func (c *Client) measureDownload(ctx context.Context, p *AdaptiveProfile, totalBytes uint64) (downMbps float64, err error) {
+	downMbps, _, _, err = c.measureDownloadWithLoad(ctx, p, totalBytes, false)
+	return downMbps, err
+}
+
+func (c *Client) measureDownloadWithLoad(ctx context.Context, p *AdaptiveProfile, totalBytes uint64, measureLoad bool) (downMbps, loadedRTTMs, loadedJitterMs float64, err error) {
 	dctx, cancel := context.WithTimeout(ctx, adaptiveDownTimeout)
 	defer cancel()
 
@@ -843,37 +911,64 @@ func (c *Client) measureDownload(ctx context.Context, p *AdaptiveProfile, totalB
 	}
 	measuredTarget := totalBytes - warmup
 
+	runEcho := func() (<-chan struct{}, func() (float64, float64)) {
+		if !measureLoad {
+			return nil, func() (float64, float64) { return 0, 0 }
+		}
+		echoDone := make(chan struct{})
+		var eRTT, eJitter float64
+		go func() {
+			defer close(echoDone)
+			rtt, jit, eerr := c.measureEcho(dctx, p)
+			if eerr == nil {
+				eRTT = rtt
+				eJitter = jit
+			}
+		}()
+		return echoDone, func() (float64, float64) {
+			<-echoDone
+			return eRTT, eJitter
+		}
+	}
+
 	if p.Lane == LaneSplit {
 		body, pw, err := c.openSplitProfile(dctx, p, hdr[:])
 		if err != nil {
-			return 0, err
+			return 0, 0, 0, err
 		}
 		_ = pw.Close()
 		defer body.Close()
 		r := &idleTimeoutReader{r: body, limit: adaptiveDownStallLimit, cancel: cancel}
 		if warmup > 0 {
 			if _, err := io.CopyN(io.Discard, r, int64(warmup)); err != nil {
-				return 0, err
+				return 0, 0, 0, err
 			}
 		}
+		echoDone, waitEcho := runEcho()
 		t0 := time.Now()
 		n, err := io.Copy(io.Discard, r)
 		dur := time.Since(t0)
+		if echoDone != nil {
+			if err != nil {
+				cancel()
+			}
+			loadedRTTMs, loadedJitterMs = waitEcho()
+		}
 		if err != nil || uint64(n) != measuredTarget {
 			if err == nil {
 				err = fmt.Errorf("short download read: %d", n)
 			}
-			return 0, err
+			return 0, loadedRTTMs, loadedJitterMs, err
 		}
 		if dur < time.Millisecond {
 			dur = time.Millisecond
 		}
-		return (float64(n) * 8.0) / (dur.Seconds() * 1e6), nil
+		return (float64(n) * 8.0) / (dur.Seconds() * 1e6), loadedRTTMs, loadedJitterMs, nil
 	}
 
 	resp, err := c.openStreamOnProfile(dctx, p, readerFromBytes(hdr[:]))
 	if err != nil {
-		return 0, err
+		return 0, 0, 0, err
 	}
 	defer resp.Body.Close()
 
@@ -884,22 +979,29 @@ func (c *Client) measureDownload(ctx context.Context, p *AdaptiveProfile, totalB
 	r := &idleTimeoutReader{r: inner, limit: adaptiveDownStallLimit, cancel: cancel}
 	if warmup > 0 {
 		if _, err := io.CopyN(io.Discard, r, int64(warmup)); err != nil {
-			return 0, err
+			return 0, 0, 0, err
 		}
 	}
+	echoDone, waitEcho := runEcho()
 	t0 := time.Now()
 	n, err := io.Copy(io.Discard, r)
 	dur := time.Since(t0)
+	if echoDone != nil {
+		if err != nil {
+			cancel()
+		}
+		loadedRTTMs, loadedJitterMs = waitEcho()
+	}
 	if err != nil || uint64(n) != measuredTarget {
 		if err == nil {
 			err = fmt.Errorf("short download read: %d", n)
 		}
-		return 0, err
+		return 0, loadedRTTMs, loadedJitterMs, err
 	}
 	if dur < time.Millisecond {
 		dur = time.Millisecond
 	}
-	return (float64(n) * 8.0) / (dur.Seconds() * 1e6), nil
+	return (float64(n) * 8.0) / (dur.Seconds() * 1e6), loadedRTTMs, loadedJitterMs, nil
 }
 
 func (c *Client) measureUpload(ctx context.Context, p *AdaptiveProfile) (upMbps float64, err error) {
@@ -1009,20 +1111,26 @@ func (c *Client) probeAdaptiveProfile(ctx context.Context, p *AdaptiveProfile) A
 	m.RTTMs = rtt
 	m.JitterMs = jitter
 
-	downMbps, err := c.measureDownload(ctx, p, adaptiveDownBytes)
+	downProbeBytes := uint64(c.tuning.DownProbeKB) * 1024
+	if downProbeBytes == 0 {
+		downProbeBytes = adaptiveDownBytes
+	}
+	downMbps, loadedRTT, loadedJitter, err := c.measureDownloadWithLoad(ctx, p, downProbeBytes, true)
 	if err != nil {
 		m.Error = "down: " + err.Error()
 		m.BulkFailed = true
-		m.Score = scoreAdaptiveMetrics(0, 0, rtt, jitter, false)
+		m.Score = scoreAdaptiveMetricsWithTuning(0, 0, rtt, jitter, loadedRTT, loadedJitter, c.tuning.BloatPenalty, c.tuning.LoadedJitterPenalty, false)
 		return m
 	}
 	m.DownMbps = downMbps
+	m.LoadedRTTMs = loadedRTT
+	m.LoadedJitterMs = loadedJitter
 
 	upMbps, err := c.measureUpload(ctx, p)
 	if err != nil {
 		m.Error = "up: " + err.Error()
 		m.BulkFailed = true
-		m.Score = scoreAdaptiveMetrics(downMbps, 0, rtt, jitter, false)
+		m.Score = scoreAdaptiveMetricsWithTuning(downMbps, 0, rtt, jitter, loadedRTT, loadedJitter, c.tuning.BloatPenalty, c.tuning.LoadedJitterPenalty, false)
 		return m
 	}
 	now := time.Now().Unix()
@@ -1033,13 +1141,13 @@ func (c *Client) probeAdaptiveProfile(ctx context.Context, p *AdaptiveProfile) A
 	m.BulkFailed = false
 	m.UpMbps = upMbps
 	m.Healthy = true
-	m.Score = scoreAdaptiveMetrics(downMbps, upMbps, rtt, jitter, true)
+	m.Score = scoreAdaptiveMetricsWithTuning(downMbps, upMbps, rtt, jitter, loadedRTT, loadedJitter, c.tuning.BloatPenalty, c.tuning.LoadedJitterPenalty, true)
 	return m
 }
 
 func isExtraH2Profile(name string) bool {
 	switch name {
-	case "h2-tls-quad", "h2-quad", "h2-firefox", "h2-safari", "h2-ios":
+	case "h2-firefox", "h2-safari", "h2-ios":
 		return true
 	default:
 		return false
@@ -1108,8 +1216,8 @@ func (c *Client) RunAdaptiveSweep(ctx context.Context) *AdaptiveProfile {
 			c.MarkLaneOK(p.Lane)
 			c.RecordThroughput(p.Lane, adaptiveDownBytes, time.Duration(float64(adaptiveDownBytes)*8/(m.DownMbps*1e6)*float64(time.Second)))
 		}
-		log.Printf("[l3ap-adaptive] probe %s healthy=%v down=%.1fMbps up=%.1fMbps rtt=%.1fms jitter=%.1fms score=%.1f err=%q",
-			p.Name, m.Healthy, m.DownMbps, m.UpMbps, m.RTTMs, m.JitterMs, m.Score, m.Error)
+		log.Printf("[l3ap-adaptive] probe %s healthy=%v down=%.1fMbps up=%.1fMbps rtt=%.1fms jitter=%.1fms loaded_rtt=%.1fms loaded_jitter=%.1fms score=%.1f err=%q",
+			p.Name, m.Healthy, m.DownMbps, m.UpMbps, m.RTTMs, m.JitterMs, m.LoadedRTTMs, m.LoadedJitterMs, m.Score, m.Error)
 	}
 
 	if ctx.Err() != nil {
@@ -1192,7 +1300,7 @@ func (c *Client) checkActiveDegraded(ctx context.Context, active *AdaptiveProfil
 	updated.Healthy = true
 	updated.RTTMs = rtt
 	updated.JitterMs = jitter
-	updated.Score = scoreAdaptiveMetrics(prev.DownMbps, prev.UpMbps, rtt, jitter, true)
+	updated.Score = scoreAdaptiveMetricsWithTuning(prev.DownMbps, prev.UpMbps, rtt, jitter, prev.LoadedRTTMs, prev.LoadedJitterMs, c.tuning.BloatPenalty, c.tuning.LoadedJitterPenalty, true)
 	updated.Error = ""
 	updated.EchoSuccessAt = now
 	updated.MeasuredAt = now

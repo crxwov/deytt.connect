@@ -51,7 +51,8 @@ internal static class L3apRouteProfile
                         hopPorts.Add(port);
                 }
             }
-            var profile = new L3apProfile(serverAddr, sni, pskHex, path, lane, frag, hopPorts);
+            string? tuningJson = obj["tuning"] is JsonObject tuningObj ? tuningObj.ToJsonString() : null;
+            var profile = new L3apProfile(serverAddr, sni, pskHex, path, lane, frag, hopPorts, tuningJson);
             try
             {
                 L3apSidecarController.ValidateProfile(profile);

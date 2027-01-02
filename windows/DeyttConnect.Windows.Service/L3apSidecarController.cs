@@ -13,7 +13,8 @@ internal sealed record L3apProfile(
     string TunnelPath = "/api/v1/sync",
     string LaneMode = "adaptive",
     bool FragEnabled = true,
-    IReadOnlyList<int>? HopPorts = null)
+    IReadOnlyList<int>? HopPorts = null,
+    string? TuningJson = null)
 {
     public override string ToString() =>
         $"L3apProfile(ServerAddr={ServerAddr}, ServerName={ServerName}, TunnelPath={TunnelPath}, LaneMode={LaneMode}, FragEnabled={FragEnabled})";
@@ -124,6 +125,8 @@ internal sealed class L3apSidecarController : IDisposable
         psi.Environment["L3AP_PSK"] = profile.PskHex;
         psi.Environment["L3AP_SOCKS_USER"] = user;
         psi.Environment["L3AP_SOCKS_PASS"] = pass;
+        if (!string.IsNullOrWhiteSpace(profile.TuningJson))
+            psi.Environment["L3AP_TUNING_JSON"] = profile.TuningJson;
 
         var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
         proc.Exited += (_, _) => HandleProcessExited(proc);

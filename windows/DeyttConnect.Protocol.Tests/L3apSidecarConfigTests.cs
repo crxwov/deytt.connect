@@ -118,4 +118,31 @@ public sealed class L3apSidecarConfigTests
         Assert.Equal("fl.deytt.space", parsed["route:FI:L3AP"].ServerName);
         Assert.Equal(new[] { 18450, 18451 }, parsed["route:FI:L3AP"].HopPorts);
     }
+
+    [Fact]
+    public void ParseAllPreservesTuningJson()
+    {
+        var json = """
+        {
+          "deytt": {
+            "l3ap_routes": {
+              "route:DE:L3AP": {
+                "server_addr": "de.deytt.space:18443",
+                "server_name": "de.deytt.space",
+                "psk_hex": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "tuning": {
+                  "h2_max_frame_kb": 64,
+                  "preferred_profile": "h3-udp"
+                }
+              }
+            }
+          }
+        }
+        """;
+        var parsed = L3apRouteProfile.ParseAll(json);
+        Assert.Single(parsed);
+        var tuning = JsonNode.Parse(parsed["route:DE:L3AP"].TuningJson!)!.AsObject();
+        Assert.Equal(64, tuning["h2_max_frame_kb"]!.GetValue<int>());
+        Assert.Equal("h3-udp", tuning["preferred_profile"]!.GetValue<string>());
+    }
 }

@@ -81,7 +81,7 @@ func DialUTLSH2WithProtect(ctx context.Context, network, addr, serverName string
 	if tc, ok := rawConn.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
 		_ = tc.SetReadBuffer(1 << 20)
-		_ = tc.SetWriteBuffer(512 << 10)
+		_ = tc.SetWriteBuffer(256 << 10)
 	}
 	_ = rawConn.SetDeadline(time.Now().Add(3 * time.Second))
 	conn := WrapClientHelloConn(rawConn, cfg)

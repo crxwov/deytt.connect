@@ -120,6 +120,15 @@ func runClient(args []string) {
 	if laneMode == "" || laneMode == "auto" {
 		laneMode = "adaptive"
 	}
+	var tuning client.Tuning
+	if rawTuning := os.Getenv("L3AP_TUNING_JSON"); rawTuning != "" {
+		parsed, err := client.ParseTuningJSON(rawTuning)
+		if err != nil {
+			log.Printf("warning: invalid L3AP_TUNING_JSON, using defaults: %v", err)
+		} else {
+			tuning = parsed
+		}
+	}
 	cli, err := client.New(client.Config{
 		ServerAddr:    *addr,
 		ServerName:    *sni,
@@ -133,6 +142,7 @@ func runClient(args []string) {
 		CascadeSNI:    *cascadeSNI,
 		WhitelistAddr: *whitelist,
 		WhitelistSNI:  *whitelistSNI,
+		Tuning:        tuning,
 	})
 	if err != nil {
 		log.Fatalf("init client: %v", err)

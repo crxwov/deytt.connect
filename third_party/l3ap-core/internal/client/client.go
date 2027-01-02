@@ -46,6 +46,7 @@ type Config struct {
 	CascadeSNI    string
 	WhitelistAddr string
 	WhitelistSNI  string
+	Tuning        Tuning
 }
 
 type laneState struct {
@@ -59,6 +60,7 @@ type laneState struct {
 
 type Client struct {
 	cfg          Config
+	tuning       Tuning
 	keys         *auth.KeyRing
 	sessionID    [auth.SessionIDLen]byte
 	fragCfg      frag.Config
@@ -116,6 +118,7 @@ func New(cfg Config) (*Client, error) {
 	}
 
 	fcfg := frag.DefaultConfig(cfg.FragEnabled)
+	tuning := cfg.Tuning.normalized()
 
 	h3TLS := &tls.Config{
 		ServerName:         cfg.ServerName,
@@ -124,10 +127,10 @@ func New(cfg Config) (*Client, error) {
 		NextProtos:         []string{http3.NextProtoH3},
 	}
 	qcfg := &quic.Config{
-		InitialStreamReceiveWindow:     4 << 20,
-		MaxStreamReceiveWindow:         16 << 20,
-		InitialConnectionReceiveWindow: 8 << 20,
-		MaxConnectionReceiveWindow:     32 << 20,
+		InitialStreamReceiveWindow:     uint64(tuning.QuicInitStreamKB) << 10,
+		MaxStreamReceiveWindow:         uint64(tuning.QuicMaxStreamKB) << 10,
+		InitialConnectionReceiveWindow: uint64(tuning.QuicInitConnKB) << 10,
+		MaxConnectionReceiveWindow:     uint64(tuning.QuicMaxConnKB) << 10,
 		MaxIncomingStreams:             1024,
 		MaxIncomingUniStreams:          1024,
 		HandshakeIdleTimeout:           3 * time.Second,
@@ -152,8 +155,8 @@ func New(cfg Config) (*Client, error) {
 				return nil, err
 			}
 			if uc, ok := pc.(*net.UDPConn); ok {
-				_ = uc.SetReadBuffer(4 << 20)
-				_ = uc.SetWriteBuffer(4 << 20)
+				_ = uc.SetReadBuffer(tuning.UDPReadKB << 10)
+				_ = uc.SetWriteBuffer(tuning.UDPWriteKB << 10)
 			}
 			return dialProtectedH3(ctx, pc, addr, tlsCfg, quicCfg)
 		}
@@ -163,7 +166,7 @@ func New(cfg Config) (*Client, error) {
 		DialTLSContext: func(ctx context.Context, network, _ string, _ *tls.Config) (net.Conn, error) {
 			return frag.DialChromeH2WithProtect(ctx, network, cfg.ServerAddr, cfg.ServerName, cfg.InsecureTLS, fcfg, cfg.ProtectFD)
 		},
-		MaxReadFrameSize: 1 << 20,
+		MaxReadFrameSize: uint32(tuning.H2MaxFrameKB) << 10,
 		ReadIdleTimeout:  5 * time.Second,
 		PingTimeout:      3 * time.Second,
 		WriteByteTimeout: 8 * time.Second,
@@ -175,6 +178,7 @@ func New(cfg Config) (*Client, error) {
 	}
 	c := &Client{
 		cfg:       cfg,
+		tuning:    tuning,
 		keys:      keys,
 		sessionID: sid,
 		fragCfg:   fcfg,

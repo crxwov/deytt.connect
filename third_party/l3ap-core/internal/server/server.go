@@ -276,9 +276,9 @@ func New(cfg Config, cert tls.Certificate) (*Server, error) {
 	}
 	if err := http2.ConfigureServer(s.h2Srv, &http2.Server{
 		MaxConcurrentStreams:         1024,
-		MaxReadFrameSize:             1 << 20,
-		MaxUploadBufferPerConnection: 16 << 20,
-		MaxUploadBufferPerStream:     4 << 20,
+		MaxReadFrameSize:             32 << 10,
+		MaxUploadBufferPerConnection: 2 << 20,
+		MaxUploadBufferPerStream:     512 << 10,
 	}); err != nil {
 		return nil, err
 	}
@@ -292,10 +292,10 @@ func New(cfg Config, cert tls.Certificate) (*Server, error) {
 			NextProtos:   []string{http3.NextProtoH3},
 		}),
 		QUICConfig: &quic.Config{
-			InitialStreamReceiveWindow:     8 << 20,
-			MaxStreamReceiveWindow:         32 << 20,
-			InitialConnectionReceiveWindow: 16 << 20,
-			MaxConnectionReceiveWindow:     64 << 20,
+			InitialStreamReceiveWindow:     512 << 10,
+			MaxStreamReceiveWindow:         2 << 20,
+			InitialConnectionReceiveWindow: 1 << 20,
+			MaxConnectionReceiveWindow:     3 << 20,
 			MaxIncomingStreams:             1024,
 			MaxIncomingUniStreams:          1024,
 			HandshakeIdleTimeout:           5 * time.Second,
@@ -323,12 +323,12 @@ func (s *Server) Start() error {
 		return nil
 	}
 
-	tcpLn, udpConn, boundAddr, err := bindTCPAndUDP(s.addr, s.cfg.ListenPort, net.Listen, net.ListenUDP, runtime.GOOS == "windows")
+	tcpLn, udpConn, boundAddr, err := bindTCPAndUDP(s.addr, s.cfg.ListenPort, listenTCPWithLowAt, net.ListenUDP, runtime.GOOS == "windows")
 	if err != nil {
 		return err
 	}
-	_ = udpConn.SetReadBuffer(7 << 20)
-	_ = udpConn.SetWriteBuffer(7 << 20)
+	_ = udpConn.SetReadBuffer(2 << 20)
+	_ = udpConn.SetWriteBuffer(512 << 10)
 
 	s.tcpLn = tcpLn
 	s.udpConn = udpConn
@@ -364,8 +364,8 @@ func (s *Server) Start() error {
 			log.Printf("h3 hop port %d bind skipped: %v", p, err)
 			continue
 		}
-		_ = hconn.SetReadBuffer(7 << 20)
-		_ = hconn.SetWriteBuffer(7 << 20)
+		_ = hconn.SetReadBuffer(2 << 20)
+		_ = hconn.SetWriteBuffer(512 << 10)
 		s.extraUDPs = append(s.extraUDPs, hconn)
 		go func(c *net.UDPConn, port int) {
 			if err := s.h3Srv.Serve(c); err != nil && err != http.ErrServerClosed {
@@ -770,7 +770,7 @@ func (s *Server) handleTCPProxy(w http.ResponseWriter, r *http.Request) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		upN, _ := io.CopyBuffer(conn, r.Body, make([]byte, 64*1024))
+		upN, _ := io.CopyBuffer(conn, r.Body, make([]byte, 32*1024))
 		if upN > 0 {
 			s.addUsage(credID, upN, 0, upN, 0)
 		}
@@ -784,7 +784,7 @@ func (s *Server) handleTCPProxy(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.ShapeStreams {
 		out = frag.NewShapedWriter(cw, s.fragCfg)
 	}
-	buf := make([]byte, 64*1024)
+	buf := make([]byte, 32*1024)
 	for {
 		n, rerr := conn.Read(buf)
 		if n > 0 {
