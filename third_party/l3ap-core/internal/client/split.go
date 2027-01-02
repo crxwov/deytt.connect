@@ -48,7 +48,7 @@ func (c *Client) nextAuthCookieLocked(lane uint8) (string, uint32, error) {
 		}
 	}
 	epoch := c.lanes[lane].epoch.Add(1)
-	cookie, err := c.keys.IssueCookieHeader(c.sessionID, lane, epoch, uint32(time.Now().Unix()))
+	cookie, err := c.keys.IssueCookieHeader(c.sessionID, lane, epoch, c.nowSec())
 	return cookie, epoch, err
 }
 
@@ -113,6 +113,9 @@ func (c *Client) doSplitWith(req *http.Request, cli *http.Client) (*http.Respons
 	defer release()
 	req.Header.Set("Cookie", cookie)
 	resp, err := cli.Do(req)
+	if err == nil && resp != nil && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		c.syncClockFromResponse(resp)
+	}
 	return resp, true, err
 }
 
