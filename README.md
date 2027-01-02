@@ -17,8 +17,8 @@
 <h2 align="center">скачать</h2>
 
 <p align="center">
-  <a href="https://deytt.space/connect/releases/connect-android-0.11.239.apk"><img src="assets/v3/download-android-action.svg" alt="скачать deytt./connect apk для android 7.0 и новее — vless, hysteria 2, trojan, tuic, anytls, amneziawg и l3ap/2" width="270" height="72"></a>
-  <a href="https://deytt.space/connect/releases/connect-windows-0.11.239.msi"><img src="assets/v3/download-windows-action.svg" alt="скачать deytt./connect msi для windows 10 1809 и новее, x64 — vpn-клиент с поддержкой vless, hysteria 2, trojan, anytls, amneziawg и l3ap/2" width="270" height="72"></a>
+  <a href="https://deytt.space/connect/releases/connect-android-0.11.242.apk"><img src="assets/v3/download-android-action.svg" alt="скачать deytt./connect apk для android 7.0 и новее — vless, hysteria 2, trojan, tuic, anytls, amneziawg и l3ap/2" width="270" height="72"></a>
+  <a href="https://deytt.space/connect/releases/connect-windows-0.11.242.msi"><img src="assets/v3/download-windows-action.svg" alt="скачать deytt./connect msi для windows 10 1809 и новее, x64 — vpn-клиент с поддержкой vless, hysteria 2, trojan, anytls, amneziawg и l3ap/2" width="270" height="72"></a>
 </p>
 
 <p align="center">
