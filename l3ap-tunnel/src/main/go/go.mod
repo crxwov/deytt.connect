@@ -17,3 +17,5 @@ require (
 )
 
 replace l3ap => ../../../../third_party/l3ap-core
+
+replace github.com/quic-go/quic-go => ../../../../third_party/quic-go-bbr

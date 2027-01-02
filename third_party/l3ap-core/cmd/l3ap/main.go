@@ -76,8 +76,26 @@ func runServer(args []string) {
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-	<-sig
-	_ = srv.Close()
+	reloadCh := notifyReload()
+	for {
+		select {
+		case <-sig:
+			_ = srv.Close()
+			return
+		case <-reloadCh:
+			nextCfg, err := server.LoadConfig(*cfgPath)
+			if err != nil {
+				log.Printf("SIGHUP config reload failed: %v", err)
+				continue
+			}
+			added, revoked, err := srv.ReloadCredentials(nextCfg.Credentials)
+			if err != nil {
+				log.Printf("SIGHUP credential reload failed: %v", err)
+				continue
+			}
+			log.Printf("SIGHUP reloaded credentials: added=%d revoked=%d", added, revoked)
+		}
+	}
 }
 
 func parseHopPorts(raw string) []int {

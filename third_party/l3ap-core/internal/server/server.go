@@ -117,6 +117,7 @@ type Config struct {
 	AllowAnyLane         bool               `json:"allow_any_lane"`
 	ShapeStreams         bool               `json:"shape_streams"`
 	HopPorts             []int              `json:"hop_ports"`
+	AdminListen          string             `json:"admin_listen,omitempty"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -147,6 +148,7 @@ type Server struct {
 	decoy              http.Handler
 	h2Srv              *http.Server
 	h3Srv              *http3.Server
+	adminSrv           *http.Server
 	tlsCfg             *tls.Config
 	fragCfg            frag.Config
 	randBuf            []byte
@@ -278,7 +280,7 @@ func New(cfg Config, cert tls.Certificate) (*Server, error) {
 		MaxConcurrentStreams:         1024,
 		MaxReadFrameSize:             32 << 10,
 		MaxUploadBufferPerConnection: 2 << 20,
-		MaxUploadBufferPerStream:     512 << 10,
+		MaxUploadBufferPerStream:     896 << 10,
 	}); err != nil {
 		return nil, err
 	}
@@ -302,6 +304,7 @@ func New(cfg Config, cert tls.Certificate) (*Server, error) {
 			KeepAlivePeriod:                15 * time.Second,
 			MaxIdleTimeout:                 60 * time.Second,
 			EnableDatagrams:                true,
+			CongestionControl:              quic.CongestionControlBBR,
 		},
 	}
 
@@ -377,6 +380,48 @@ func (s *Server) Start() error {
 				}
 			}
 		}(hconn, p)
+	}
+	if s.cfg.AdminListen != "" {
+		adminHost, _, err := net.SplitHostPort(s.cfg.AdminListen)
+		if err != nil {
+			return fmt.Errorf("invalid admin_listen %q: %w", s.cfg.AdminListen, err)
+		}
+		if adminHost != "127.0.0.1" && adminHost != "::1" && adminHost != "localhost" {
+			return fmt.Errorf("admin_listen must bind to loopback, got %q", adminHost)
+		}
+		adminMux := http.NewServeMux()
+		adminMux.HandleFunc("/stats", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(s.AllSubjectStats())
+		})
+		adminMux.HandleFunc("/revoke", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			id := r.URL.Query().Get("id")
+			if id == "" {
+				http.Error(w, "missing id", http.StatusBadRequest)
+				return
+			}
+			revoked := s.RevokeCredential(id)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]bool{"revoked": revoked})
+		})
+		adminLn, err := net.Listen("tcp", s.cfg.AdminListen)
+		if err != nil {
+			return fmt.Errorf("admin_listen bind failed: %w", err)
+		}
+		s.adminSrv = &http.Server{Handler: adminMux, ReadHeaderTimeout: 5 * time.Second}
+		go func() {
+			if err := s.adminSrv.Serve(adminLn); err != nil && err != http.ErrServerClosed {
+				log.Printf("admin server error: %v", err)
+			}
+		}()
 	}
 	return nil
 }
@@ -487,6 +532,9 @@ func (s *Server) Close() error {
 	s.mu.Unlock()
 	s.abortResumeSessions()
 
+	if s.adminSrv != nil {
+		_ = s.adminSrv.Close()
+	}
 	var err1, err2 error
 	if s.h2Srv != nil {
 		err1 = s.h2Srv.Close()
@@ -615,6 +663,57 @@ func (s *Server) addUsage(credID string, usefulIn, usefulOut, billedIn, billedOu
 	if billedOut != 0 {
 		c.billedOut.Add(billedOut)
 	}
+}
+
+func (s *Server) AllSubjectStats() map[string]SubjectUsage {
+	s.usageMu.Lock()
+	defer s.usageMu.Unlock()
+	out := make(map[string]SubjectUsage, len(s.usage))
+	for id, c := range s.usage {
+		out[id] = SubjectUsage{
+			UsefulBytesIn:  c.usefulIn.Load(),
+			UsefulBytesOut: c.usefulOut.Load(),
+			BilledBytesIn:  c.billedIn.Load(),
+			BilledBytesOut: c.billedOut.Load(),
+		}
+	}
+	return out
+}
+
+// ReloadCredentials reconciles the active credential set against creds without
+// interrupting connections belonging to credentials that remain present.
+func (s *Server) ReloadCredentials(creds []CredentialConfig) (added, revoked int, err error) {
+	desired := make(map[string]auth.Credential, len(creds))
+	for _, c := range creds {
+		psk, err := hex.DecodeString(c.PSKHex)
+		if err != nil || len(psk) != auth.PSKLen {
+			return 0, 0, fmt.Errorf("invalid psk_hex for credential %q: must be 64 hex chars", c.ID)
+		}
+		if c.ID == "" {
+			return 0, 0, fmt.Errorf("credential id must not be empty")
+		}
+		desired[c.ID] = auth.Credential{ID: c.ID, AccountID: c.AccountID, PSK: psk}
+	}
+	current := make(map[string]struct{})
+	for _, id := range s.gate.CredentialIDs() {
+		current[id] = struct{}{}
+	}
+	for id, cred := range desired {
+		if _, exists := current[id]; !exists {
+			if err := s.gate.AddCredential(cred); err != nil {
+				return added, revoked, err
+			}
+			added++
+		}
+	}
+	for id := range current {
+		if _, keep := desired[id]; !keep {
+			if s.RevokeCredential(id) {
+				revoked++
+			}
+		}
+	}
+	return added, revoked, nil
 }
 
 func (s *Server) SubjectStats(credID string) SubjectUsage {
@@ -784,7 +883,7 @@ func (s *Server) handleTCPProxy(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.ShapeStreams {
 		out = frag.NewShapedWriter(cw, s.fragCfg)
 	}
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, 16*1024)
 	for {
 		n, rerr := conn.Read(buf)
 		if n > 0 {

@@ -326,6 +326,7 @@ func (c *Client) makeH3Client(fragInitial bool) *http.Client {
 		KeepAlivePeriod:                10 * time.Second,
 		MaxIdleTimeout:                 60 * time.Second,
 		EnableDatagrams:                true,
+		CongestionControl:              quic.CongestionControlBBR,
 	}
 	if fragInitial {
 		qcfg.InitialPacketSize = frag.RandomQUICInitialSize()

@@ -28,6 +28,7 @@ internal sealed class L3apSidecarController : IDisposable
 {
     private readonly object _gate = new();
     private Process? _process;
+    private EngineProcessLifetime? _lifetime;
     private bool _disposing;
 
     public event Action<int>? UnexpectedExit;
@@ -125,6 +126,8 @@ internal sealed class L3apSidecarController : IDisposable
         psi.Environment["L3AP_PSK"] = profile.PskHex;
         psi.Environment["L3AP_SOCKS_USER"] = user;
         psi.Environment["L3AP_SOCKS_PASS"] = pass;
+        psi.Environment["GOMEMLIMIT"] = "12MiB";
+        psi.Environment["GOGC"] = "40";
         if (!string.IsNullOrWhiteSpace(profile.TuningJson))
             psi.Environment["L3AP_TUNING_JSON"] = profile.TuningJson;
 
@@ -142,6 +145,24 @@ internal sealed class L3apSidecarController : IDisposable
         {
             Dispose();
             throw new InvalidOperationException("Failed to start l3ap sidecar.");
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var lifetime = EngineProcessLifetime.Attach(proc);
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_process, proc))
+                        _lifetime = lifetime;
+                    else
+                        lifetime.Dispose();
+                }
+            }
+            catch
+            {
+                // Keep sidecar functional even if nested job assignment is denied.
+            }
         }
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
@@ -205,15 +226,19 @@ internal sealed class L3apSidecarController : IDisposable
     private void HandleProcessExited(Process proc)
     {
         int exitCode;
+        EngineProcessLifetime? lifetime;
         lock (_gate)
         {
             if (_disposing || !ReferenceEquals(_process, proc))
                 return;
             _process = null;
+            lifetime = _lifetime;
+            _lifetime = null;
             Port = 0;
             try { exitCode = proc.ExitCode; }
             catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { exitCode = -1; }
         }
+        lifetime?.Dispose();
         try { proc.Dispose(); }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
         UnexpectedExit?.Invoke(exitCode);
@@ -222,13 +247,17 @@ internal sealed class L3apSidecarController : IDisposable
     public void Dispose()
     {
         Process? proc;
+        EngineProcessLifetime? lifetime;
         lock (_gate)
         {
             _disposing = true;
             proc = _process;
             _process = null;
+            lifetime = _lifetime;
+            _lifetime = null;
             Port = 0;
         }
+        lifetime?.Dispose();
         if (proc is null) return;
         try
         {

@@ -137,6 +137,7 @@ func New(cfg Config) (*Client, error) {
 		KeepAlivePeriod:                10 * time.Second,
 		MaxIdleTimeout:                 60 * time.Second,
 		EnableDatagrams:                true,
+		CongestionControl:              quic.CongestionControlBBR,
 	}
 	if cfg.FragEnabled {
 		qcfg.InitialPacketSize = frag.RandomQUICInitialSize()
